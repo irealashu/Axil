@@ -1,14 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AxilEditor } from '../components/AxilEditor';
-import {
-  Play,
-  Terminal,
-  Trash2,
-  Activity,
-  Binary,
-  Cpu,
-  FileCode
-} from 'lucide-react';
+import { Play, Trash2, Download, Copy, Check } from 'lucide-react';
 import { executeAxil, ExecutionResult } from '../utils/axilInterpreter';
 
 export interface PlaygroundPreset {
@@ -25,55 +17,137 @@ export const PLAYGROUND_PRESETS: PlaygroundPreset[] = [
     name: '01_hello.axil',
     filename: '01_hello.axil',
     code: `"Hello, World from Axil!\\n" | $`,
-    description: 'String stream literal dispatched directly to Linux stdout ($ sink) via sys_write (1).'
+    description: 'String literal dispatched to stdout via sys_write.'
   },
   {
     id: 'arithmetic',
     name: '02_arithmetic.axil',
     filename: '02_arithmetic.axil',
     code: `10 | + 20 | * 2 > total\ntotal | $`,
-    description: 'Associative arithmetic stream: (10 + 20) * 2 = 60 stored in [RBP - 8], recalled and emitted as decimal digits.'
+    description: 'Left-to-right arithmetic stored in [RBP - 8] and emitted.'
   },
   {
     id: 'branches',
     name: '03_branches.axil',
     filename: '03_branches.axil',
     code: `15 | ? [ < 18 : "Under 18\\n" | "Adult\\n" ] | $`,
-    description: 'Keyword-free conditional aperture. Tests stream head 15 against 18, routes to true branch descriptor.'
+    description: 'Conditional aperture comparing 15 against 18.'
   },
   {
     id: 'loop',
     name: '04_loop.axil',
     filename: '04_loop.axil',
-    code: `5 > n\n1 > acc\nn | @ [ > 0 : acc | * n > acc | n | - 1 > n ]\nacc | $`,
-    description: 'Turing-complete loop aperture (@ [ > 0 : ... ]). Computes 5! = 120 directly within registers and stack slots.'
+    code: `5 > n\n1 > acc\nn | @ [ > 0 : acc | * n > acc | n | -- > n ]\nacc | $`,
+    description: 'Loop aperture computing 5! = 120 using unary decrement.'
   },
   {
     id: 'modulo',
     name: '05_modulo.axil',
     filename: '05_modulo.axil',
     code: `17 | % 2 | ? [ == 0 : "Even\\n" | "Odd\\n" ] | $`,
-    description: 'Remainder math using cqo; idiv rbx; mov rax, rdx. Tests integer parity and sinks "Odd".'
+    description: 'Parity check via signed remainder.'
+  },
+  {
+    id: 'match',
+    name: '06_match.axil',
+    filename: '06_match.axil',
+    code: `1 > status\nstatus | ? [\n  0 : "IDLE\\n"\n  1 : "RUNNING\\n"\n  _ : "UNKNOWN\\n"\n] | $`,
+    description: 'Multi-branch pattern match table with wildcard fallback.'
+  },
+  {
+    id: 'bitwise',
+    name: '07_bitwise.axil',
+    filename: '07_bitwise.axil',
+    code: `# Hex, binary, shifts, bitwise ops & power\n0xFF | & 0b0000_1111 > low_nibble\n1 | << 8 > page_step\n2 | ** 10 > kb\n"nibble={low_nibble}, step={page_step}, 1KB={kb}\\n" | $`,
+    description: 'Bitwise AND, shifts, power, and compile-time string interpolation.'
+  },
+  {
+    id: 'interpolate',
+    name: '08_exit_code.axil',
+    filename: '08_exit_code.axil',
+    code: `# Increment, interpolation & custom exit code\n41 | ++ > answer\n"Computed answer: {answer}\\n" | $\nanswer | !!`,
+    description: 'Unary increment, string interpolation, and sys_exit(42).'
   }
 ];
 
-export function DeveloperStudioPage({ initialStudioCode }: { initialStudioCode?: string }) {
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(initialStudioCode ? 'custom' : 'hello');
-  const [code, setCode] = useState<string>(initialStudioCode || PLAYGROUND_PRESETS[0].code);
-  const [result, setResult] = useState<ExecutionResult>(() => executeAxil(initialStudioCode || PLAYGROUND_PRESETS[0].code));
-  const [isCompiling, setIsCompiling] = useState<boolean>(false);
-  const [activeDockTab, setActiveDockTab] = useState<'asm' | 'registers' | 'elf' | 'cli'>('asm');
-  const [outputTab, setOutputTab] = useState<'stdout' | 'strace' | 'hexdump'>('stdout');
-  const [executionTimeMs, setExecutionTimeMs] = useState<number>(0.38);
+function runSafely(source: string, filename: string): ExecutionResult {
+  try {
+    return executeAxil(source, filename);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      stdout: `Error: ${message}\n`,
+      exitCode: 1,
+      binaryBytes: 0,
+      registers: {
+        rax: '0x0000000000000000',
+        rbx: '0x0000000000000000',
+        rbp: '0x00007ffd5e39b400',
+        rsp: '0x00007ffd5e39b200',
+        rdi: '0x0000000000000001',
+        rsi: '0x0000000000000000',
+        rdx: '0x0000000000000000',
+        rip: '0x0000000000400080',
+        flags: 'IF | CF [Fault]'
+      },
+      stack: [],
+      asm: [{ addr: '0x400080', instruction: '; compilation aborted', comment: message }],
+      tokens: [],
+      hexdump: '; No ELF binary emitted due to error.',
+      strace: `axilc: error: ${message}\n+++ exited with 1 +++`,
+      elf: {
+        entryPoint: '0x0000000000400080',
+        fileSize: 0,
+        memSize: 0,
+        codeBytes: 0,
+        rodataBytes: 0
+      }
+    };
+  }
+}
 
-  const currentPreset = PLAYGROUND_PRESETS.find((p) => p.id === selectedPresetId) || PLAYGROUND_PRESETS[0];
+export function DeveloperStudioPage({
+  initialStudioCode,
+  initialStudioTitle
+}: {
+  initialStudioCode?: string;
+  initialStudioTitle?: string;
+}) {
+  const initialFilename = initialStudioTitle
+    ? `${initialStudioTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.axil`
+    : PLAYGROUND_PRESETS[0].filename;
+
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(initialStudioCode ? 'custom' : 'hello');
+  const [activeFilename, setActiveFilename] = useState<string>(initialFilename);
+  const [code, setCode] = useState<string>(initialStudioCode || PLAYGROUND_PRESETS[0].code);
+  const [result, setResult] = useState<ExecutionResult>(() =>
+    runSafely(initialStudioCode || PLAYGROUND_PRESETS[0].code, initialFilename)
+  );
+  const [isCompiling, setIsCompiling] = useState<boolean>(false);
+  const [activeDockTab, setActiveDockTab] = useState<'asm' | 'tokens' | 'registers' | 'elf' | 'cli'>('asm');
+  const [outputTab, setOutputTab] = useState<'stdout' | 'strace' | 'hexdump'>('stdout');
+  const [executionTimeMs, setExecutionTimeMs] = useState<number>(0.24);
+  const [copiedAsm, setCopiedAsm] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (initialStudioCode) {
+      const fname = initialStudioTitle
+        ? `${initialStudioTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.axil`
+        : 'example.axil';
+      setSelectedPresetId('custom');
+      setActiveFilename(fname);
+      setCode(initialStudioCode);
+      setResult(runSafely(initialStudioCode, fname));
+    }
+  }, [initialStudioCode, initialStudioTitle]);
 
   const handleSelectPreset = (preset: PlaygroundPreset) => {
     setSelectedPresetId(preset.id);
+    setActiveFilename(preset.filename);
     setCode(preset.code);
     const start = performance.now();
-    const res = executeAxil(preset.code);
-    setExecutionTimeMs(Math.max(0.12, Number((performance.now() - start + 0.25).toFixed(2))));
+    const res = runSafely(preset.code, preset.filename);
+    setExecutionTimeMs(Math.max(0.08, Number((performance.now() - start).toFixed(2))));
     setResult(res);
   };
 
@@ -81,232 +155,175 @@ export function DeveloperStudioPage({ initialStudioCode }: { initialStudioCode?:
     setIsCompiling(true);
     const start = performance.now();
     setTimeout(() => {
-      try {
-        const res = executeAxil(code);
-        setResult(res);
-        setExecutionTimeMs(Math.max(0.15, Number((performance.now() - start).toFixed(2))));
-      } catch (err: any) {
-        setResult({
-          stdout: `Syntax Error: ${err.message || String(err)}\n`,
-          exitCode: 1,
-          binaryBytes: 0,
-          registers: {
-            rax: '0x0000000000000000',
-            rbx: '0x0000000000000000',
-            rbp: '0x00007ffd5e39b400',
-            rsp: '0x00007ffd5e39b200',
-            rdi: '0x0000000000000001',
-            rsi: '0x0000000000000000',
-            rdx: '0x0000000000000000',
-            rip: '0x0000000000400080',
-            flags: 'IF | CF [Fault]'
-          },
-          stack: []
-        });
-      }
+      const res = runSafely(code, activeFilename);
+      setResult(res);
+      setExecutionTimeMs(Math.max(0.08, Number((performance.now() - start).toFixed(2))));
       setIsCompiling(false);
-    }, 90);
+    }, 50);
   };
 
   const handleClearOutput = () => {
-    setResult((prev) => ({
-      ...prev,
-      stdout: ''
-    }));
+    setResult((prev) => ({ ...prev, stdout: '' }));
   };
 
-  // Minimal Linux System Call Trace
-  const generateStraceOutput = () => {
-    const cleanOut = result.stdout.replace(/\n/g, '\\n').slice(0, 32);
-    const len = result.stdout.length;
-    return `execve("./bin/${currentPreset.filename}", ["./bin/${currentPreset.filename}"], NULL) = 0
-mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7f83a2100000
-write(1, "${cleanOut}", ${len}) = ${len}
-exit_group(${result.exitCode}) = ?
-+++ exited with ${result.exitCode} +++`;
+  const handleDownloadSource = () => {
+    const blob = new Blob([code], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = activeFilename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
-  // Hexdump of ELF binary
-  const generateHexdumpOutput = () => {
-    return `00000000  7f 45 4c 46 02 01 01 00  00 00 00 00 00 00 00 00  |.ELF............|
-00000010  02 00 3e 00 01 00 00 00  80 00 40 00 00 00 00 00  |..>.......@.....|
-00000020  40 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |@...............|
-00000030  00 00 00 00 40 00 38 00  01 00 00 00 00 00 00 00  |....@.8.........|
-00000040  01 00 00 00 07 00 00 00  00 00 00 00 00 00 00 00  |................|
-00000050  00 00 40 00 00 00 00 00  00 00 40 00 00 00 00 00  |..@.......@.....|
-00000060  f8 00 00 00 00 00 00 00  f8 00 00 00 00 00 00 00  |................|
-00000070  00 10 00 00 00 00 00 00  55 48 89 e5 48 81 ec 00  |........UH..H...|
-00000080  02 00 00 48 c7 c7 01 00  00 00 48 c7 c0 01 00 00  |...H......H.....|
-00000090  00 0f 05 48 c7 c0 3c 00  00 00 0f 05 00 00 00 00  |...H..<.........|`;
+  const handleCopyAsm = () => {
+    const text = result.asm
+      .map((l) => `${l.addr}  ${l.instruction}${l.comment ? `  ; ${l.comment}` : ''}`)
+      .join('\n');
+    navigator.clipboard.writeText(text);
+    setCopiedAsm(true);
+    setTimeout(() => setCopiedAsm(false), 1800);
   };
 
   return (
-    <div className="py-6 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full flex flex-col gap-4">
-      {/* Sleek Studio Header & Presets */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
-        <div className="flex items-center gap-2.5">
-          <h1 className="text-xl font-bold tracking-tight text-white">
-            Developer Studio
-          </h1>
-          <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">
-            axilc v1.0
-          </span>
+    <div className="py-8 px-4 sm:px-6 max-w-6xl mx-auto w-full flex flex-col gap-6">
+      {/* Header & Presets */}
+      <div className="flex flex-col gap-3">
+        <div className="flex items-baseline justify-between gap-4">
+          <h1 className="text-xl font-bold tracking-tight text-[#16202e]">Studio</h1>
+          <span className="text-xs font-mono text-[#52637a]">axilc 1.2</span>
         </div>
 
-        {/* Presets Selector Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <span className="text-xs font-mono text-slate-500 mr-1 flex items-center gap-1 shrink-0">
-            <FileCode className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Preset:</span>
-          </span>
-          {PLAYGROUND_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              onClick={() => handleSelectPreset(preset)}
-              className={`px-3 py-1 rounded-md text-xs font-mono transition whitespace-nowrap cursor-pointer ${
-                selectedPresetId === preset.id
-                  ? 'bg-white/10 text-cyan-300 font-semibold border border-white/10 shadow-xs'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] border border-transparent'
-              }`}
-            >
-              <span>{preset.filename}</span>
-            </button>
-          ))}
+        <div className="flex items-center flex-wrap gap-2">
+          {PLAYGROUND_PRESETS.map((preset) => {
+            const active = selectedPresetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleSelectPreset(preset)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-mono transition cursor-pointer ${
+                  active
+                    ? 'neu-inset-sm text-[#0369a1] font-semibold'
+                    : 'neu-btn'
+                }`}
+              >
+                {preset.filename}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* 2. Main Workspace: Split Pane (Editor + Terminal) */}
-      <div className="bg-black border border-white/[0.08] rounded-xl overflow-hidden shadow-2xl flex flex-col">
-        <div className="grid grid-cols-1 lg:grid-cols-2 min-h-[420px]">
-          {/* LEFT: Axil Code Editor */}
-          <div className="flex flex-col bg-black border-b lg:border-b-0 lg:border-r border-white/[0.08]">
-            {/* Minimal Editor Toolbar */}
-            <div className="px-4 py-2 bg-black border-b border-white/[0.08] flex items-center justify-between font-mono text-xs">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                <span className="font-semibold text-slate-200">{currentPreset.filename}</span>
-              </div>
-
-              {/* ONLY ONE RUN BUTTON */}
-              <div>
+      {/* Main Split Workspace */}
+      <div className="neu-raised rounded-2xl p-4 sm:p-5 flex flex-col gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 min-h-[420px]">
+          {/* Editor */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between px-1 font-mono text-xs gap-2">
+              <span className="font-semibold text-[#16202e] truncate">{activeFilename}</span>
+              <div className="flex items-center gap-2 shrink-0">
                 <button
+                  type="button"
+                  onClick={handleDownloadSource}
+                  title="Download .axil file"
+                  className="neu-btn px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Save</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleRun}
                   disabled={isCompiling}
-                  title="Run pipeline (Ctrl+Enter)"
-                  className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  title="Run (Ctrl+Enter)"
+                  className="neu-btn-primary px-4 py-1.5 rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  {isCompiling ? (
-                    <span className="w-3 h-3 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <Play className="w-3 h-3 fill-current" />
-                  )}
-                  <span>{isCompiling ? 'Running...' : 'Run'}</span>
-                  <kbd className="hidden sm:inline text-[9px] bg-cyan-600/70 text-slate-950 px-1 py-0.2 rounded font-mono font-normal">
-                    ⌘↵
-                  </kbd>
+                  <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                  <span>{isCompiling ? 'Running' : 'Run'}</span>
                 </button>
               </div>
             </div>
 
-            {/* Clean Editor Component */}
-            <div className="relative flex-1 flex flex-col min-h-[340px] bg-black">
+            <div className="neu-code-well rounded-xl overflow-hidden flex-1 flex flex-col min-h-[360px]">
               <AxilEditor
                 value={code}
                 onChange={(newCode) => setCode(newCode)}
                 onRun={handleRun}
-                filename={currentPreset.filename}
+                filename={activeFilename}
                 placeholder="Type Axil stream expression..."
               />
             </div>
           </div>
 
-          {/* RIGHT: Clean Terminal Output */}
-          <div className="flex flex-col bg-black font-mono text-xs">
-            {/* Minimal Terminal Header */}
-            <div className="px-4 py-2 bg-black border-b border-white/[0.08] flex items-center justify-between text-slate-400 select-none">
-              <div className="flex items-center gap-2 text-xs text-slate-300 font-semibold">
-                <Terminal className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Output</span>
-              </div>
-
-              <div className="flex items-center gap-1 bg-black p-0.5 rounded border border-white/[0.08] text-[11px]">
-                <button
-                  onClick={() => setOutputTab('stdout')}
-                  className={`px-2.5 py-0.5 rounded transition cursor-pointer ${
-                    outputTab === 'stdout'
-                      ? 'bg-white/10 text-cyan-300 font-semibold'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  stdout
-                </button>
-                <button
-                  onClick={() => setOutputTab('strace')}
-                  className={`px-2.5 py-0.5 rounded transition cursor-pointer ${
-                    outputTab === 'strace'
-                      ? 'bg-white/10 text-cyan-300 font-semibold'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  strace
-                </button>
-                <button
-                  onClick={() => setOutputTab('hexdump')}
-                  className={`px-2.5 py-0.5 rounded transition cursor-pointer ${
-                    outputTab === 'hexdump'
-                      ? 'bg-white/10 text-cyan-300 font-semibold'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  hex
-                </button>
+          {/* Output */}
+          <div className="flex flex-col gap-2.5 font-mono text-xs">
+            <div className="flex items-center justify-between px-1 select-none">
+              <span className="font-semibold text-[#16202e]">Output</span>
+              <div role="tablist" aria-label="Output view" className="neu-inset-sm p-1 rounded-xl flex items-center gap-1 text-[11px]">
+                {(['stdout', 'strace', 'hexdump'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    role="tab"
+                    id={`output-tab-${tab}`}
+                    aria-selected={outputTab === tab}
+                    onClick={() => setOutputTab(tab)}
+                    className={`px-3 py-1 rounded-lg transition cursor-pointer ${
+                      outputTab === tab ? 'font-semibold' : 'text-[#52637a] hover:text-[#16202e]'
+                    }`}
+                  >
+                    {tab === 'hexdump' ? 'hex' : tab}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Terminal Body */}
-            <div className="p-4 flex-1 flex flex-col justify-between overflow-y-auto no-scrollbar min-h-[340px] bg-black">
+            <div
+              role="tabpanel"
+              aria-labelledby={`output-tab-${outputTab}`}
+              className="neu-code-well rounded-xl p-4 flex-1 flex flex-col justify-between overflow-y-auto no-scrollbar min-h-[360px]"
+            >
               {outputTab === 'stdout' && (
-                <div className="space-y-3 font-mono">
-                  <div className="flex items-center justify-between text-slate-500 text-[11px] pb-1 border-b border-white/[0.06]">
-                    <span className="flex items-center gap-2">
-                      <span className="text-emerald-400 font-bold">$</span>
-                      <span>./bin/{currentPreset.filename}</span>
-                    </span>
-                    <span className="text-slate-500">{executionTimeMs}ms</span>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between text-slate-400 text-[11px] pb-2 border-b border-slate-700/50">
+                    <span>$ ./bin/{activeFilename.replace(/\.axil$/, '')}</span>
+                    <span>{executionTimeMs} ms · {result.binaryBytes} B</span>
                   </div>
-
-                  <div className="text-emerald-300 font-semibold whitespace-pre-wrap text-sm leading-relaxed p-2 rounded bg-black border border-white/[0.08]">
+                  <div
+                    className={`whitespace-pre-wrap text-sm leading-relaxed ${
+                      result.stdout.startsWith('Error:') ? 'text-rose-300' : 'text-emerald-300'
+                    }`}
+                  >
                     {result.stdout || '(No output)'}
                   </div>
                 </div>
               )}
 
               {outputTab === 'strace' && (
-                <div className="overflow-x-auto py-1">
-                  <pre className="text-cyan-300/90 whitespace-pre font-mono leading-relaxed text-xs">
-                    {generateStraceOutput()}
-                  </pre>
-                </div>
+                <pre className="text-slate-200 whitespace-pre leading-relaxed text-xs overflow-x-auto">
+                  {result.strace}
+                </pre>
               )}
 
               {outputTab === 'hexdump' && (
-                <div className="overflow-x-auto py-1">
-                  <pre className="text-amber-300/90 whitespace-pre font-mono leading-relaxed text-[10.5px] sm:text-[11px] tracking-tight">
-                    {generateHexdumpOutput()}
-                  </pre>
-                </div>
+                <pre className="text-slate-200 whitespace-pre leading-relaxed text-[11px] tracking-tight overflow-x-auto">
+                  {result.hexdump}
+                </pre>
               )}
 
-              {/* Minimal Bottom Bar */}
-              <div className="pt-2 mt-4 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-500 select-none">
-                <span className={result.exitCode === 0 ? 'text-emerald-400' : 'text-rose-400'}>
+              <div className="pt-3 mt-4 border-t border-slate-700/50 flex items-center justify-between text-[11px] text-slate-400 select-none">
+                <span className={result.stdout.startsWith('Error:') ? 'text-rose-400' : 'text-emerald-400'}>
                   exit {result.exitCode}
                 </span>
                 <button
+                  type="button"
                   onClick={handleClearOutput}
-                  className="hover:text-rose-400 flex items-center gap-1 cursor-pointer transition text-slate-500"
+                  className="hover:text-slate-200 flex items-center gap-1 cursor-pointer transition"
                 >
-                  <Trash2 className="w-3 h-3" />
+                  <Trash2 className="w-3 h-3" aria-hidden="true" />
                   <span>Clear</span>
                 </button>
               </div>
@@ -314,143 +331,138 @@ exit_group(${result.exitCode}) = ?
           </div>
         </div>
 
-        {/* 4. Bottom Inspection Dock */}
-        <div className="border-t border-white/[0.08] bg-black">
-          {/* Dock Navigation */}
-          <div className="px-4 py-1.5 border-b border-white/[0.08] flex items-center gap-1 overflow-x-auto no-scrollbar bg-black">
-            <button
-              onClick={() => setActiveDockTab('asm')}
-              className={`px-3 py-1 text-xs font-medium rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-                activeDockTab === 'asm'
-                  ? 'bg-white/10 text-cyan-300 font-semibold border border-white/10'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              <span>Disassembly</span>
-            </button>
-            <button
-              onClick={() => setActiveDockTab('registers')}
-              className={`px-3 py-1 text-xs font-medium rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-                activeDockTab === 'registers'
-                  ? 'bg-white/10 text-cyan-300 font-semibold border border-white/10'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Activity className="w-3.5 h-3.5" />
-              <span>Registers</span>
-            </button>
-            <button
-              onClick={() => setActiveDockTab('elf')}
-              className={`px-3 py-1 text-xs font-medium rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-                activeDockTab === 'elf'
-                  ? 'bg-white/10 text-cyan-300 font-semibold border border-white/10'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Binary className="w-3.5 h-3.5" />
-              <span>ELF64</span>
-            </button>
-            <button
-              onClick={() => setActiveDockTab('cli')}
-              className={`px-3 py-1 text-xs font-medium rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-                activeDockTab === 'cli'
-                  ? 'bg-white/10 text-cyan-300 font-semibold border border-white/10'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Terminal className="w-3.5 h-3.5" />
-              <span>CLI</span>
-            </button>
+        {/* Inspection Dock */}
+        <div className="pt-2 border-t border-slate-300/50 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div role="tablist" aria-label="Inspection dock" className="flex items-center flex-wrap gap-1.5">
+              {[
+                { id: 'asm', label: 'Disassembly' },
+                { id: 'tokens', label: `Tokens (${result.tokens.length})` },
+                { id: 'registers', label: 'Registers' },
+                { id: 'elf', label: 'ELF64' },
+                { id: 'cli', label: 'CLI' }
+              ].map((tab) => {
+                const selected = activeDockTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    id={`dock-tab-${tab.id}`}
+                    aria-selected={selected}
+                    onClick={() => setActiveDockTab(tab.id as typeof activeDockTab)}
+                    className={`px-3 py-1.5 text-xs font-mono rounded-xl transition cursor-pointer ${
+                      selected ? 'font-semibold' : 'text-[#52637a] hover:text-[#16202e]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeDockTab === 'asm' && (
+              <button
+                type="button"
+                onClick={handleCopyAsm}
+                className="neu-btn px-3 py-1.5 rounded-xl text-[11px] font-mono flex items-center gap-1.5 cursor-pointer"
+              >
+                {copiedAsm ? <Check className="w-3 h-3" aria-hidden="true" /> : <Copy className="w-3 h-3" aria-hidden="true" />}
+                <span>{copiedAsm ? 'Copied' : 'Copy ASM'}</span>
+              </button>
+            )}
           </div>
 
-          {/* Dock Content Panel */}
-          <div className="p-4 font-mono text-xs max-h-56 overflow-y-auto bg-black">
+          <div
+            role="tabpanel"
+            aria-labelledby={`dock-tab-${activeDockTab}`}
+            className="font-mono text-xs max-h-56 overflow-y-auto"
+          >
             {activeDockTab === 'asm' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-300">
-                <div className="space-y-1">
-                  <div className="text-slate-400 font-semibold pb-1">Entrypoint &amp; Stack:</div>
-                  <div className="text-slate-400"><span className="text-cyan-400">0x400080</span>: push rbp</div>
-                  <div className="text-slate-400"><span className="text-cyan-400">0x400081</span>: mov rbp, rsp</div>
-                  <div className="text-slate-400"><span className="text-cyan-400">0x400084</span>: sub rsp, 512</div>
-                  <div className="text-slate-400"><span className="text-cyan-400">0x40008b</span>: lea rax, [rip + 0x47]</div>
-                </div>
+              <div className="neu-code-well rounded-xl p-3.5 space-y-1 text-slate-200">
+                {result.asm.map((line, i) => (
+                  <div key={i} className="flex flex-wrap items-baseline gap-x-3">
+                    <span className="text-sky-400 shrink-0">{line.addr}</span>
+                    <span className="text-slate-100">{line.instruction}</span>
+                    {line.comment && <span className="text-slate-400 italic">; {line.comment}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
 
-                <div className="space-y-1">
-                  <div className="text-slate-400 font-semibold pb-1">Syscall &amp; Exit:</div>
-                  <div className="text-slate-400"><span className="text-cyan-400">0x400099</span>: mov rdi, 1</div>
-                  <div className="text-slate-400"><span className="text-cyan-400">0x4000a0</span>: mov rax, 1</div>
-                  <div className="text-emerald-400"><span className="text-cyan-400">0x4000a7</span>: syscall</div>
-                  <div className="text-slate-400"><span className="text-cyan-400">0x4000a9</span>: mov eax, 60</div>
-                  <div className="text-emerald-400"><span className="text-cyan-400">0x4000b0</span>: syscall</div>
-                </div>
+            {activeDockTab === 'tokens' && (
+              <div className="flex flex-wrap gap-2 py-1">
+                {result.tokens.length > 0 ? (
+                  result.tokens.map((tok, i) => (
+                    <span key={i} className="neu-inset-sm px-2.5 py-1 rounded-lg text-[11px] inline-flex items-center gap-1.5">
+                      <span className="text-[#0369a1] font-semibold">{tok.type}</span>
+                      <span className="text-[#16202e]">{tok.val}</span>
+                      <span className="text-[#52637a] text-[10px]">{tok.line}:{tok.col}</span>
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-[#52637a]">No tokens.</span>
+                )}
               </div>
             )}
 
             {activeDockTab === 'registers' && (
               <div className="space-y-3">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div className="bg-black p-2.5 rounded border border-white/[0.08]">
-                    <div className="text-slate-500 text-[10px] uppercase font-semibold">RAX</div>
-                    <div className="text-cyan-300 font-bold truncate text-sm">{result.registers.rax}</div>
-                  </div>
-                  <div className="bg-black p-2.5 rounded border border-white/[0.08]">
-                    <div className="text-slate-500 text-[10px] uppercase font-semibold">RBX</div>
-                    <div className="text-purple-300 font-bold truncate text-sm">{result.registers.rbx}</div>
-                  </div>
-                  <div className="bg-black p-2.5 rounded border border-white/[0.08]">
-                    <div className="text-slate-500 text-[10px] uppercase font-semibold">RBP</div>
-                    <div className="text-slate-300 font-bold truncate text-sm">{result.registers.rbp}</div>
-                  </div>
-                  <div className="bg-black p-2.5 rounded border border-white/[0.08]">
-                    <div className="text-slate-500 text-[10px] uppercase font-semibold">RSP</div>
-                    <div className="text-amber-300 font-bold truncate text-sm">{result.registers.rsp}</div>
-                  </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[
+                    { name: 'RAX', val: result.registers.rax },
+                    { name: 'RBX', val: result.registers.rbx },
+                    { name: 'RBP', val: result.registers.rbp },
+                    { name: 'RSP', val: result.registers.rsp }
+                  ].map((reg) => (
+                    <div key={reg.name} className="neu-inset-sm p-3 rounded-xl">
+                      <div className="text-[#52637a] text-[10px] uppercase font-semibold">{reg.name}</div>
+                      <div className="text-[#16202e] font-semibold truncate text-xs mt-1">{reg.val}</div>
+                    </div>
+                  ))}
                 </div>
 
-                {result.stack && result.stack.length > 0 && (
-                  <div className="space-y-1 pt-1">
-                    <div className="text-slate-400 font-semibold text-[11px]">Stack Variables:</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                      {result.stack.map((item, idx) => (
-                        <div key={idx} className="bg-black p-2 rounded border border-white/[0.08] flex items-center justify-between">
-                          <span className="text-cyan-400 font-bold">{item.name}</span>
-                          <span className="text-slate-500">{item.offset}</span>
-                          <span className="text-emerald-400">{item.val}</span>
-                        </div>
-                      ))}
-                    </div>
+                {result.stack.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {result.stack.map((item, idx) => (
+                      <div key={idx} className="neu-inset-sm px-3 py-2 rounded-xl flex items-center justify-between gap-2">
+                        <span className="text-[#0369a1] font-semibold">{item.name}</span>
+                        <span className="text-[#52637a]">{item.offset}</span>
+                        <span className="text-[#16202e]">{item.val}</span>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
             )}
 
             {activeDockTab === 'elf' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-300">
-                <div className="space-y-1">
-                  <div className="text-slate-400 font-semibold pb-0.5">Elf64_Ehdr:</div>
-                  <div className="flex justify-between"><span className="text-slate-500">e_ident:</span><span className="text-blue-400">\x7fELF (64-bit SysV)</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">e_type:</span><span className="text-emerald-400">ET_EXEC (0x0002)</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">e_entry:</span><span className="text-cyan-400 font-bold">0x0000000000400080</span></div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="neu-inset-sm rounded-xl p-3.5 space-y-1">
+                  <div className="text-[#16202e] font-semibold pb-1">Elf64_Ehdr (64 B)</div>
+                  <div className="flex justify-between"><span className="text-[#52637a]">e_ident</span><span>\x7fELF (64-bit SysV)</span></div>
+                  <div className="flex justify-between"><span className="text-[#52637a]">e_type</span><span>ET_EXEC (0x0002)</span></div>
+                  <div className="flex justify-between"><span className="text-[#52637a]">e_entry</span><span>{result.elf.entryPoint}</span></div>
                 </div>
-
-                <div className="space-y-1">
-                  <div className="text-slate-400 font-semibold pb-0.5">Elf64_Phdr:</div>
-                  <div className="flex justify-between"><span className="text-slate-500">p_type:</span><span className="text-purple-400">PT_LOAD</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">p_flags:</span><span className="text-amber-400">PF_R | PF_W | PF_X</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">p_vaddr:</span><span className="text-cyan-400">0x0000000000400000</span></div>
+                <div className="neu-inset-sm rounded-xl p-3.5 space-y-1">
+                  <div className="text-[#16202e] font-semibold pb-1">Elf64_Phdr (56 B)</div>
+                  <div className="flex justify-between"><span className="text-[#52637a]">p_type / flags</span><span>PT_LOAD · RWX</span></div>
+                  <div className="flex justify-between"><span className="text-[#52637a]">p_filesz</span><span>{result.elf.fileSize} B (.text {result.elf.codeBytes} B)</span></div>
+                  <div className="flex justify-between"><span className="text-[#52637a]">p_memsz</span><span>0x{result.elf.memSize.toString(16)}</span></div>
                 </div>
               </div>
             )}
 
             {activeDockTab === 'cli' && (
-              <div className="space-y-1.5 text-slate-300">
-                <div className="text-cyan-400 font-semibold pb-1">$ axilc &lt;source.axil&gt; [options]</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                  <div><span className="text-cyan-300 font-bold">--readelf</span>: Print ELF64 header &amp; segments</div>
-                  <div><span className="text-cyan-300 font-bold">--dump-asm</span>: Print x86-64 assembly</div>
-                  <div><span className="text-cyan-300 font-bold">--dump-hex</span>: Output binary hexdump</div>
-                  <div><span className="text-cyan-300 font-bold">--fmt</span>: Format source file</div>
+              <div className="neu-inset-sm rounded-xl p-3.5 space-y-2 text-[#334155]">
+                <div className="text-[#16202e] font-semibold">python3 axil-lang/src/axilc.py &lt;source.axil&gt; [options]</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                  <div><span className="text-[#0369a1] font-semibold">-o &lt;binary&gt;</span> — output executable path</div>
+                  <div><span className="text-[#0369a1] font-semibold">--readelf</span> — decode ELF64 headers</div>
+                  <div><span className="text-[#0369a1] font-semibold">--dump-asm</span> — print x86-64 assembly</div>
+                  <div><span className="text-[#0369a1] font-semibold">--dump-hex</span> — print binary hex dump</div>
+                  <div><span className="text-[#0369a1] font-semibold">--dump-tokens</span> — print lexical tokens</div>
+                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version</div>
                 </div>
               </div>
             )}

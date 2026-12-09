@@ -1,7 +1,7 @@
 export interface DocExample {
   id: string;
   title: string;
-  category: 'Algorithms' | 'Systems' | 'Business Logic' | 'Finance';
+  category: 'Algorithms' | 'Control Flow' | 'Systems' | 'Business Logic' | 'Finance';
   problem: string;
   description: string;
   code: string;
@@ -21,7 +21,7 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     code: `5 > n\n1 > acc\nn | @ [ > 0 : acc | * n > acc | n | - 1 > n ]\nacc | $`,
     expectedOutput: '120\n',
     complexity: 'O(n) time · 2 stack slots',
-    binaryBytes: 418
+    binaryBytes: 421
   },
   {
     id: 'fibonacci',
@@ -50,11 +50,11 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     title: 'Collatz Conjecture Step Discriminator',
     category: 'Algorithms',
     problem: 'Evaluate the next step in the 3n + 1 sequence for starting value 7.',
-    description: 'Tests parity with modulo 2. Routes even numbers to division by 2, and odd numbers to 3n + 1 through the ? aperture.',
+    description: 'Tests parity with modulo 2. Routes even numbers to division by 2, and odd numbers to 3n + 1 through inline sub-pipelines in the ? aperture.',
     code: `7 > n\nn | % 2 | ? [ == 0 : n | / 2 | $ | n | * 3 | + 1 | $ ]`,
     expectedOutput: '22\n',
     complexity: 'O(1) step decision',
-    binaryBytes: 310
+    binaryBytes: 424
   },
   {
     id: 'power_doubler',
@@ -68,6 +68,39 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     binaryBytes: 396
   },
   {
+    id: 'triangular_sum',
+    title: 'Triangular Number Summation (1..10)',
+    category: 'Algorithms',
+    problem: 'Accumulate the sum of integers from 1 through 10 (55) inside a register-driven loop.',
+    description: 'Decrements n from 10 to 0 while adding each term into sum, demonstrating classic accumulator reduction.',
+    code: `10 > n\n0 > sum\nn | @ [ > 0 : sum | + n > sum | n | - 1 > n ]\nsum | $`,
+    expectedOutput: '55\n',
+    complexity: 'O(n) time · 2 stack slots',
+    binaryBytes: 410
+  },
+  {
+    id: 'digit_sum',
+    title: 'Decimal Digit Sum Extractor',
+    category: 'Algorithms',
+    problem: 'Sum all base-10 digits of 9875 (9 + 8 + 7 + 5 = 29) using repeated modulo and division.',
+    description: 'Extracts the lowest digit via % 10, adds it to total, and shifts the number right by one decimal place via / 10.',
+    code: `9875 > num\n0 > total\nnum | @ [ > 0 : num | % 10 > d | total | + d > total | num | / 10 > num ]\ntotal | $`,
+    expectedOutput: '29\n',
+    complexity: 'O(log10 n) · 3 stack slots',
+    binaryBytes: 452
+  },
+  {
+    id: 'integer_sqrt',
+    title: 'Newton-Raphson Integer Square Root',
+    category: 'Algorithms',
+    problem: 'Compute floor(sqrt(144)) = 12 using Newton-Raphson integer convergence.',
+    description: 'Iterates x_next = (x + n / x) / 2 over 6 fixed refinement steps until the integer root converges.',
+    code: `144 > n\n72 > x\n6 > steps\nsteps | @ [ > 0 : n | / x | + x | / 2 > x | steps | - 1 > steps ]\nx | $`,
+    expectedOutput: '12\n',
+    complexity: 'O(log log n) convergence',
+    binaryBytes: 468
+  },
+  {
     id: 'prime_divisibility',
     title: 'Prime Divisibility Trial',
     category: 'Algorithms',
@@ -79,7 +112,64 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     binaryBytes: 288
   },
 
-  // 2. Business Logic & Data Validation
+  // 2. Control Flow & Patterns
+  {
+    id: 'pattern_match_status',
+    title: 'Multi-Branch Pattern Match Router',
+    category: 'Control Flow',
+    problem: 'Dispatch a numeric daemon status code (0=Idle, 1=Running, 2=Degraded, _=Unknown) using a pattern match table.',
+    description: 'Uses Axil\'s multi-line ? [ ... ] match table with wildcard fallback _ to replace chained if/else-if statements.',
+    code: `1 > status\nstatus | ? [\n  0 : "IDLE\\n"\n  1 : "RUNNING\\n"\n  2 : "DEGRADED\\n"\n  _ : "UNKNOWN\\n"\n] | $`,
+    expectedOutput: 'RUNNING\n',
+    complexity: 'O(k) table dispatch',
+    binaryBytes: 311
+  },
+  {
+    id: 'countdown_stream',
+    title: 'Live Countdown Stream ($ Inside Loop)',
+    category: 'Control Flow',
+    problem: 'Emit each tick of a 3-second launch countdown directly to stdout from inside a @ loop aperture.',
+    description: 'Invokes the $ sink inside the loop body before decrementing the counter, then emits the liftoff banner.',
+    code: `3 > tick\ntick | @ [ > 0 : tick | $ | tick | - 1 > tick ]\n"LIFTOFF!\\n" | $`,
+    expectedOutput: '3\n2\n1\nLIFTOFF!\n',
+    complexity: 'O(n) streamed syscalls',
+    binaryBytes: 412
+  },
+  {
+    id: 'multi_sink_trace',
+    title: 'Non-Destructive Pipeline Tracing',
+    category: 'Control Flow',
+    problem: 'Log intermediate stream values at every stage of a computation without breaking RAX state.',
+    description: 'Because $ preserves RAX across sys_write, you can insert | $ anywhere in a pipeline to inspect live values.',
+    code: `# Trace 10 -> 20 -> 25 in a single pipeline\n10 | $ | * 2 | $ | + 5 | $`,
+    expectedOutput: '10\n20\n25\n',
+    complexity: 'O(1) · 0 stack slots',
+    binaryBytes: 330
+  },
+  {
+    id: 'semicolon_oneliner',
+    title: 'Compact Semicolon Pipeline',
+    category: 'Control Flow',
+    problem: 'Express multi-statement variable setup and calculation on a single line using ; separators.',
+    description: 'Demonstrates EBNF statement termination with semicolons for concise shell one-liners and embedded scripts.',
+    code: `12 > width; 8 > height; width | * height | $`,
+    expectedOutput: '96\n',
+    complexity: 'O(1) · 2 stack slots',
+    binaryBytes: 348
+  },
+  {
+    id: 'signed_negative_math',
+    title: 'Signed Negative Integer Arithmetic',
+    category: 'Control Flow',
+    problem: 'Compute a sub-zero temperature shift from -15°C rising by 40°C and verify truncation of -7 / 2.',
+    description: 'Demonstrates native signed 64-bit negative literals and x86-64 idiv truncation toward zero (-7 / 2 = -3).',
+    code: `-15 | + 40 | $\n-7 | / 2 | $`,
+    expectedOutput: '25\n-3\n',
+    complexity: 'O(1) signed 64-bit ALU',
+    binaryBytes: 356
+  },
+
+  // 3. Business Logic & Data Validation
   {
     id: 'age_tier',
     title: 'Tiered Age Classifier',
@@ -89,7 +179,7 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     code: `15 | ? [ < 18 : "Under 18\\n" | "Adult\\n" ] | $`,
     expectedOutput: 'Under 18\n',
     complexity: 'O(1) single branch evaluation',
-    binaryBytes: 250
+    binaryBytes: 252
   },
   {
     id: 'discount_cap',
@@ -128,15 +218,26 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     id: 'loyalty_tier',
     title: 'SaaS Customer Loyalty Tiering',
     category: 'Business Logic',
-    problem: 'Map account activity points (350) against vip status qualifier (300).',
+    problem: 'Map account activity points (350) against VIP status qualifier (300).',
     description: 'Channels high-volume clients into priority SLA routing with zero runtime wrapper overhead.',
     code: `350 > points\npoints | ? [ >= 300 : "GOLD TIER\\n" | "STANDARD TIER\\n" ] | $`,
     expectedOutput: 'GOLD TIER\n',
     complexity: 'O(1) status decision',
     binaryBytes: 274
   },
+  {
+    id: 'sla_uptime_gate',
+    title: 'SLA Uptime Compliance Gate',
+    category: 'Business Logic',
+    problem: 'Check service uptime in basis points (9995 = 99.95%) against a 99.90% (9990 bps) enterprise SLA.',
+    description: 'Uses integer basis points to avoid floating-point drift when evaluating service-level credit triggers.',
+    code: `9995 > uptime_bps\nuptime_bps | ? [ >= 9990 : "SLA_MET\\n" | "CREDIT_DUE\\n" ] | $`,
+    expectedOutput: 'SLA_MET\n',
+    complexity: 'O(1) basis-point gate',
+    binaryBytes: 276
+  },
 
-  // 3. Low-Level Systems & Kernel Interaction
+  // 4. Low-Level Systems & Kernel Interaction
   {
     id: 'direct_stdout',
     title: 'Direct Kernel Hello World',
@@ -146,13 +247,13 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     code: `"Hello, World from Axil!\\n" | $`,
     expectedOutput: 'Hello, World from Axil!\n',
     complexity: 'O(1) direct Linux syscall',
-    binaryBytes: 210
+    binaryBytes: 212
   },
   {
     id: 'exit_status',
     title: 'Error Code Arithmetic & Return Signaling',
     category: 'Systems',
-    problem: 'Compute custom status flag (3 * 10 = 30) and emit as exit status code.',
+    problem: 'Compute custom status flag (3 * 10 = 30) and emit as status telemetry.',
     description: 'Demonstrates stack storage of status codes and arithmetic chaining before sink drainage.',
     code: `10 | * 3 > status\nstatus | $`,
     expectedOutput: '30\n',
@@ -179,7 +280,7 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     code: `17 | % 2 | ? [ == 0 : "Even\\n" | "Odd\\n" ] | $`,
     expectedOutput: 'Odd\n',
     complexity: 'O(1) hardware division',
-    binaryBytes: 262
+    binaryBytes: 264
   },
   {
     id: 'bitmask_flag',
@@ -191,6 +292,17 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     expectedOutput: 'FLAG_ACTIVE\n',
     complexity: 'O(1) bit remainder extraction',
     binaryBytes: 284
+  },
+  {
+    id: 'exponential_backoff',
+    title: 'Network Exponential Backoff Cap',
+    category: 'Systems',
+    problem: 'Compute retry delay starting at 100ms doubled across 5 retries, clamped to a 2000ms ceiling.',
+    description: 'Doubles delay inside a @ loop, then clamps the final duration with a ? threshold aperture.',
+    code: `100 > delay\n5 > retries\nretries | @ [ > 0 : delay | * 2 > delay | retries | - 1 > retries ]\ndelay | ? [ > 2000 : 2000 | delay ] | $`,
+    expectedOutput: '2000\n',
+    complexity: 'O(retries) + clamp',
+    binaryBytes: 446
   },
   {
     id: 'kinematic_stop',
@@ -215,7 +327,7 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     binaryBytes: 305
   },
 
-  // 4. Financial & Quantitative Computing
+  // 5. Financial & Quantitative Computing
   {
     id: 'compound_growth',
     title: 'Compound Interest Multiplier',
@@ -232,11 +344,11 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     title: 'Marginal Income Tax Tiering',
     category: 'Finance',
     problem: 'Determine tax assessment on $60,000 income using progressive tier comparison.',
-    description: 'Evaluates taxable base against the $50,000 bracket threshold, applying either 15% standard rate or 25% upper rate.',
+    description: 'Evaluates taxable base against the $50,000 bracket threshold, applying either 15% standard rate or 25% upper rate via inline sub-pipelines.',
     code: `60000 > income\nincome | ? [ > 50000 : income | * 25 | / 100 | $ | income | * 15 | / 100 | $ ]`,
     expectedOutput: '15000\n',
     complexity: 'O(1) branch rate computation',
-    binaryBytes: 340
+    binaryBytes: 422
   },
   {
     id: 'net_proceeds',
@@ -259,5 +371,73 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     expectedOutput: '110\n',
     complexity: 'O(1) basis points arithmetic',
     binaryBytes: 310
+  },
+
+  // 6. v1.2 Bitwise, Shifts, Power, Unary, Interpolation & Exit Code
+  {
+    id: 'bitwise_flags',
+    title: 'Bitwise Flag Masking & Setting (&, ||, ^)',
+    category: 'Systems',
+    problem: 'Combine permission bits with bitwise OR (||), toggle a bit with XOR (^), and mask the low nibble with AND (&).',
+    description: 'Uses hex and binary literals with underscore separators directly inside single-instruction x86-64 bitwise ALU ops.',
+    code: `0b1010 | || 0b0101 | ^ 0b0011 | & 0x0F | $`,
+    expectedOutput: '12\n',
+    complexity: 'O(1) · 3 ALU instructions',
+    binaryBytes: 332
+  },
+  {
+    id: 'bit_shift_packing',
+    title: 'RGB Byte Packing via Bit Shifts (<<, >>)',
+    category: 'Systems',
+    problem: 'Shift an 8-bit red channel (0xAB) left by 8 bits, OR with green (0xCD), then extract the high byte back via right shift.',
+    description: 'Compiles << and >> directly to shl rax, cl and sar rax, cl for zero-overhead protocol and pixel packing.',
+    code: `0xAB | << 8 | || 0xCD > packed\npacked | >> 8 | $`,
+    expectedOutput: '171\n',
+    complexity: 'O(1) hardware shifts',
+    binaryBytes: 344
+  },
+  {
+    id: 'fast_exponentiation',
+    title: 'Fast Binary Exponentiation (**)',
+    category: 'Algorithms',
+    problem: 'Compute 2^10 (1024) and 3^5 (243) using the built-in ** power operator.',
+    description: 'Invokes the compiler-emitted O(log exp) pow_int x86-64 routine using squaring and bit-shift halving.',
+    code: `2 | ** 10 | $\n3 | ** 5 | $`,
+    expectedOutput: '1024\n243\n',
+    complexity: 'O(log exp) binary power',
+    binaryBytes: 396
+  },
+  {
+    id: 'unary_transforms',
+    title: 'Unary Increment, Decrement & Logical Invert',
+    category: 'Control Flow',
+    problem: 'Chain ++, --, logical !, and bitwise ~ unary transforms without operand boilerplate.',
+    description: 'Emits single 3-byte inc rax, dec rax, not rax, and sete/movzx sequences directly on RAX.',
+    code: `41 | ++ | $\n0 | ! | $\n0 | ~ | $`,
+    expectedOutput: '42\n1\n-1\n',
+    complexity: 'O(1) single-register ops',
+    binaryBytes: 368
+  },
+  {
+    id: 'string_interpolation',
+    title: 'Compile-Time String Interpolation ({var})',
+    category: 'Business Logic',
+    problem: 'Format a structured telemetry banner mixing static text and integer variables without printf or libc.',
+    description: 'The compiler splits "{var}" segments at compile time into static .rodata writes and print_int_raw calls.',
+    code: `240 > volts\n15 > amps\nvolts | * amps > watts\n"Power = {watts}W ({volts}V x {amps}A)\\n" | $`,
+    expectedOutput: 'Power = 3600W (240V x 15A)\n',
+    complexity: 'Zero runtime parser',
+    binaryBytes: 512
+  },
+  {
+    id: 'custom_exit_code',
+    title: 'Custom Linux Process Exit Code (!!)',
+    category: 'Systems',
+    problem: 'Emit a diagnostic message and immediately terminate the process with exit status 42 via the !! sink.',
+    description: 'Moves RAX into RDI and invokes Linux sys_exit (60) directly via 0F 05.',
+    code: `41 | ++ > status\n"Terminating with code {status}\\n" | $\nstatus | !!`,
+    expectedOutput: 'Terminating with code 42\n',
+    complexity: 'O(1) direct sys_exit(42)',
+    binaryBytes: 428
   }
 ];

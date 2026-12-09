@@ -1,74 +1,60 @@
 import React from 'react';
 
 export function WhatsNewPage() {
-  const sections = [
+  const releases = [
     {
-      title: "v1.0 Core Language & Compiler",
+      version: '1.2',
+      title: 'Operators, Interpolation & Exit Sinks',
       items: [
-        { title: "Zero-Dependency Standalone ELF64", desc: "Official v1.0 release of axilc.py capable of compiling keyword-free stream code directly into native Linux x86-64 ELF executables with zero libc or external assembler dependencies." },
-        { title: "Structured Pattern Matching", desc: "Replaced limited ternary logic with powerful, readable match tables for cleaner control flow." },
-        { title: "Tuple Streaming Primitives", desc: "Introduced native support for passing multiple values through the pipeline without auxiliary variables." },
-        { title: "High-Precision Source Diagnostics", desc: "Compiler tracks precise column and line offsets for visual error indicators (^)." }
+        'Added native bitwise (&, ||, ^, ~), shift (<<, >>), binary power (**), and unary (++, --, !) operators in axilc.py and the browser interpreter.',
+        'Added hexadecimal (0x...), binary (0b...), and underscore digit separator literals (1_000_000).',
+        'Added compile-time string interpolation ("Total = {total}\\n" | $) using static .rodata slices and print_int_raw.',
+        'Added custom process exit sink (status | !!) emitting direct sys_exit(rax).',
+        'Added Tokens inspector, .axil source download, ASM copy, and interactive Operator Reference.'
       ]
     },
     {
-      title: "Developer Studio & Tooling",
+      version: '1.1',
+      title: 'Compiler & Interpreter Parity',
       items: [
-        { title: "Pure-Black Production Studio", desc: "Unified high-performance workspace with instant split-pane terminal inspection (stdout, strace, hexdump)." },
-        { title: "Direct Pipeline Controls", desc: "Integrated the primary Run action directly into the code editor toolbar with instant keyboard execution (Ctrl+Enter / Cmd+Enter)." },
-        { title: "Live Register & Stack Dock", desc: "Real-time state inspection for hardware registers (RAX, RBX, RBP, RSP), stack frame variables, and ELF64 header fields." }
+        'Fixed negative integer literal lexing and added semicolon (;) statement separators matching the EBNF grammar.',
+        'Added inline sub-pipeline branch arms, multi-branch pattern match tables (_ wildcard), and nested loop/branch apertures.',
+        'Preserved RAX across $ output sinks so multi-sink pipelines work without corrupting stream values.',
+        'Expanded the specification to 12 chapters and verified 38 runnable examples across both compiler and interpreter.'
       ]
     },
     {
-      title: "Systems & Memory Foundations",
+      version: '1.0',
+      title: 'Initial Release',
       items: [
-        { title: "Sized Types & Pointers", desc: "Foundational implementation of native bit-width types (u8, u16, u32, u64, f64) and address-of/dereference operators for systems programming." },
-        { title: "Linear Memory Scope Safety", desc: "Deterministic scope cleanup backed by direct kernel mmap allocations." }
-      ]
-    },
-    {
-      title: "Open Source & Distribution",
-      items: [
-        { title: "Official GitHub Release (v1.0)", desc: "Full open-source release on GitHub (irealashu/Axil) with Apache 2.0 license, contributing guide, and GitHub Actions CI/CD." },
-        { title: "100% Automated Test Suite", desc: "Automated verification test runner (test_runner.sh) covering all language primitives with 100% pass verification." }
+        'Pure Python 3 compiler (axilc.py) emitting standalone Linux x86-64 ELF64 executables with zero libc or linker dependencies.',
+        'Inlined machine-code integer-to-string formatter and automated verification harness.'
       ]
     }
   ];
 
   return (
-    <div className="max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 flex flex-col gap-6">
-      {/* Header Banner */}
-      <div className="pb-4 border-b border-slate-800/80">
-        <div className="flex items-center gap-2 mb-1">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-            What's New in Axil
-          </h1>
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-            v1.0
-          </span>
-        </div>
-        <p className="text-xs text-slate-400">
-          Language evolution, compiler updates, and toolchain upgrades.
+    <div className="max-w-4xl mx-auto w-full px-4 sm:px-6 py-8 flex flex-col gap-6">
+      <div className="pb-4 border-b border-slate-300/50">
+        <h1 className="text-2xl font-bold tracking-tight text-[#16202e]">Changelog</h1>
+        <p className="mt-1 text-xs sm:text-sm text-[#52637a]">
+          Release history for the Axil language and compiler.
         </p>
       </div>
 
-      {/* Release Sections */}
-      <div className="space-y-4">
-        {sections.map((section, idx) => (
-          <div key={idx} className="bg-slate-900/40 border border-slate-800/80 rounded-xl p-5 sm:p-6">
-            <h2 className="text-base font-semibold text-white mb-4">{section.title}</h2>
-            <div className="space-y-3.5">
-              {section.items.map((item, i) => (
-                <div key={i} className="flex gap-3">
-                  <div className="w-1 h-5 bg-cyan-400 rounded-full shrink-0 mt-0.5" />
-                  <div>
-                    <h3 className="font-medium text-xs sm:text-sm text-slate-200">{item.title}</h3>
-                    <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">{item.desc}</p>
-                  </div>
-                </div>
-              ))}
+      <div className="space-y-5">
+        {releases.map((rel) => (
+          <section key={rel.version} className="neu-raised rounded-2xl p-6 space-y-3">
+            <div className="flex items-baseline gap-3">
+              <span className="font-mono text-xs font-bold text-[#0369a1]">v{rel.version}</span>
+              <h2 className="text-base font-bold text-[#16202e]">{rel.title}</h2>
             </div>
-          </div>
+            <ul className="space-y-2 text-xs sm:text-[13px] text-[#334155] leading-relaxed list-disc pl-5">
+              {rel.items.map((item, idx) => (
+                <li key={idx}>{item}</li>
+              ))}
+            </ul>
+          </section>
         ))}
       </div>
     </div>

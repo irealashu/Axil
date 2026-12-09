@@ -20,8 +20,8 @@ function getPageFromHash(): PageId {
 export default function App() {
   const [currentPage, setCurrentPage] = useState<PageId>(getPageFromHash);
   const [activeStudioCode, setActiveStudioCode] = useState<string | undefined>(undefined);
+  const [activeStudioTitle, setActiveStudioTitle] = useState<string | undefined>(undefined);
 
-  // Sync hash changes (browser back/forward buttons & direct links)
   useEffect(() => {
     const handleHashChange = () => {
       setCurrentPage(getPageFromHash());
@@ -36,8 +36,9 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleLoadExampleToStudio = (code: string) => {
+  const handleLoadExampleToStudio = (code: string, title?: string) => {
     setActiveStudioCode(code);
+    setActiveStudioTitle(title);
     handleNavigate('studio');
   };
 
@@ -54,20 +55,21 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-black">
-      {/* 1. Header Navigation Bar */}
+    <div className="min-h-screen bg-[#edf1f7] text-[#16202e] flex flex-col font-sans selection:bg-sky-200 selection:text-sky-950">
       <Navbar
         currentPage={currentPage}
         onNavigate={handleNavigate}
       />
 
-      {/* 2. Main Page View */}
       <main className="flex-1 flex flex-col">
         {currentPage === 'home' && (
           <HomePage onNavigate={handleNavigate} />
         )}
         {currentPage === 'studio' && (
-          <DeveloperStudioPage initialStudioCode={activeStudioCode} />
+          <DeveloperStudioPage
+            initialStudioCode={activeStudioCode}
+            initialStudioTitle={activeStudioTitle}
+          />
         )}
         {currentPage === 'docs' && (
           <DocsPage onLoadExampleToPlayground={handleLoadExampleToStudio} />
@@ -80,7 +82,6 @@ export default function App() {
         )}
       </main>
 
-      {/* 3. Footer */}
       <Footer onNavigate={handleNavigate} />
     </div>
   );
