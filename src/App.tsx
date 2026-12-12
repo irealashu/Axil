@@ -7,24 +7,67 @@ import { DocsPage } from './pages/DocsPage';
 import { ToolkitPage } from './pages/ToolkitPage';
 import { WhatsNewPage } from './pages/WhatsNewPage';
 import { FULL_SCRIPT_TEXT } from './scriptText';
+import { decodeShareableCode, usePageSeo } from './utils/seo';
 
-function getPageFromHash(): PageId {
-  const hash = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
-  if (hash === 'studio') return 'studio';
-  if (hash === 'docs' || hash === 'documentation' || hash === 'spec' || hash === 'specification') return 'docs';
-  if (hash === 'toolkit' || hash === 'download' || hash === 'install' || hash === 'toolchain' || hash === 'tests') return 'toolkit';
-  if (hash === 'whats-new' || hash === 'new') return 'whats-new';
+interface ParsedRoute {
+  page: PageId;
+  sharedCode?: string;
+}
+
+function resolveSegmentToPage(segment: string): PageId {
+  const clean = segment.replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (clean === 'studio' || clean === 'playground') return 'studio';
+  if (clean === 'docs' || clean === 'documentation' || clean === 'spec' || clean === 'specification') return 'docs';
+  if (clean === 'toolkit' || clean === 'download' || clean === 'install' || clean === 'toolchain' || clean === 'tests') {
+    return 'toolkit';
+  }
+  if (clean === 'whats-new' || clean === 'new' || clean === 'changelog') return 'whats-new';
   return 'home';
 }
 
+function parseLocationRoute(): ParsedRoute {
+  const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
+  const [hashPathPart, hashQueryPart] = rawHash.split('?');
+
+  const params = new URLSearchParams(hashQueryPart || window.location.search.replace(/^\?/, ''));
+  const encodedCode = params.get('code');
+  const decodedCode = encodedCode ? decodeShareableCode(encodedCode) : null;
+
+  if (hashPathPart) {
+    return {
+      page: resolveSegmentToPage(hashPathPart.split('/')[0]),
+      sharedCode: decodedCode ?? undefined
+    };
+  }
+
+  const pathSegment = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/').pop() || '';
+  const pathPage = resolveSegmentToPage(pathSegment);
+
+  if (decodedCode) {
+    return { page: 'studio', sharedCode: decodedCode };
+  }
+
+  return { page: pathPage };
+}
+
 export default function App() {
-  const [currentPage, setCurrentPage] = useState<PageId>(getPageFromHash);
-  const [activeStudioCode, setActiveStudioCode] = useState<string | undefined>(undefined);
-  const [activeStudioTitle, setActiveStudioTitle] = useState<string | undefined>(undefined);
+  const initialRoute = parseLocationRoute();
+  const [currentPage, setCurrentPage] = useState<PageId>(initialRoute.page);
+  const [activeStudioCode, setActiveStudioCode] = useState<string | undefined>(initialRoute.sharedCode);
+  const [activeStudioTitle, setActiveStudioTitle] = useState<string | undefined>(
+    initialRoute.sharedCode ? 'Shared Snippet' : undefined
+  );
+
+  usePageSeo(currentPage);
 
   useEffect(() => {
     const handleHashChange = () => {
-      setCurrentPage(getPageFromHash());
+      const next = parseLocationRoute();
+      setCurrentPage(next.page);
+      if (next.sharedCode) {
+        setActiveStudioCode(next.sharedCode);
+        setActiveStudioTitle('Shared Snippet');
+      }
     };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);

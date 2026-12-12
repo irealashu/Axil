@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { AxilEditor } from '../components/AxilEditor';
-import { Play, Trash2, Download, Copy, Check } from 'lucide-react';
+import { Play, Trash2, Download, Copy, Check, Share2 } from 'lucide-react';
 import { executeAxil, ExecutionResult } from '../utils/axilInterpreter';
+import { buildStudioShareUrl } from '../utils/seo';
 
 export interface PlaygroundPreset {
   id: string;
@@ -128,6 +129,7 @@ export function DeveloperStudioPage({
   const [outputTab, setOutputTab] = useState<'stdout' | 'strace' | 'hexdump'>('stdout');
   const [executionTimeMs, setExecutionTimeMs] = useState<number>(0.24);
   const [copiedAsm, setCopiedAsm] = useState<boolean>(false);
+  const [copiedShare, setCopiedShare] = useState<boolean>(false);
 
   useEffect(() => {
     if (initialStudioCode) {
@@ -187,6 +189,16 @@ export function DeveloperStudioPage({
     setTimeout(() => setCopiedAsm(false), 1800);
   };
 
+  const handleShareSnippet = () => {
+    const shareUrl = buildStudioShareUrl(code);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).catch(() => {});
+    }
+    window.history.replaceState(null, '', shareUrl);
+    setCopiedShare(true);
+    setTimeout(() => setCopiedShare(false), 2000);
+  };
+
   return (
     <div className="py-8 px-4 sm:px-6 max-w-6xl mx-auto w-full flex flex-col gap-6">
       {/* Header & Presets */}
@@ -225,6 +237,19 @@ export function DeveloperStudioPage({
             <div className="flex items-center justify-between px-1 font-mono text-xs gap-2">
               <span className="font-semibold text-[#16202e] truncate">{activeFilename}</span>
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleShareSnippet}
+                  title="Copy shareable link to this snippet"
+                  className="neu-btn px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedShare ? (
+                    <Check className="w-3.5 h-3.5 text-[#0369a1]" aria-hidden="true" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">{copiedShare ? 'Copied' : 'Share'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleDownloadSource}

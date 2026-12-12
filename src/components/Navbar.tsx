@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { AxilLogo } from './AxilLogo';
+import { getPageHref } from '../utils/seo';
 
 export type PageId = 'home' | 'studio' | 'docs' | 'toolkit' | 'whats-new';
 
@@ -20,7 +21,11 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
     { id: 'whats-new', label: 'Changelog' }
   ];
 
-  const handleNavClick = (page: PageId) => {
+  const handleLinkClick = (event: React.MouseEvent<HTMLAnchorElement>, page: PageId) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
     onNavigate(page);
     setMobileMenuOpen(false);
   };
@@ -28,26 +33,26 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
   return (
     <header className="sticky top-0 z-50 bg-[#edf1f7]/92 backdrop-blur-md border-b border-slate-300/40">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => handleNavClick('home')}
+        <a
+          href={getPageHref('home')}
+          onClick={(e) => handleLinkClick(e, 'home')}
           className="flex items-center gap-2.5 cursor-pointer text-left shrink-0 rounded-lg py-1"
           title="Axil Home"
         >
           <AxilLogo className="w-6 h-6 object-contain" />
           <span className="font-bold text-base tracking-tight text-[#16202e] font-mono">Axil</span>
           <span className="text-[11px] font-mono text-[#52637a]">1.2</span>
-        </button>
+        </a>
 
         <nav aria-label="Primary" className="hidden md:flex items-center gap-1.5 text-xs font-medium ml-auto">
           {navItems.map((item) => {
             const isCurrent = currentPage === item.id;
             return (
-              <button
+              <a
                 key={item.id}
-                type="button"
+                href={getPageHref(item.id)}
                 aria-current={isCurrent ? 'page' : undefined}
-                onClick={() => handleNavClick(item.id)}
+                onClick={(e) => handleLinkClick(e, item.id)}
                 className={`neu-nav-link px-3.5 py-2 rounded-xl transition cursor-pointer ${
                   isCurrent
                     ? 'font-semibold'
@@ -55,7 +60,7 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
                 }`}
               >
                 {item.label}
-              </button>
+              </a>
             );
           })}
 
@@ -85,19 +90,19 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
           {navItems.map((item) => {
             const isCurrent = currentPage === item.id;
             return (
-              <button
+              <a
                 key={item.id}
-                type="button"
+                href={getPageHref(item.id)}
                 aria-current={isCurrent ? 'page' : undefined}
-                onClick={() => handleNavClick(item.id)}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm transition cursor-pointer ${
+                onClick={(e) => handleLinkClick(e, item.id)}
+                className={`block w-full text-left px-3.5 py-2.5 rounded-xl text-sm transition cursor-pointer ${
                   isCurrent
                     ? 'neu-inset-sm text-[#0369a1] font-semibold'
                     : 'text-[#334155]'
                 }`}
               >
                 {item.label}
-              </button>
+              </a>
             );
           })}
           <a

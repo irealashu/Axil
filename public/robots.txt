@@ -1,0 +1,29 @@
+# Axil Programming Language & Native ELF64 Compiler
+# https://github.com/irealashu/Axil
+
+User-agent: *
+Allow: /
+
+# Major search and AI discovery crawlers
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+Sitemap: https://irealashu.github.io/Axil/sitemap.xml

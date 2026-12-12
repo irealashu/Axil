@@ -1,0 +1,21 @@
+{
+  "name": "Axil — Native ELF64 Compiler & Studio",
+  "short_name": "Axil",
+  "description": "Keyword-free, stream-directional programming language that compiles directly to standalone Linux x86-64 ELF64 executables.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#edf1f7",
+  "theme_color": "#edf1f7",
+  "icons": [
+    {
+      "src": "./logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

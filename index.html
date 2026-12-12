@@ -3,16 +3,191 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Axil — Keyword-Free Stream Language &amp; Native ELF Compiler</title>
+    <meta
+      name="description"
+      content="Write keyword-free stream pipelines and compile directly to standalone Linux x86-64 ELF64 executables with zero libc or external linker dependencies."
+    />
+    <meta
+      name="keywords"
+      content="Axil, programming language, keyword-free language, stream-directional language, native ELF64 compiler, Linux x86-64 compiler, zero-dependency compiler, pure Python compiler, systems programming, x86-64 machine code, syscall compiler"
+    />
+    <meta name="author" content="Ashutosh Singh" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="theme-color" content="#edf1f7" />
+    <meta name="color-scheme" content="light" />
+    <meta name="application-name" content="Axil" />
+
     <link rel="icon" type="image/svg+xml" href="./logo.svg" />
-    <title>Axil — Zero-Dependency Native ELF Compiler</title>
-    <meta name="description" content="Original, keyword-free, stream-directional programming language that compiles directly into standalone Linux x86-64 ELF executables with zero external dependencies." />
-    <meta property="og:title" content="Axil — Zero-Dependency Native ELF Compiler" />
-    <meta property="og:description" content="Original, keyword-free, stream-directional programming language that compiles directly into standalone Linux x86-64 ELF executables with zero external dependencies." />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <link rel="canonical" href="https://irealashu.github.io/Axil/" />
+
+    <!-- OpenGraph -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Axil" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://irealashu.github.io/Axil/" />
+    <meta property="og:title" content="Axil — Keyword-Free Stream Language &amp; Native ELF Compiler" />
+    <meta
+      property="og:description"
+      content="Write keyword-free stream pipelines and compile directly to standalone Linux x86-64 ELF64 executables with zero libc or external linker dependencies."
+    />
+    <meta property="og:image" content="./og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Axil v1.2 — Keyword-free stream code compiled directly to native Linux x86-64 ELF64 binaries using pure Python 3"
+    />
+
+    <!-- Twitter / X -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Axil — Keyword-Free Stream Language &amp; Native ELF Compiler" />
+    <meta
+      name="twitter:description"
+      content="Write keyword-free stream pipelines and compile directly to standalone Linux x86-64 ELF64 executables with zero libc or external linker dependencies."
+    />
+    <meta name="twitter:image" content="./og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Axil v1.2 — Keyword-free stream code compiled directly to native Linux x86-64 ELF64 binaries using pure Python 3"
+    />
+
+    <!-- Structured Data (Schema.org JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://github.com/irealashu/Axil#website",
+            "name": "Axil",
+            "alternateName": "Axil Programming Language",
+            "url": "https://irealashu.github.io/Axil/",
+            "description": "Official documentation, interactive compiler studio, and native toolchain for Axil — a keyword-free, stream-directional programming language targeting Linux x86-64 ELF64.",
+            "inLanguage": "en",
+            "sameAs": [
+              "https://github.com/irealashu/Axil"
+            ]
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://github.com/irealashu/Axil#software",
+            "name": "Axil Compiler Toolchain (axilc)",
+            "applicationCategory": "DeveloperApplication",
+            "applicationSubCategory": "Compiler",
+            "operatingSystem": "Linux x86-64, Web Browser",
+            "softwareVersion": "1.2",
+            "license": "https://www.apache.org/licenses/LICENSE-2.0",
+            "isAccessibleForFree": true,
+            "codeRepository": "https://github.com/irealashu/Axil",
+            "programmingLanguage": ["Axil", "Python", "x86-64 Assembly"],
+            "description": "Zero-dependency pure Python 3 compiler that translates keyword-free, left-to-right Axil stream pipelines directly into standalone Linux x86-64 ELF64 executables.",
+            "featureList": [
+              "Keyword-free left-to-right stream evaluation",
+              "Direct Linux x86-64 ELF64 machine-code emission",
+              "Zero GCC, Clang, assembler, linker, or libc dependencies",
+              "Direct 0F 05 kernel syscalls for stdout and process exit",
+              "Interactive browser Studio with x86-64 disassembly, strace, and ELF64 inspection"
+            ],
+            "author": {
+              "@type": "Person",
+              "name": "Ashutosh Singh",
+              "url": "https://github.com/irealashu"
+            },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "HowTo",
+            "name": "How to install and compile an Axil program to a native Linux ELF64 executable",
+            "description": "Set up the zero-dependency Axil compiler using pure Python 3 and compile your first .axil source file to a standalone x86-64 binary.",
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Run the setup script",
+                "text": "Download setup_axil.sh from the Toolkit page or clone https://github.com/irealashu/Axil and execute bash setup_axil.sh."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Compile an .axil source file",
+                "text": "Run python3 axil-lang/src/axilc.py main.axil -o main to pack a standalone ELF64 executable directly from Python 3."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Execute the standalone binary",
+                "text": "Run ./main on Linux x86-64 (or WSL2). The binary invokes raw Linux 0F 05 kernel syscalls with no shared libraries."
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is the Axil programming language?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Axil is an original, keyword-free, stream-directional programming language where values flow left-to-right through pipe operators (|) into arithmetic, bitwise, conditional (?), loop (@), and output ($) stages without operator precedence tables."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does Axil compile native Linux binaries without GCC or a linker?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The pure Python 3 compiler (axilc.py) lexes, parses, and encodes x86-64 machine instructions directly into bytes, then packs a 64-byte Elf64_Ehdr and 56-byte Elf64_Phdr at virtual address 0x400000 with direct 0F 05 Linux kernel syscalls."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What platforms and CPU architectures does Axil support?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Compiled Axil executables run natively on Linux x86-64 and Windows WSL2 without libc or dynamic linkers. You can also run, disassemble, and inspect Axil programs on any operating system inside the browser-based Axil Studio."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I run and share Axil code in the browser?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Axil Studio runs directly in the browser with live stdout, strace, ELF64 hexdump, x86-64 disassembly, register state, and one-click shareable links so anyone can open and execute your snippet immediately."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main style="max-width: 760px; margin: 48px auto; padding: 0 24px; font-family: system-ui, sans-serif; color: #16202e; line-height: 1.6;">
+        <h1>Axil — Keyword-Free Stream Language &amp; Native ELF64 Compiler (v1.2)</h1>
+        <p>
+          Axil compiles left-to-right, keyword-free stream pipelines straight into standalone Linux x86-64 ELF64
+          executables using pure Python 3 — with no GCC, no Clang, no assembler, no linker, and no libc.
+        </p>
+        <h2>Core Capabilities</h2>
+        <ul>
+          <li>Linear stream evaluation through pipe (<code>|</code>), conditional (<code>?</code>), loop (<code>@</code>), and output (<code>$</code>) operators.</li>
+          <li>Direct <code>0F 05</code> Linux kernel syscalls (<code>sys_write</code> and <code>sys_exit</code>) with an inlined machine-code integer formatter.</li>
+          <li>Standalone ELF64 executables starting around 212 bytes packed directly at <code>0x400000</code>.</li>
+          <li>Apache 2.0 open-source toolchain hosted at <a href="https://github.com/irealashu/Axil">github.com/irealashu/Axil</a>.</li>
+        </ul>
+        <p>Enable JavaScript to use the interactive Axil Studio, specification reference, and toolkit installer.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

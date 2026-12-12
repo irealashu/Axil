@@ -1,0 +1,41 @@
+# Axil (v1.2)
+
+> Keyword-free, stream-directional programming language and zero-dependency pure Python 3 compiler that emits standalone Linux x86-64 ELF64 executables directly without GCC, Clang, assemblers, linkers, or libc.
+
+## Key Facts
+- **Version**: 1.2
+- **Author**: Ashutosh Singh (@irealashu)
+- **License**: Apache 2.0
+- **Source Repository**: https://github.com/irealashu/Axil
+- **Target Architecture**: Linux x86-64 (ELF64, SysV ABI, raw `0F 05` kernel syscalls)
+- **Compiler Implementation**: Single-file pure Python 3 (`axil-lang/src/axilc.py`) with zero external dependencies
+- **Typical Binary Size**: Starting around 212 bytes (64-byte `Elf64_Ehdr` + 56-byte `Elf64_Phdr` mapped at `0x400000` + raw `.text`/`.rodata`)
+
+## Syntax Summary
+- Values flow left-to-right through pipe operators (`|`) with zero reserved keywords and no operator precedence tables.
+- **Assignment**: `>` binds the current stream value to a stack slot (e.g. `2 | ** 10 > kb`).
+- **Arithmetic & Bitwise**: `+`, `-`, `*`, `/`, `%`, `**`, `&`, `^`, `<<`, `>>`, unary `++`, `--`, `~`.
+- **Conditional Aperture (`?`)**: `15 | ? [ < 18 : "Under 18\n" | "Adult\n" ] | $` and pattern matching with `_` wildcard.
+- **Loop Aperture (`@`)**: `n | @ [ > 0 : acc | * n > acc | n | -- > n ]`.
+- **String Interpolation**: `"1 KB = {kb} bytes\n" | $` (compiled to sequential `sys_write` chunks).
+- **Kernel Syscalls**: `$` emits stdout (`sys_write`, RAX=1) and `!!` terminates with the active value as exit status (`sys_exit`, RAX=60).
+
+## Compiler CLI (`axilc.py`)
+```bash
+python3 axil-lang/src/axilc.py main.axil -o main
+./main
+```
+Flags:
+- `-o <binary>`: Output executable path
+- `--readelf`: Decode generated ELF64 headers
+- `--dump-asm`: Print x86-64 assembly disassembly
+- `--dump-hex`: Print raw binary hex dump
+- `--dump-tokens`: Print lexical tokens
+- `-v, --version`: Print compiler version
+
+## Site Sections
+- **Home (`#/`)**: Language overview, sample pipeline, core properties, and FAQ.
+- **Developer Studio (`#/studio`)**: Browser-based Axil compiler playground with live stdout, strace, ELF64 hex dump, x86-64 disassembly, register inspector, and shareable snippet links (`#/studio?code=...`).
+- **Documentation (`#/docs`)**: Worked examples, full language specification, and operator reference.
+- **Toolkit (`#/toolkit`)**: One-command `setup_axil.sh` installer, 5/5 native Linux test suite overview, and CLI flags.
+- **Changelog (`#/whats-new`)**: Release history for v1.2, v1.1, and v1.0.
