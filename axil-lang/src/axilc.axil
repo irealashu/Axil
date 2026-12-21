@@ -1,0 +1,3051 @@
+# ============================================================================
+# Axil Self-Hosting Native Compiler (axilc.axil) v1.3
+# Compiles Axil v1.3 source code directly into Linux x86-64 ELF64 executables.
+# ============================================================================
+#
+# Memory Arena Layout (0x500000 - 0x6FFFFF, 2 MB zero-initialized .bss):
+#   0x500000 : SRC_BUF     (256 KB) Input .axil source text
+#   0x540000 : OUT_BUF     (256 KB) Output ELF64 binary (header=128B, .text at +128)
+#   0x580000 : TOK_BUF     (512 KB) Lexed token array (24B/tok: type, val, len)
+#   0x600000 : SYM_TAB     ( 64 KB) Symbol table (32B/sym: ptr, len, stk_off, type)
+#   0x610000 : SUB_TAB     ( 64 KB) Sub table    (32B/sub: ptr, len, code_off, defined)
+#   0x620000 : FIXUP_TAB   (256 KB) Fixup table  (24B/fix: patch_addr, kind, target)
+#   0x660000 : RODATA_BUF  (128 KB) String literals ([8B len][bytes][0x00])
+#   0x680000 : PATCH_STK   ( 64 KB) Control-flow nesting stack (8B/slot)
+#   0x690000 : STR_SCRATCH ( 64 KB) Built-in identifier names (arg1..argc)
+
+# ---- Global state initialization (hottest vars first -> 4-byte disp8!) ----
+0x540080 > out_ptr
+0 > tmp
+0 > tmp2
+0 > tmp3
+0 > e_addr
+0 > e_off
+0 > t_type
+0 > t_val
+0 > t_len
+0 > s_ptr
+0 > s_len
+0 > cur_pos
+0 > cur_ch
+0 > tok_pos
+0 > tok_cnt
+0 > src_len
+0 > sym_cnt
+0 > sub_cnt
+0 > fix_cnt
+0x660000 > ro_ptr
+0x680000 > pstk_ptr
+0 > stream_type
+0 > need_print_int
+0 > print_int_off
+0 > prev_tt
+0 > neg_flag
+0 > acc
+0 > found_idx
+0 > match_ok
+0 > k
+0 > j
+0 > p_a
+0 > p_b
+0 > b_a
+0 > b_b
+0 > op_val
+0 > reg_idx
+0 > argc_idx
+0 > split_pos
+0 > br_depth
+0 > br_end_pos
+0 > saved_tp
+0 > saved_st
+0 > arm_cnt
+0 > pat_val
+0 > pat_typ
+0 > h_val
+0 > h_slot
+0 > probe_ok
+
+# ============================================================================
+# Low-level emitters & stack helpers
+# ============================================================================
+
+::emit1 [
+  ]1 out_ptr
+  out_ptr | + 1 > out_ptr
+]
+
+::emit4 [
+  ]4 out_ptr
+  out_ptr | + 4 > out_ptr
+]
+
+::emit8 [
+  ]8 out_ptr
+  out_ptr | + 8 > out_ptr
+]
+
+::emit_rex_op_m [
+  # Emits 3 bytes from tmp, tmp2, tmp3
+  tmp | -> emit1
+  tmp2 | -> emit1
+  tmp3 | -> emit1
+]
+
+::push_pstk [
+  ]8 pstk_ptr
+  pstk_ptr | + 8 > pstk_ptr
+]
+
+::pop_pstk [
+  pstk_ptr | - 8 > pstk_ptr
+  pstk_ptr | [8
+]
+
+::add_fixup [
+  # tmp=patch_addr, tmp2=kind, tmp3=target
+  fix_cnt | * 24 | + 0x620000 > e_addr
+  tmp | ]8 e_addr
+  e_addr | + 8 > e_addr
+  tmp2 | ]8 e_addr
+  e_addr | + 8 > e_addr
+  tmp3 | ]8 e_addr
+  fix_cnt | + 1 > fix_cnt
+]
+
+::patch_rel32 [
+  # Patches 4-byte relative disp at addr=tmp to target_addr=tmp2
+  # disp = target_addr - (addr + 4)
+  tmp2 | - tmp | - 4 | ]4 tmp
+]
+
+# ============================================================================
+# Token buffer helpers
+# ============================================================================
+
+::add_tok [
+  # Adds token (t_type, t_val, t_len) to TOK_BUF
+  tok_cnt | * 24 | + 0x580000 > e_addr
+  t_type | ]8 e_addr
+  e_addr | + 8 > e_addr
+  t_val | ]8 e_addr
+  e_addr | + 8 > e_addr
+  t_len | ]8 e_addr
+  tok_cnt | + 1 > tok_cnt
+  t_type > prev_tt
+]
+
+::load_tok [
+  # Loads token at index RAX into t_type, t_val, t_len
+  * 24 | + 0x580000 > e_addr
+  e_addr | [8 > t_type
+  e_addr | + 8 | [8 > t_val
+  e_addr | + 16 | [8 > t_len
+]
+
+::peek_tok [
+  tok_pos | -> load_tok
+]
+
+::next_tok [
+  tok_pos | -> load_tok
+  tok_pos | + 1 > tok_pos
+]
+
+# ============================================================================
+# String comparison helper: compares (s_ptr, s_len) with (p_a, p_b)
+# Result in match_ok (1=equal, 0=not equal)
+# ============================================================================
+
+::str_eq [
+  0 > match_ok
+  s_len | ? [ == p_b : -> str_eq_bytes | 0 ]
+]
+
+::str_eq_bytes [
+  1 > match_ok
+  0 > j
+  j | @ [ < s_len :
+    s_ptr | + j | [1 > b_a
+    p_a | + j | [1 > b_b
+    b_a | ? [ != b_b : -> str_eq_fail | 0 ]
+    j | + 1 > j
+  ]
+]
+
+::str_eq_fail [
+  0 > match_ok
+  s_len > j
+]
+
+::hash_str [
+  # djb2a hash of (s_ptr, s_len) -> h_val
+  5381 > h_val
+  0 > j
+  j | @ [ < s_len :
+    s_ptr | + j | [1 > b_a
+    h_val | * 33 | ^ b_a > h_val
+    j | + 1 > j
+  ]
+]
+
+# ============================================================================
+# Symbol table & Subroutine table helpers (O(1) open-addressed hash tables)
+# ============================================================================
+
+::init_builtin_syms [
+  # Write "arg1arg2arg3argc" at 0x690000
+  0x690000 > e_addr
+  97 | ]1 e_addr | e_addr | + 1 > e_addr
+  114 | ]1 e_addr | e_addr | + 1 > e_addr
+  103 | ]1 e_addr | e_addr | + 1 > e_addr
+  49 | ]1 e_addr | e_addr | + 1 > e_addr
+
+  97 | ]1 e_addr | e_addr | + 1 > e_addr
+  114 | ]1 e_addr | e_addr | + 1 > e_addr
+  103 | ]1 e_addr | e_addr | + 1 > e_addr
+  50 | ]1 e_addr | e_addr | + 1 > e_addr
+
+  97 | ]1 e_addr | e_addr | + 1 > e_addr
+  114 | ]1 e_addr | e_addr | + 1 > e_addr
+  103 | ]1 e_addr | e_addr | + 1 > e_addr
+  51 | ]1 e_addr | e_addr | + 1 > e_addr
+
+  97 | ]1 e_addr | e_addr | + 1 > e_addr
+  114 | ]1 e_addr | e_addr | + 1 > e_addr
+  103 | ]1 e_addr | e_addr | + 1 > e_addr
+  99 | ]1 e_addr | e_addr | + 1 > e_addr
+
+  0 > stream_type
+  4 > s_len
+  0x690000 > s_ptr | -> find_sym | -> add_new_sym
+  0x690004 > s_ptr | -> find_sym | -> add_new_sym
+  0x690008 > s_ptr | -> find_sym | -> add_new_sym
+  0x69000C > s_ptr | -> find_sym | -> add_new_sym
+]
+
+::find_sym [
+  # Input: s_ptr, s_len. Output: found_idx (-1 if not found), h_slot = slot
+  -> hash_str
+  h_val | & 255 > h_slot
+  -1 > found_idx
+  1 > probe_ok
+  probe_ok | @ [ == 1 :
+    h_slot | * 8 | + 0x6A0000 | [8 > k
+    k | ? [ == 0 : 0 > probe_ok | -> find_sym_chk ]
+    probe_ok
+  ]
+]
+
+::find_sym_chk [
+  k | - 1 > k
+  k | * 32 | + 0x600000 > e_addr
+  e_addr | [8 > p_a
+  e_addr | + 8 | [8 > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> find_sym_hit | -> find_sym_next ]
+]
+
+::find_sym_hit [
+  k > found_idx
+  0 > probe_ok
+]
+
+::find_sym_next [
+  h_slot | + 1 | & 255 > h_slot
+]
+
+::get_or_add_sym [
+  # Input: s_ptr, s_len, stream_type. Output: found_idx
+  -> find_sym
+  found_idx | ? [ == -1 : -> add_new_sym | -> update_sym_type ]
+]
+
+::add_new_sym [
+  sym_cnt | ? [ >= 128 : "Error: >128 variables\n" | !$ | 0 ]
+  sym_cnt | * 32 | + 0x600000 > e_addr
+  s_ptr | ]8 e_addr
+  e_addr | + 8 > e_addr
+  s_len | ]8 e_addr
+  e_addr | + 8 > e_addr
+  sym_cnt | + 1 | * 8 | ]8 e_addr
+  e_addr | + 8 > e_addr
+  stream_type | ]8 e_addr
+  sym_cnt > found_idx
+  sym_cnt | + 1 > sym_cnt
+  h_slot | * 8 | + 0x6A0000 > e_addr
+  sym_cnt | ]8 e_addr
+]
+
+::update_sym_type [
+  found_idx | * 32 | + 0x600018 > e_addr
+  stream_type | ]8 e_addr
+]
+
+::find_or_add_sub [
+  # Input: s_ptr, s_len. Output: found_idx
+  -> hash_str
+  h_val | & 511 > h_slot
+  -1 > found_idx
+  1 > probe_ok
+  probe_ok | @ [ == 1 :
+    h_slot | * 8 | + 0x6A1000 | [8 > k
+    k | ? [ == 0 : 0 > probe_ok | -> find_sub_chk ]
+    probe_ok
+  ]
+  found_idx | ? [ == -1 : -> add_new_sub | 0 ]
+]
+
+::find_sub_chk [
+  k | - 1 > k
+  k | * 32 | + 0x610000 > e_addr
+  e_addr | [8 > p_a
+  e_addr | + 8 | [8 > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> find_sub_hit | -> find_sub_next ]
+]
+
+::find_sub_hit [
+  k > found_idx
+  0 > probe_ok
+]
+
+::find_sub_next [
+  h_slot | + 1 | & 511 > h_slot
+]
+
+::add_new_sub [
+  sub_cnt | * 32 | + 0x610000 > e_addr
+  s_ptr | ]8 e_addr
+  e_addr | + 8 > e_addr
+  s_len | ]8 e_addr
+  e_addr | + 8 > e_addr
+  0 | ]8 e_addr
+  e_addr | + 8 > e_addr
+  0 | ]8 e_addr
+  sub_cnt > found_idx
+  sub_cnt | + 1 > sub_cnt
+  h_slot | * 8 | + 0x6A1000 > e_addr
+  sub_cnt | ]8 e_addr
+]
+
+# ============================================================================
+# Lexer: scans SRC_BUF (0x500000..src_len) into TOK_BUF (0x580000)
+# ============================================================================
+
+::is_digit [
+  # RAX = char -> returns 1 if '0'..'9', else 0
+  > tmp
+  0 > tmp2
+  tmp | ? [ >= 48 : -> is_digit_hi | 0 ]
+  tmp2
+]
+
+::is_digit_hi [
+  tmp | ? [ <= 57 : 1 > tmp2 | 0 ]
+]
+
+::is_alpha [
+  # RAX = char -> returns 1 if A-Z, a-z, or _
+  > tmp
+  0 > tmp2
+  tmp | ? [ == 95 : 1 > tmp2 | 0 ]
+  tmp | ? [ >= 65 : -> is_alpha_u | 0 ]
+  tmp | ? [ >= 97 : -> is_alpha_l | 0 ]
+  tmp2
+]
+
+::is_alpha_u [
+  tmp | ? [ <= 90 : 1 > tmp2 | 0 ]
+]
+
+::is_alpha_l [
+  tmp | ? [ <= 122 : 1 > tmp2 | 0 ]
+]
+
+::is_alnum [
+  > tmp3
+  tmp3 | -> is_alpha > acc
+  tmp3 | -> is_digit | + acc | ? [ > 0 : 1 | 0 ]
+]
+
+::hex_val [
+  # RAX = char -> returns 0..15 or -1
+  > tmp
+  -1 > tmp2
+  tmp | ? [ >= 48 : -> hv_num | 0 ]
+  tmp | ? [ >= 65 : -> hv_up | 0 ]
+  tmp | ? [ >= 97 : -> hv_lo | 0 ]
+  tmp2
+]
+
+::hv_num [
+  tmp | ? [ <= 57 : tmp | - 48 > tmp2 | 0 ]
+]
+
+::hv_up [
+  tmp | ? [ <= 70 : tmp | - 55 > tmp2 | 0 ]
+]
+
+::hv_lo [
+  tmp | ? [ <= 102 : tmp | - 87 > tmp2 | 0 ]
+]
+
+::lex_all [
+  0 > cur_pos
+  0 > prev_tt
+  cur_pos | @ [ < src_len :
+    0x500000 | + cur_pos | [1 > cur_ch
+    -> lex_step
+    cur_pos
+  ]
+  99 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+]
+
+::lex_step [
+  cur_ch | ? [
+    32 : cur_pos | + 1 > cur_pos
+    9 : cur_pos | + 1 > cur_pos
+    13 : cur_pos | + 1 > cur_pos
+    35 : -> lex_comment
+    10 : -> lex_newline
+    59 : -> lex_newline
+    34 : -> lex_string
+    124 : -> lex_pipe_or_or
+    62 : -> lex_gt_or_ge_shr
+    60 : -> lex_lt_or_le_shl
+    61 : -> lex_eq
+    33 : -> lex_bang
+    43 : -> lex_plus
+    45 : -> lex_minus
+    42 : -> lex_star
+    47 : -> lex_single_binop_div
+    37 : -> lex_single_binop_mod
+    38 : -> lex_single_binop_and
+    94 : -> lex_single_binop_xor
+    126 : -> lex_tilde
+    36 : -> lex_dollar
+    58 : -> lex_colon
+    91 : -> lex_lbrack
+    93 : -> lex_rbrack
+    63 : -> lex_qmark
+    64 : -> lex_at
+    40 : -> lex_lparen
+    41 : -> lex_rparen
+    44 : -> lex_comma
+    _ : -> lex_num_or_ident
+  ]
+]
+
+::lex_comment [
+  1 > tmp
+  tmp | @ [ == 1 :
+    cur_pos | ? [ >= src_len : 0 > tmp | -> lex_comment_chk ]
+    tmp
+  ]
+]
+
+::lex_comment_chk [
+  0x500000 | + cur_pos | [1 | ? [ == 10 : 0 > tmp | cur_pos | + 1 > cur_pos ]
+]
+
+::lex_newline [
+  1 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_string [
+  cur_pos | + 1 > cur_pos
+  ro_ptr > s_ptr
+  ro_ptr | + 8 > ro_ptr
+  0 > s_len
+  1 > tmp
+  tmp | @ [ == 1 :
+    cur_pos | ? [ >= src_len : "Error: unterminated string\n" | !$ | 0 ]
+    0x500000 | + cur_pos | [1 > cur_ch
+    cur_ch | ? [ == 34 : 0 > tmp | -> lex_str_char ]
+    tmp
+  ]
+  cur_pos | + 1 > cur_pos
+  # Write 8-byte length prefix at s_ptr and NUL terminator at ro_ptr
+  s_len | ]8 s_ptr
+  0 | ]1 ro_ptr
+  ro_ptr | + 1 > ro_ptr
+  3 > t_type
+  s_ptr | - 0x660000 > t_val
+  s_len > t_len
+  -> add_tok
+]
+
+::lex_str_char [
+  cur_ch | ? [ == 92 : -> lex_str_esc | -> lex_str_lit ]
+]
+
+::lex_str_lit [
+  cur_ch | ]1 ro_ptr
+  ro_ptr | + 1 > ro_ptr
+  s_len | + 1 > s_len
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_str_esc [
+  cur_pos | + 1 > cur_pos
+  0x500000 | + cur_pos | [1 > cur_ch
+  cur_ch | ? [
+    110 : 10 > cur_ch
+    116 : 9 > cur_ch
+    114 : 13 > cur_ch
+    92 : 92 > cur_ch
+    34 : 34 > cur_ch
+    _ : cur_ch > cur_ch
+  ]
+  cur_ch | ]1 ro_ptr
+  ro_ptr | + 1 > ro_ptr
+  s_len | + 1 > s_len
+  cur_pos | + 1 > cur_pos
+]
+
+::peek_next_ch [
+  cur_pos | + 1 | ? [ < src_len : 0x500000 | + cur_pos | + 1 | [1 | 0 ]
+]
+
+::lex_pipe_or_or [
+  -> peek_next_ch | ? [ == 124 : -> lex_or2 | -> lex_pipe1 ]
+]
+
+::lex_or2 [
+  8 > t_type
+  7 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_pipe1 [
+  5 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_gt_or_ge_shr [
+  -> peek_next_ch | ? [
+    61 : -> lex_ge
+    62 : -> lex_shr
+    _ : -> lex_gt1
+  ]
+]
+
+::lex_ge [
+  7 > t_type
+  4 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_shr [
+  8 > t_type
+  10 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_gt1 [
+  6 > t_type
+  3 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_lt_or_le_shl [
+  -> peek_next_ch | ? [
+    61 : -> lex_le
+    60 : -> lex_shl
+    _ : -> lex_lt1
+  ]
+]
+
+::lex_le [
+  7 > t_type
+  2 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_shl [
+  8 > t_type
+  9 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_lt1 [
+  7 > t_type
+  1 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_eq [
+  -> peek_next_ch | ? [ == 61 : -> lex_eq2 | "Error: unexpected '='\n" | !$ ]
+]
+
+::lex_eq2 [
+  7 > t_type
+  5 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_bang [
+  -> peek_next_ch | ? [
+    61 : -> lex_ne
+    36 : -> lex_errsink
+    33 : -> lex_exitsink
+    _ : -> lex_not1
+  ]
+]
+
+::lex_ne [
+  7 > t_type
+  6 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_errsink [
+  13 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_exitsink [
+  14 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_not1 [
+  9 > t_type
+  2 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_plus [
+  -> peek_next_ch | ? [ == 43 : -> lex_inc | -> lex_add ]
+]
+
+::lex_inc [
+  9 > t_type
+  3 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_add [
+  8 > t_type
+  1 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_minus [
+  -> peek_next_ch | ? [
+    62 : -> lex_arrow
+    45 : -> lex_dec
+    _ : -> lex_minus_or_neg
+  ]
+]
+
+::lex_arrow [
+  17 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_dec [
+  9 > t_type
+  4 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_minus_or_neg [
+  -> peek_next_ch | -> is_digit | ? [ == 1 : -> lex_check_neg_prev | -> lex_sub ]
+]
+
+::lex_check_neg_prev [
+  0 > tmp
+  prev_tt | ? [
+    0 : 1 > tmp
+    1 : 1 > tmp
+    22 : 1 > tmp
+    20 : 1 > tmp
+    5 : 1 > tmp
+    7 : 1 > tmp
+    6 : 1 > tmp
+    8 : 1 > tmp
+    23 : 1 > tmp
+    25 : 1 > tmp
+    _ : 0 > tmp
+  ]
+  tmp | ? [ == 1 : -> lex_neg_int | -> lex_sub ]
+]
+
+::lex_neg_int [
+  cur_pos | + 1 > cur_pos
+  1 > neg_flag
+  -> lex_dec_digits
+]
+
+::lex_sub [
+  8 > t_type
+  2 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_star [
+  8 > t_type
+  3 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_single_binop_div [
+  8 > t_type
+  4 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_single_binop_mod [
+  8 > t_type
+  5 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_single_binop_and [
+  8 > t_type
+  6 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_single_binop_xor [
+  8 > t_type
+  8 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_tilde [
+  9 > t_type
+  1 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_dollar [
+  -> peek_next_ch | ? [ == 36 : -> lex_syscall | -> lex_sink ]
+]
+
+::lex_syscall [
+  15 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_sink [
+  12 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_colon [
+  -> peek_next_ch | ? [ == 58 : -> lex_subdef | -> lex_colon1 ]
+]
+
+::lex_subdef [
+  16 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_colon1 [
+  22 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::peek_next2_ch [
+  cur_pos | + 2 | ? [ < src_len : 0x500000 | + cur_pos | + 2 | [1 | 0 ]
+]
+
+::lex_lbrack [
+  # Check [1, [4, [8 when prev_tt is not ? (18) or @ (19) and next2 is not digit
+  0 > tmp
+  prev_tt | ? [
+    18 : 1 > tmp
+    19 : 1 > tmp
+    _ : 0 > tmp
+  ]
+  tmp | ? [ == 1 : -> lex_lbrack1 | -> lex_lbrack_chk2 ]
+]
+
+::lex_lbrack_chk2 [
+  -> peek_next2_ch | -> is_digit | ? [ == 1 : -> lex_lbrack1 | -> lex_lbrack_chk ]
+]
+
+::lex_lbrack_chk [
+  -> peek_next_ch | ? [
+    49 : -> lex_mread1
+    52 : -> lex_mread4
+    56 : -> lex_mread8
+    _ : -> lex_lbrack1
+  ]
+]
+
+::lex_mread1 [
+  10 > t_type
+  1 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_mread4 [
+  10 > t_type
+  4 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_mread8 [
+  10 > t_type
+  8 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_lbrack1 [
+  20 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_rbrack [
+  -> peek_next2_ch | -> is_digit | ? [ == 1 : -> lex_rbrack1 | -> lex_rbrack_chk ]
+]
+
+::lex_rbrack_chk [
+  -> peek_next_ch | ? [
+    49 : -> lex_mwrite1
+    52 : -> lex_mwrite4
+    56 : -> lex_mwrite8
+    _ : -> lex_rbrack1
+  ]
+]
+
+::lex_mwrite1 [
+  11 > t_type
+  1 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_mwrite4 [
+  11 > t_type
+  4 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_mwrite8 [
+  11 > t_type
+  8 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 2 > cur_pos
+]
+
+::lex_rbrack1 [
+  21 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_qmark [
+  18 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_at [
+  19 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_lparen [
+  23 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_rparen [
+  24 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_comma [
+  25 > t_type
+  0 > t_val
+  0 > t_len
+  -> add_tok
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_num_or_ident [
+  cur_ch | -> is_digit | ? [ == 1 : -> lex_number | -> lex_ident_chk ]
+]
+
+::lex_number [
+  cur_ch | ? [ == 48 : -> lex_zero_pfx | -> lex_pos_dec ]
+]
+
+::lex_zero_pfx [
+  -> peek_next_ch | ? [
+    120 : -> lex_hex
+    88 : -> lex_hex
+    98 : -> lex_bin
+    66 : -> lex_bin
+    _ : -> lex_pos_dec
+  ]
+]
+
+::lex_bin [
+  cur_pos | + 2 > cur_pos
+  0 > acc
+  1 > tmp3
+  tmp3 | @ [ == 1 :
+    cur_pos | ? [ >= src_len : 0 > tmp3 | -> lex_bin_step ]
+    tmp3
+  ]
+  2 > t_type
+  acc > t_val
+  0 > t_len
+  -> add_tok
+]
+
+::lex_bin_step [
+  0x500000 | + cur_pos | [1 > cur_ch
+  cur_ch | ? [
+    95 : cur_pos | + 1 > cur_pos
+    48 : -> lex_bin_0
+    49 : -> lex_bin_1
+    _ : 0 > tmp3
+  ]
+]
+
+::lex_bin_0 [
+  acc | << 1 > acc
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_bin_1 [
+  acc | << 1 | + 1 > acc
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_hex [
+  cur_pos | + 2 > cur_pos
+  0 > acc
+  1 > tmp3
+  tmp3 | @ [ == 1 :
+    cur_pos | ? [ >= src_len : 0 > tmp3 | -> lex_hex_step ]
+    tmp3
+  ]
+  2 > t_type
+  acc > t_val
+  0 > t_len
+  -> add_tok
+]
+
+::lex_hex_step [
+  0x500000 | + cur_pos | [1 > cur_ch
+  cur_ch | ? [ == 95 : cur_pos | + 1 > cur_pos | -> lex_hex_digit ]
+]
+
+::lex_hex_digit [
+  cur_ch | -> hex_val > tmp
+  tmp | ? [ >= 0 : -> lex_hex_acc | 0 > tmp3 ]
+]
+
+::lex_hex_acc [
+  acc | << 4 | + tmp > acc
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_pos_dec [
+  0 > neg_flag
+  -> lex_dec_digits
+]
+
+::lex_dec_digits [
+  0 > acc
+  1 > tmp3
+  tmp3 | @ [ == 1 :
+    cur_pos | ? [ >= src_len : 0 > tmp3 | -> lex_dec_step ]
+    tmp3
+  ]
+  neg_flag | ? [ == 1 : 0 | - acc > acc | 0 ]
+  2 > t_type
+  acc > t_val
+  0 > t_len
+  -> add_tok
+]
+
+::lex_dec_step [
+  0x500000 | + cur_pos | [1 > cur_ch
+  cur_ch | ? [ == 95 : cur_pos | + 1 > cur_pos | -> lex_dec_digit ]
+]
+
+::lex_dec_digit [
+  cur_ch | -> is_digit | ? [ == 1 : -> lex_dec_acc | 0 > tmp3 ]
+]
+
+::lex_dec_acc [
+  acc | * 10 | + cur_ch | - 48 > acc
+  cur_pos | + 1 > cur_pos
+]
+
+::lex_ident_chk [
+  cur_ch | -> is_alpha | ? [ == 1 : -> lex_ident | "Error: unexpected character\n" | !$ ]
+]
+
+::lex_ident [
+  0x500000 | + cur_pos > s_ptr
+  0 > s_len
+  1 > neg_flag
+  neg_flag | @ [ == 1 :
+    cur_pos | ? [ >= src_len : 0 > neg_flag | -> lex_ident_step ]
+    neg_flag
+  ]
+  4 > t_type
+  s_ptr > t_val
+  s_len > t_len
+  -> add_tok
+]
+
+::lex_ident_step [
+  0x500000 | + cur_pos | [1 | -> is_alnum | ? [ == 1 : -> lex_ident_adv | 0 > neg_flag ]
+]
+
+::lex_ident_adv [
+  cur_pos | + 1 > cur_pos
+  s_len | + 1 > s_len
+]
+
+# ============================================================================
+# Code Generation: Prologue, Epilogue, ELF64 Headers, print_int
+# ============================================================================
+
+::emit_prologue [
+  # mov r12, [rsp] ; 4C 8B 24 24
+  0x4C | -> emit1
+  0x8B | -> emit1
+  0x24 | -> emit1
+  0x24 | -> emit1
+  # xor r13, r13 ; 4D 31 ED
+  0x4D | -> emit1
+  0x31 | -> emit1
+  0xED | -> emit1
+  # xor r14, r14 ; 4D 31 F6
+  0x4D | -> emit1
+  0x31 | -> emit1
+  0xF6 | -> emit1
+  # xor r15, r15 ; 4D 31 FF
+  0x4D | -> emit1
+  0x31 | -> emit1
+  0xFF | -> emit1
+
+  # cmp r12, 1 ; jle _args_done
+  0x49 | -> emit1
+  0x83 | -> emit1
+  0xFC | -> emit1
+  0x01 | -> emit1
+  0x0F | -> emit1
+  0x8E | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+
+  # mov r13, [rsp + 16] ; 4C 8B 6C 24 10
+  0x4C | -> emit1
+  0x8B | -> emit1
+  0x6C | -> emit1
+  0x24 | -> emit1
+  0x10 | -> emit1
+
+  # cmp r12, 2 ; jle _args_done
+  0x49 | -> emit1
+  0x83 | -> emit1
+  0xFC | -> emit1
+  0x02 | -> emit1
+  0x0F | -> emit1
+  0x8E | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+
+  # mov r14, [rsp + 24] ; 4C 8B 74 24 18
+  0x4C | -> emit1
+  0x8B | -> emit1
+  0x74 | -> emit1
+  0x24 | -> emit1
+  0x18 | -> emit1
+
+  # cmp r12, 3 ; jle _args_done
+  0x49 | -> emit1
+  0x83 | -> emit1
+  0xFC | -> emit1
+  0x03 | -> emit1
+  0x0F | -> emit1
+  0x8E | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+
+  # mov r15, [rsp + 32] ; 4C 8B 7C 24 20
+  0x4C | -> emit1
+  0x8B | -> emit1
+  0x7C | -> emit1
+  0x24 | -> emit1
+  0x20 | -> emit1
+
+  # Patch the 3 jle _args_done jumps
+  out_ptr > tmp2
+  -> pop_pstk > tmp
+  -> patch_rel32
+  -> pop_pstk > tmp
+  -> patch_rel32
+  -> pop_pstk > tmp
+  -> patch_rel32
+
+  # push rbp ; mov rbp, rsp ; sub rsp, 1024
+  0x55 | -> emit1
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xE5 | -> emit1
+  0x48 | -> emit1
+  0x81 | -> emit1
+  0xEC | -> emit1
+  1024 | -> emit4
+
+  # mov [rbp-8], r13 ; [rbp-16], r14 ; [rbp-24], r15 ; [rbp-32], r12
+  0x4C | -> emit1
+  0x89 | -> emit1
+  0xAD | -> emit1
+  -8 | -> emit4
+
+  0x4C | -> emit1
+  0x89 | -> emit1
+  0xB5 | -> emit1
+  -16 | -> emit4
+
+  0x4C | -> emit1
+  0x89 | -> emit1
+  0xBD | -> emit1
+  -24 | -> emit4
+
+  0x4C | -> emit1
+  0x89 | -> emit1
+  0xA5 | -> emit1
+  -32 | -> emit4
+]
+
+::emit_epilogue [
+  # mov eax, 60 ; xor edi, edi ; syscall
+  0xB8 | -> emit1
+  60 | -> emit4
+  0x31 | -> emit1
+  0xFF | -> emit1
+  0x0F | -> emit1
+  0x05 | -> emit1
+]
+
+::emit_print_int [
+  out_ptr | - 0x540080 > print_int_off
+  # push rbp; mov rbp, rsp; push rax; sub rsp, 64
+  0x55 | -> emit1
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xE5 | -> emit1
+  0x50 | -> emit1
+  0x48 | -> emit1
+  0x83 | -> emit1
+  0xEC | -> emit1
+  0x40 | -> emit1
+  # mov byte [rbp-9], 10; lea rsi, [rbp-9]
+  0xC6 | -> emit1
+  0x45 | -> emit1
+  0xF7 | -> emit1
+  0x0A | -> emit1
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x75 | -> emit1
+  0xF7 | -> emit1
+  # mov r8, 10; test rax, rax
+  0x49 | -> emit1
+  0xC7 | -> emit1
+  0xC0 | -> emit1
+  10 | -> emit4
+  0x48 | -> emit1
+  0x85 | -> emit1
+  0xC0 | -> emit1
+  # jnz check_neg
+  0x0F | -> emit1
+  0x85 | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+  # dec rsi; mov byte [rsi], '0'; jmp write
+  0x48 | -> emit1
+  0xFF | -> emit1
+  0xCE | -> emit1
+  0xC6 | -> emit1
+  0x06 | -> emit1
+  0x30 | -> emit1
+  0xE9 | -> emit1
+  out_ptr > tmp3
+  0 | -> emit4
+  # check_neg:
+  out_ptr > tmp2
+  -> pop_pstk > tmp
+  -> patch_rel32
+  tmp3 | -> push_pstk
+  # mov r9d, 0; test rax, rax; jns digit_loop
+  0x41 | -> emit1
+  0xB9 | -> emit1
+  0 | -> emit4
+  0x48 | -> emit1
+  0x85 | -> emit1
+  0xC0 | -> emit1
+  0x0F | -> emit1
+  0x89 | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+  # neg rax; mov r9d, 1
+  0x48 | -> emit1
+  0xF7 | -> emit1
+  0xD8 | -> emit1
+  0x41 | -> emit1
+  0xB9 | -> emit1
+  1 | -> emit4
+  # digit_loop:
+  out_ptr > tmp2
+  -> pop_pstk > tmp
+  -> patch_rel32
+  out_ptr > p_a
+  # test rax, rax; jz done_digits
+  0x48 | -> emit1
+  0x85 | -> emit1
+  0xC0 | -> emit1
+  0x0F | -> emit1
+  0x84 | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+  # xor rdx, rdx; div r8; add dl, '0'; dec rsi; mov [rsi], dl; jmp digit_loop
+  0x48 | -> emit1
+  0x31 | -> emit1
+  0xD2 | -> emit1
+  0x49 | -> emit1
+  0xF7 | -> emit1
+  0xF0 | -> emit1
+  0x80 | -> emit1
+  0xC2 | -> emit1
+  0x30 | -> emit1
+  0x48 | -> emit1
+  0xFF | -> emit1
+  0xCE | -> emit1
+  0x88 | -> emit1
+  0x16 | -> emit1
+  0xE9 | -> emit1
+  out_ptr > tmp
+  p_a > tmp2
+  0 | -> emit4
+  -> patch_rel32
+  # done_digits:
+  out_ptr > tmp2
+  -> pop_pstk > tmp
+  -> patch_rel32
+  # test r9d, r9d; jz write
+  0x45 | -> emit1
+  0x85 | -> emit1
+  0xC9 | -> emit1
+  0x0F | -> emit1
+  0x84 | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+  # dec rsi; mov byte [rsi], '-'
+  0x48 | -> emit1
+  0xFF | -> emit1
+  0xCE | -> emit1
+  0xC6 | -> emit1
+  0x06 | -> emit1
+  0x2D | -> emit1
+  # write:
+  out_ptr > tmp2
+  -> pop_pstk > tmp
+  -> patch_rel32
+  -> pop_pstk > tmp
+  -> patch_rel32
+  # lea rax, [rbp-8]; sub rax, rsi; mov rdx, rax
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x45 | -> emit1
+  0xF8 | -> emit1
+  0x48 | -> emit1
+  0x29 | -> emit1
+  0xF0 | -> emit1
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xC2 | -> emit1
+  # mov rax, 1; mov rdi, 1; syscall
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0xC0 | -> emit1
+  1 | -> emit4
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0xC7 | -> emit1
+  1 | -> emit4
+  0x0F | -> emit1
+  0x05 | -> emit1
+  # add rsp, 64; pop rax; pop rbp; ret
+  0x48 | -> emit1
+  0x83 | -> emit1
+  0xC4 | -> emit1
+  0x40 | -> emit1
+  0x58 | -> emit1
+  0x5D | -> emit1
+  0xC3 | -> emit1
+]
+
+# ============================================================================
+# Codegen: Operands, Loads, Stores, Ops, Sinks, Syscalls
+# ============================================================================
+
+::emit_load_head [
+  # Consumes current token (INT, STRING, IDENT) and loads into RAX
+  t_type | ? [
+    2 : -> emit_load_int
+    3 : -> emit_load_str
+    4 : -> emit_load_ident
+    _ : "Error: expected expression\n" | !$
+  ]
+]
+
+# ============================================================================
+# Optimizing Codegen Helpers (compact disp8, imm8/imm32, direct mem ALU/CMP)
+# ============================================================================
+
+::emit_rbp_op [
+  # Emits: 48 <tmp> <modrm(reg=tmp2, rbp)> <disp8 or disp32 for -e_off>
+  0x48 | -> emit1
+  tmp | -> emit1
+  e_off | ? [ <= 128 : -> emit_rbp_d8 | -> emit_rbp_d32 ]
+]
+
+::emit_rbp_d8 [
+  tmp2 | << 3 | || 0x45 | -> emit1
+  0 | - e_off | -> emit1
+]
+
+::emit_rbp_d32 [
+  tmp2 | << 3 | || 0x85 | -> emit1
+  0 | - e_off | -> emit4
+]
+
+::emit_load_int [
+  t_val | ? [ == 0 : -> emit_li_zero | -> emit_li_nz ]
+  0 > stream_type
+]
+
+::emit_li_zero [
+  0x31 | -> emit1
+  0xC0 | -> emit1
+]
+
+::emit_li_nz [
+  t_val | ? [ > 0 : -> emit_li_pos | -> emit_li_neg ]
+]
+
+::emit_li_pos [
+  t_val | ? [ <= 0xFFFFFFFF : -> emit_li_u32 | -> emit_li_i64 ]
+]
+
+::emit_li_u32 [
+  0xB8 | -> emit1
+  t_val | -> emit4
+]
+
+::emit_li_neg [
+  t_val | ? [ >= -2147483648 : -> emit_li_s32 | -> emit_li_i64 ]
+]
+
+::emit_li_s32 [
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0xC0 | -> emit1
+  t_val | -> emit4
+]
+
+::emit_li_i64 [
+  0x48 | -> emit1
+  0xB8 | -> emit1
+  t_val | -> emit8
+]
+
+::emit_load_str [
+  # lea rax, [rip + disp32]
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x05 | -> emit1
+  out_ptr > tmp
+  2 > tmp2
+  t_val > tmp3
+  -> add_fixup
+  0 | -> emit4
+  1 > stream_type
+]
+
+::emit_load_ident [
+  t_val > s_ptr
+  t_len > s_len
+  -> find_sym
+  found_idx | ? [ == -1 : "Error: undefined variable\n" | !$ | 0 ]
+  found_idx | * 32 | + 0x600010 > e_addr
+  e_addr | [8 > e_off
+  e_addr | + 8 | [8 > stream_type
+  0x8B > tmp
+  0 > tmp2
+  -> emit_rbp_op
+]
+
+::emit_load_rbx [
+  # Loads current token (INT or IDENT) into RBX
+  t_type | ? [
+    2 : -> emit_rbx_int
+    4 : -> emit_rbx_ident
+    _ : "Error: invalid operand\n" | !$
+  ]
+]
+
+::emit_rbx_int [
+  t_val | ? [ == 0 : -> emit_rbxi_zero | -> emit_rbxi_nz ]
+]
+
+::emit_rbxi_zero [
+  0x31 | -> emit1
+  0xDB | -> emit1
+]
+
+::emit_rbxi_nz [
+  t_val | ? [ > 0 : -> emit_rbxi_pos | -> emit_rbxi_neg ]
+]
+
+::emit_rbxi_pos [
+  t_val | ? [ <= 0xFFFFFFFF : -> emit_rbxi_u32 | -> emit_rbxi_i64 ]
+]
+
+::emit_rbxi_u32 [
+  0xBB | -> emit1
+  t_val | -> emit4
+]
+
+::emit_rbxi_neg [
+  t_val | ? [ >= -2147483648 : -> emit_rbxi_s32 | -> emit_rbxi_i64 ]
+]
+
+::emit_rbxi_s32 [
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0xC3 | -> emit1
+  t_val | -> emit4
+]
+
+::emit_rbxi_i64 [
+  0x48 | -> emit1
+  0xBB | -> emit1
+  t_val | -> emit8
+]
+
+::emit_rbx_ident [
+  t_val > s_ptr
+  t_len > s_len
+  -> find_sym
+  found_idx | ? [ == -1 : "Error: undefined operand\n" | !$ | 0 ]
+  found_idx | * 32 | + 0x600010 | [8 > e_off
+  0x8B > tmp
+  3 > tmp2
+  -> emit_rbp_op
+]
+
+::emit_cmp_rax [
+  # Optimizes cmp rax, <current token>
+  t_type | ? [
+    2 : -> emit_cmp_int
+    4 : -> emit_cmp_ident
+    _ : "Error: invalid cmp operand\n" | !$
+  ]
+]
+
+::emit_cmp_int [
+  t_val | ? [ == 0 : -> emit_cmp_zero | -> emit_cmp_nz ]
+]
+
+::emit_cmp_zero [
+  0x48 | -> emit1
+  0x85 | -> emit1
+  0xC0 | -> emit1
+]
+
+::emit_cmp_nz [
+  t_val | ? [ >= -128 : -> emit_cmp_chk8 | -> emit_cmp_chk32 ]
+]
+
+::emit_cmp_chk8 [
+  t_val | ? [ <= 127 : -> emit_cmp_i8 | -> emit_cmp_chk32 ]
+]
+
+::emit_cmp_i8 [
+  0x48 | -> emit1
+  0x83 | -> emit1
+  0xF8 | -> emit1
+  t_val | -> emit1
+]
+
+::emit_cmp_chk32 [
+  t_val | ? [ >= -2147483648 : -> emit_cmp_chk32hi | -> emit_cmp_i64 ]
+]
+
+::emit_cmp_chk32hi [
+  t_val | ? [ <= 2147483647 : -> emit_cmp_i32 | -> emit_cmp_i64 ]
+]
+
+::emit_cmp_i32 [
+  0x48 | -> emit1
+  0x3D | -> emit1
+  t_val | -> emit4
+]
+
+::emit_cmp_i64 [
+  -> emit_rbx_int
+  0x48 | -> emit1
+  0x39 | -> emit1
+  0xD8 | -> emit1
+]
+
+::emit_cmp_ident [
+  t_val > s_ptr
+  t_len > s_len
+  -> find_sym
+  found_idx | ? [ == -1 : "Error: undefined cmp operand\n" | !$ | 0 ]
+  found_idx | * 32 | + 0x600010 | [8 > e_off
+  0x3B > tmp
+  0 > tmp2
+  -> emit_rbp_op
+]
+
+::emit_store_ident [
+  # Current token is IDENT; stores RAX into [rbp - off]
+  t_type | ? [ != 4 : "Error: expected ident after >\n" | !$ | 0 ]
+  t_val > s_ptr
+  t_len > s_len
+  -> get_or_add_sym
+  found_idx | * 32 | + 0x600010 | [8 > e_off
+  0x89 > tmp
+  0 > tmp2
+  -> emit_rbp_op
+]
+
+::emit_binop [
+  # op_val holds 1..10; next token is operand
+  -> next_tok
+  t_type | ? [
+    2 : -> emit_binop_int
+    4 : -> emit_binop_ident
+    _ : "Error: invalid operand\n" | !$
+  ]
+  0 > stream_type
+]
+
+::emit_binop_int [
+  op_val | ? [
+    1 : -> emit_bi_add
+    2 : -> emit_bi_sub
+    3 : -> emit_bi_mul
+    6 : -> emit_bi_and
+    7 : -> emit_bi_or
+    8 : -> emit_bi_xor
+    9 : -> emit_bi_shl
+    10 : -> emit_bi_shr
+    _ : -> emit_binop_fallback
+  ]
+]
+
+::emit_bi_add [
+  t_val | ? [
+    0 : 0
+    1 : -> emit_u_inc
+    -1 : -> emit_u_dec
+    _ : -> emit_bi_add_imm
+  ]
+]
+
+::emit_bi_add_imm [
+  0xC0 > tmp
+  0x05 > tmp2
+  -> emit_alu_imm_or_fb
+]
+
+::emit_bi_sub [
+  t_val | ? [
+    0 : 0
+    1 : -> emit_u_dec
+    -1 : -> emit_u_inc
+    _ : -> emit_bi_sub_imm
+  ]
+]
+
+::emit_bi_sub_imm [
+  0xE8 > tmp
+  0x2D > tmp2
+  -> emit_alu_imm_or_fb
+]
+
+::emit_bi_and [
+  0xE0 > tmp
+  0x25 > tmp2
+  -> emit_alu_imm_or_fb
+]
+
+::emit_bi_or [
+  0xC8 > tmp
+  0x0D > tmp2
+  -> emit_alu_imm_or_fb
+]
+
+::emit_bi_xor [
+  0xF0 > tmp
+  0x35 > tmp2
+  -> emit_alu_imm_or_fb
+]
+
+::emit_alu_imm_or_fb [
+  # tmp = modrm for 48 83 <tmp> imm8; tmp2 = opcode for 48 <tmp2> imm32
+  t_val | ? [ >= -128 : -> emit_alu_chk8 | -> emit_alu_chk32 ]
+]
+
+::emit_alu_chk8 [
+  t_val | ? [ <= 127 : -> emit_alu_i8 | -> emit_alu_chk32 ]
+]
+
+::emit_alu_i8 [
+  0x48 | -> emit1
+  0x83 | -> emit1
+  tmp | -> emit1
+  t_val | -> emit1
+]
+
+::emit_alu_chk32 [
+  t_val | ? [ >= -2147483648 : -> emit_alu_chk32hi | -> emit_binop_fallback ]
+]
+
+::emit_alu_chk32hi [
+  t_val | ? [ <= 2147483647 : -> emit_alu_i32 | -> emit_binop_fallback ]
+]
+
+::emit_alu_i32 [
+  0x48 | -> emit1
+  tmp2 | -> emit1
+  t_val | -> emit4
+]
+
+::emit_bi_mul [
+  t_val | ? [
+    1 : 0
+    0 : -> emit_li_zero
+    2 : -> emit_mul2
+    4 : -> emit_shl2
+    8 : -> emit_shl3
+    16 : -> emit_shl4
+    32 : -> emit_shl5
+    64 : -> emit_shl6
+    _ : -> emit_bi_mul_imm
+  ]
+]
+
+::emit_mul2 [
+  0x48 | -> emit1
+  0x01 | -> emit1
+  0xC0 | -> emit1
+]
+
+::emit_shl2 [
+  0x48 | -> emit1
+  0xC1 | -> emit1
+  0xE0 | -> emit1
+  2 | -> emit1
+]
+
+::emit_shl3 [
+  0x48 | -> emit1
+  0xC1 | -> emit1
+  0xE0 | -> emit1
+  3 | -> emit1
+]
+
+::emit_shl4 [
+  0x48 | -> emit1
+  0xC1 | -> emit1
+  0xE0 | -> emit1
+  4 | -> emit1
+]
+
+::emit_shl5 [
+  0x48 | -> emit1
+  0xC1 | -> emit1
+  0xE0 | -> emit1
+  5 | -> emit1
+]
+
+::emit_shl6 [
+  0x48 | -> emit1
+  0xC1 | -> emit1
+  0xE0 | -> emit1
+  6 | -> emit1
+]
+
+::emit_bi_mul_imm [
+  t_val | ? [ >= -128 : -> emit_mul_chk8 | -> emit_mul_chk32 ]
+]
+
+::emit_mul_chk8 [
+  t_val | ? [ <= 127 : -> emit_mul_i8 | -> emit_mul_chk32 ]
+]
+
+::emit_mul_i8 [
+  0x48 | -> emit1
+  0x6B | -> emit1
+  0xC0 | -> emit1
+  t_val | -> emit1
+]
+
+::emit_mul_chk32 [
+  t_val | ? [ >= -2147483648 : -> emit_mul_chk32hi | -> emit_binop_fallback ]
+]
+
+::emit_mul_chk32hi [
+  t_val | ? [ <= 2147483647 : -> emit_mul_i32 | -> emit_binop_fallback ]
+]
+
+::emit_mul_i32 [
+  0x48 | -> emit1
+  0x69 | -> emit1
+  0xC0 | -> emit1
+  t_val | -> emit4
+]
+
+::emit_bi_shl [
+  t_val | ? [ >= 0 : -> emit_shl_chk63 | -> emit_binop_fallback ]
+]
+
+::emit_shl_chk63 [
+  t_val | ? [ <= 63 : -> emit_shl_i8 | -> emit_binop_fallback ]
+]
+
+::emit_shl_i8 [
+  0x48 | -> emit1
+  0xC1 | -> emit1
+  0xE0 | -> emit1
+  t_val | -> emit1
+]
+
+::emit_bi_shr [
+  t_val | ? [ >= 0 : -> emit_shr_chk63 | -> emit_binop_fallback ]
+]
+
+::emit_shr_chk63 [
+  t_val | ? [ <= 63 : -> emit_shr_i8 | -> emit_binop_fallback ]
+]
+
+::emit_shr_i8 [
+  0x48 | -> emit1
+  0xC1 | -> emit1
+  0xF8 | -> emit1
+  t_val | -> emit1
+]
+
+::emit_binop_ident [
+  op_val | ? [
+    1 : -> emit_bm_add
+    2 : -> emit_bm_sub
+    3 : -> emit_bm_mul
+    6 : -> emit_bm_and
+    7 : -> emit_bm_or
+    8 : -> emit_bm_xor
+    _ : -> emit_binop_fallback
+  ]
+]
+
+::lookup_bm_off [
+  t_val > s_ptr
+  t_len > s_len
+  -> find_sym
+  found_idx | ? [ == -1 : "Error: undefined operand\n" | !$ | 0 ]
+  found_idx | * 32 | + 0x600010 | [8 > e_off
+]
+
+::emit_bm_add [
+  -> lookup_bm_off
+  0x03 > tmp
+  0 > tmp2
+  -> emit_rbp_op
+]
+
+::emit_bm_sub [
+  -> lookup_bm_off
+  0x2B > tmp
+  0 > tmp2
+  -> emit_rbp_op
+]
+
+::emit_bm_and [
+  -> lookup_bm_off
+  0x23 > tmp
+  0 > tmp2
+  -> emit_rbp_op
+]
+
+::emit_bm_or [
+  -> lookup_bm_off
+  0x0B > tmp
+  0 > tmp2
+  -> emit_rbp_op
+]
+
+::emit_bm_xor [
+  -> lookup_bm_off
+  0x33 > tmp
+  0 > tmp2
+  -> emit_rbp_op
+]
+
+::emit_bm_mul [
+  -> lookup_bm_off
+  0x48 | -> emit1
+  0x0F | -> emit1
+  0xAF | -> emit1
+  e_off | ? [ <= 128 : -> emit_bm_mul_d8 | -> emit_bm_mul_d32 ]
+]
+
+::emit_bm_mul_d8 [
+  0x45 | -> emit1
+  0 | - e_off | -> emit1
+]
+
+::emit_bm_mul_d32 [
+  0x85 | -> emit1
+  0 | - e_off | -> emit4
+]
+
+::emit_binop_fallback [
+  -> emit_load_rbx
+  op_val | ? [
+    1 : -> emit_op_add
+    2 : -> emit_op_sub
+    3 : -> emit_op_mul
+    4 : -> emit_op_div
+    5 : -> emit_op_mod
+    6 : -> emit_op_and
+    7 : -> emit_op_or
+    8 : -> emit_op_xor
+    9 : -> emit_op_shl
+    10 : -> emit_op_shr
+    _ : "Error: bad binop\n" | !$
+  ]
+]
+
+::emit_op_add [
+  0x48 | -> emit1
+  0x01 | -> emit1
+  0xD8 | -> emit1
+]
+
+::emit_op_sub [
+  0x48 | -> emit1
+  0x29 | -> emit1
+  0xD8 | -> emit1
+]
+
+::emit_op_mul [
+  0x48 | -> emit1
+  0x0F | -> emit1
+  0xAF | -> emit1
+  0xC3 | -> emit1
+]
+
+::emit_op_div [
+  0x48 | -> emit1
+  0x99 | -> emit1
+  0x48 | -> emit1
+  0xF7 | -> emit1
+  0xFB | -> emit1
+]
+
+::emit_op_mod [
+  0x48 | -> emit1
+  0x99 | -> emit1
+  0x48 | -> emit1
+  0xF7 | -> emit1
+  0xFB | -> emit1
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xD0 | -> emit1
+]
+
+::emit_op_and [
+  0x48 | -> emit1
+  0x21 | -> emit1
+  0xD8 | -> emit1
+]
+
+::emit_op_or [
+  0x48 | -> emit1
+  0x09 | -> emit1
+  0xD8 | -> emit1
+]
+
+::emit_op_xor [
+  0x48 | -> emit1
+  0x31 | -> emit1
+  0xD8 | -> emit1
+]
+
+::emit_op_shl [
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xD9 | -> emit1
+  0x48 | -> emit1
+  0xD3 | -> emit1
+  0xE0 | -> emit1
+]
+
+::emit_op_shr [
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xD9 | -> emit1
+  0x48 | -> emit1
+  0xD3 | -> emit1
+  0xF8 | -> emit1
+]
+
+::emit_unop [
+  # op_val holds 1..4
+  op_val | ? [
+    1 : -> emit_u_not
+    2 : -> emit_u_lnot
+    3 : -> emit_u_inc
+    4 : -> emit_u_dec
+    _ : "Error: bad unop\n" | !$
+  ]
+  0 > stream_type
+]
+
+::emit_u_not [
+  0x48 | -> emit1
+  0xF7 | -> emit1
+  0xD0 | -> emit1
+]
+
+::emit_u_lnot [
+  0x48 | -> emit1
+  0x85 | -> emit1
+  0xC0 | -> emit1
+  0x0F | -> emit1
+  0x94 | -> emit1
+  0xC0 | -> emit1
+  0x48 | -> emit1
+  0x0F | -> emit1
+  0xB6 | -> emit1
+  0xC0 | -> emit1
+]
+
+::emit_u_inc [
+  0x48 | -> emit1
+  0xFF | -> emit1
+  0xC0 | -> emit1
+]
+
+::emit_u_dec [
+  0x48 | -> emit1
+  0xFF | -> emit1
+  0xC8 | -> emit1
+]
+
+::emit_mread [
+  # op_val = 1, 4, or 8
+  op_val | ? [
+    1 : -> emit_mr1
+    4 : -> emit_mr4
+    8 : -> emit_mr8
+    _ : "Error: bad mread\n" | !$
+  ]
+  0 > stream_type
+]
+
+::emit_mr1 [
+  0x48 | -> emit1
+  0x0F | -> emit1
+  0xB6 | -> emit1
+  0x00 | -> emit1
+]
+
+::emit_mr4 [
+  0x8B | -> emit1
+  0x00 | -> emit1
+]
+
+::emit_mr8 [
+  0x48 | -> emit1
+  0x8B | -> emit1
+  0x00 | -> emit1
+]
+
+::emit_mwrite [
+  # op_val = 1, 4, or 8; next token is addr (INT, IDENT, or '(' INT ')')
+  op_val | -> push_pstk
+  -> next_tok
+  t_type | ? [ == 23 : -> emit_mw_paren | -> emit_mw_addr ]
+  -> pop_pstk > op_val
+  op_val | ? [
+    1 : -> emit_mw1
+    4 : -> emit_mw4
+    8 : -> emit_mw8
+    _ : "Error: bad mwrite\n" | !$
+  ]
+]
+
+::emit_mw_paren [
+  -> next_tok
+  -> emit_mw_addr
+  -> next_tok
+]
+
+::emit_mw_addr [
+  t_type | ? [
+    2 : -> emit_rdi_int
+    4 : -> emit_rdi_ident
+    _ : "Error: bad mem write addr\n" | !$
+  ]
+]
+
+::emit_rdi_int [
+  t_val | ? [ > 0 : -> emit_rdi_chk32 | -> emit_rdi_i64 ]
+]
+
+::emit_rdi_chk32 [
+  t_val | ? [ <= 0xFFFFFFFF : -> emit_rdi_u32 | -> emit_rdi_i64 ]
+]
+
+::emit_rdi_u32 [
+  0xBF | -> emit1
+  t_val | -> emit4
+]
+
+::emit_rdi_i64 [
+  0x48 | -> emit1
+  0xBF | -> emit1
+  t_val | -> emit8
+]
+
+::emit_rdi_ident [
+  t_val > s_ptr
+  t_len > s_len
+  -> find_sym
+  found_idx | ? [ == -1 : "Error: undefined mem addr\n" | !$ | 0 ]
+  found_idx | * 32 | + 0x600010 | [8 > e_off
+  0x8B > tmp
+  7 > tmp2
+  -> emit_rbp_op
+]
+
+::emit_mw1 [
+  0x88 | -> emit1
+  0x07 | -> emit1
+]
+
+::emit_mw4 [
+  0x89 | -> emit1
+  0x07 | -> emit1
+]
+
+::emit_mw8 [
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0x07 | -> emit1
+]
+
+::emit_sink [
+  stream_type | ? [ == 1 : -> emit_sink_str | -> emit_sink_int ]
+]
+
+::emit_sink_int [
+  1 > need_print_int
+  0xE8 | -> emit1
+  out_ptr > tmp
+  3 > tmp2
+  0 > tmp3
+  -> add_fixup
+  0 | -> emit4
+]
+
+::emit_sink_str [
+  # push rax; mov rdx, [rax]; lea rsi, [rax+8]; mov rdi, 1; mov rax, 1; syscall; pop rax
+  0x50 | -> emit1
+  0x48 | -> emit1
+  0x8B | -> emit1
+  0x10 | -> emit1
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x70 | -> emit1
+  0x08 | -> emit1
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0xC7 | -> emit1
+  1 | -> emit4
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0xC0 | -> emit1
+  1 | -> emit4
+  0x0F | -> emit1
+  0x05 | -> emit1
+  0x58 | -> emit1
+]
+
+::emit_errsink [
+  stream_type | ? [ == 1 : -> emit_err_write | 0 ]
+  # mov rdi, 1; mov rax, 60; syscall
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0xC7 | -> emit1
+  1 | -> emit4
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0xC0 | -> emit1
+  60 | -> emit4
+  0x0F | -> emit1
+  0x05 | -> emit1
+]
+
+::emit_err_write [
+  0x48 | -> emit1
+  0x8B | -> emit1
+  0x10 | -> emit1
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x70 | -> emit1
+  0x08 | -> emit1
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0xC7 | -> emit1
+  2 | -> emit4
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0xC0 | -> emit1
+  1 | -> emit4
+  0x0F | -> emit1
+  0x05 | -> emit1
+]
+
+::emit_exitsink [
+  # mov rdi, rax; mov eax, 60; syscall
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xC7 | -> emit1
+  0xB8 | -> emit1
+  60 | -> emit4
+  0x0F | -> emit1
+  0x05 | -> emit1
+]
+
+::emit_subcall [
+  -> next_tok
+  t_type | ? [ != 4 : "Error: expected sub name\n" | !$ | 0 ]
+  t_val > s_ptr
+  t_len > s_len
+  -> find_or_add_sub
+  0xE8 | -> emit1
+  out_ptr > tmp
+  1 > tmp2
+  found_idx > tmp3
+  -> add_fixup
+  0 | -> emit4
+  0 > stream_type
+]
+
+::compile_syscall [
+  # Expect '(' args... ')'
+  -> next_tok
+  t_type | ? [ != 23 : "Error: expected '(' after $$\n" | !$ | 0 ]
+  0 > reg_idx
+  1 > neg_flag
+  neg_flag | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      24 : 0 > neg_flag
+      25 : -> next_tok
+      _ : -> emit_sys_arg
+    ]
+    neg_flag
+  ]
+  -> next_tok
+  # Zero any remaining arg registers
+  reg_idx | @ [ < 4 :
+    -> emit_sys_zero
+    reg_idx | + 1 > reg_idx
+  ]
+  0x0F | -> emit1
+  0x05 | -> emit1
+  0 > stream_type
+]
+
+::emit_sys_zero [
+  reg_idx | ? [
+    0 : -> emit_z_rdi
+    1 : -> emit_z_rsi
+    2 : -> emit_z_rdx
+    3 : -> emit_z_r10
+    _ : 0
+  ]
+]
+
+::emit_z_rdi [
+  0x48 | -> emit1
+  0x31 | -> emit1
+  0xFF | -> emit1
+]
+
+::emit_z_rsi [
+  0x48 | -> emit1
+  0x31 | -> emit1
+  0xF6 | -> emit1
+]
+
+::emit_z_rdx [
+  0x48 | -> emit1
+  0x31 | -> emit1
+  0xD2 | -> emit1
+]
+
+::emit_z_r10 [
+  0x4D | -> emit1
+  0x31 | -> emit1
+  0xD2 | -> emit1
+]
+
+::emit_sys_arg [
+  -> next_tok
+  t_type | ? [
+    2 : -> emit_sys_int
+    3 : -> emit_sys_str
+    4 : -> emit_sys_ident
+    _ : "Error: bad syscall arg\n" | !$
+  ]
+  reg_idx | + 1 > reg_idx
+]
+
+::emit_sys_int [
+  reg_idx | ? [
+    0 : -> emit_si_rdi
+    1 : -> emit_si_rsi
+    2 : -> emit_si_rdx
+    3 : -> emit_si_r10
+    _ : 0
+  ]
+  t_val | -> emit8
+]
+
+::emit_si_rdi [
+  0x48 | -> emit1
+  0xBF | -> emit1
+]
+
+::emit_si_rsi [
+  0x48 | -> emit1
+  0xBE | -> emit1
+]
+
+::emit_si_rdx [
+  0x48 | -> emit1
+  0xBA | -> emit1
+]
+
+::emit_si_r10 [
+  0x49 | -> emit1
+  0xBA | -> emit1
+]
+
+::emit_sys_str [
+  reg_idx | ? [
+    0 : -> emit_ss_rdi
+    1 : -> emit_ss_rsi
+    2 : -> emit_ss_rdx
+    3 : -> emit_ss_r10
+    _ : 0
+  ]
+  out_ptr > tmp
+  2 > tmp2
+  t_val | + 8 > tmp3
+  -> add_fixup
+  0 | -> emit4
+]
+
+::emit_ss_rdi [
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x3D | -> emit1
+]
+
+::emit_ss_rsi [
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x35 | -> emit1
+]
+
+::emit_ss_rdx [
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x15 | -> emit1
+]
+
+::emit_ss_r10 [
+  0x4C | -> emit1
+  0x8D | -> emit1
+  0x15 | -> emit1
+]
+
+::emit_sys_ident [
+  t_val > s_ptr
+  t_len > s_len
+  -> find_sym
+  found_idx | ? [ == -1 : "Error: undefined syscall arg\n" | !$ | 0 ]
+  found_idx | * 32 | + 0x600010 | [8 > e_off
+  reg_idx | ? [
+    0 : -> emit_sm_rdi
+    1 : -> emit_sm_rsi
+    2 : -> emit_sm_rdx
+    3 : -> emit_sm_r10
+    _ : 0
+  ]
+  0 | - e_off | -> emit4
+]
+
+::emit_sm_rdi [
+  0x48 | -> emit1
+  0x8B | -> emit1
+  0xBD | -> emit1
+]
+
+::emit_sm_rsi [
+  0x48 | -> emit1
+  0x8B | -> emit1
+  0xB5 | -> emit1
+]
+
+::emit_sm_rdx [
+  0x48 | -> emit1
+  0x8B | -> emit1
+  0x95 | -> emit1
+]
+
+::emit_sm_r10 [
+  0x4C | -> emit1
+  0x8B | -> emit1
+  0x95 | -> emit1
+]
+
+# ============================================================================
+# Control Flow: Inline sequences, Branches (? [...]), Loops (@ [...]), Subs
+# ============================================================================
+
+::compile_inline_range [
+  # Compiles tokens [tok_pos .. br_end_pos)
+  tok_pos | @ [ < br_end_pos :
+    -> next_tok
+    t_type | ? [
+      5 : 0
+      1 : 0
+      2 : -> emit_load_int
+      3 : -> emit_load_str
+      4 : -> emit_load_ident
+      8 : -> inline_binop
+      9 : -> inline_unop
+      10 : -> inline_mread
+      11 : -> inline_mwrite
+      6 : -> inline_store
+      12 : -> emit_sink
+      13 : -> emit_errsink
+      14 : -> emit_exitsink
+      15 : -> compile_syscall
+      17 : -> emit_subcall
+      _ : "Error: bad inline token\n" | !$
+    ]
+    tok_pos
+  ]
+]
+
+::inline_binop [
+  t_val > op_val
+  -> emit_binop
+]
+
+::inline_unop [
+  t_val > op_val
+  -> emit_unop
+]
+
+::inline_mread [
+  t_val > op_val
+  -> emit_mread
+]
+
+::inline_mwrite [
+  t_val > op_val
+  -> emit_mwrite
+]
+
+::inline_store [
+  -> next_tok
+  -> emit_store_ident
+]
+
+::compile_branch [
+  # Expect '['
+  -> next_tok
+  t_type | ? [ != 20 : "Error: expected '[' after ?\n" | !$ | 0 ]
+  # Skip leading newlines
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [ == 1 : -> next_tok | 0 > tmp ]
+    tmp
+  ]
+  -> peek_tok
+  t_type | ? [
+    7 : -> compile_cond_branch
+    6 : -> compile_cond_branch
+    _ : -> compile_match_branch
+  ]
+]
+
+::compile_cond_branch [
+  # cmp val : true_arm | false_arm ]
+  -> next_tok
+  t_val > op_val
+  -> next_tok
+  -> emit_cmp_rax
+  # consume ':'
+  -> next_tok
+  t_type | ? [ != 22 : "Error: expected ':' in ?\n" | !$ | 0 ]
+
+  # Scan ahead to find matching ']' and split '|'
+  tok_pos > saved_tp
+  -1 > split_pos
+  0 > br_depth
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      20 : -> cb_inc_d
+      21 : -> cb_chk_end
+      5 : -> cb_chk_pipe
+      99 : "Error: unterminated ?\n" | !$
+      _ : tok_pos | + 1 > tok_pos
+    ]
+    tmp
+  ]
+  tok_pos > br_end_pos
+  split_pos | ? [ == -1 : "Error: missing '|' in ?\n" | !$ | 0 ]
+
+  # Emit conditional jump to true arm
+  0x0F | -> emit1
+  op_val | ? [
+    1 : 0x8C | -> emit1
+    2 : 0x8E | -> emit1
+    3 : 0x8F | -> emit1
+    4 : 0x8D | -> emit1
+    5 : 0x84 | -> emit1
+    6 : 0x85 | -> emit1
+    _ : "Error: bad cmp\n" | !$
+  ]
+  out_ptr | -> push_pstk
+  0 | -> emit4
+
+  # Save state on pstk: saved_st, saved_tp, split_pos, br_end_pos
+  stream_type | -> push_pstk
+  saved_tp | -> push_pstk
+  split_pos | -> push_pstk
+  br_end_pos | -> push_pstk
+
+  # Compile false arm: [split_pos + 1 .. br_end_pos)
+  split_pos | + 1 > tok_pos
+  -> compile_inline_range
+
+  # jmp end
+  0xE9 | -> emit1
+  out_ptr > p_a
+  0 | -> emit4
+
+  # Pop saved positions
+  -> pop_pstk > br_end_pos
+  -> pop_pstk > split_pos
+  -> pop_pstk > saved_tp
+  -> pop_pstk > saved_st
+  -> pop_pstk > tmp
+
+  # Patch jcc -> true arm (here)
+  out_ptr > tmp2
+  -> patch_rel32
+
+  # Push jmp_end patch addr and br_end_pos
+  p_a | -> push_pstk
+  br_end_pos | -> push_pstk
+
+  # Compile true arm: [saved_tp .. split_pos)
+  saved_st > stream_type
+  saved_tp > tok_pos
+  split_pos > br_end_pos
+  -> compile_inline_range
+
+  # Patch jmp_end -> here
+  -> pop_pstk > br_end_pos
+  -> pop_pstk > tmp
+  out_ptr > tmp2
+  -> patch_rel32
+
+  # Advance past ']'
+  br_end_pos | + 1 > tok_pos
+]
+
+::cb_inc_d [
+  br_depth | + 1 > br_depth
+  tok_pos | + 1 > tok_pos
+]
+
+::cb_chk_end [
+  br_depth | ? [ == 0 : 0 > tmp | -> cb_dec_d ]
+]
+
+::cb_dec_d [
+  br_depth | - 1 > br_depth
+  tok_pos | + 1 > tok_pos
+]
+
+::cb_chk_pipe [
+  br_depth | ? [ == 0 : -> cb_chk_arm_start | 0 ]
+  tok_pos | + 1 > tok_pos
+]
+
+::cb_chk_arm_start [
+  split_pos | ? [ == -1 : -> cb_peek_after_pipe | 0 ]
+]
+
+::cb_peek_after_pipe [
+  tok_pos | + 1 | -> load_tok
+  t_type | ? [
+    2 : tok_pos > split_pos
+    3 : tok_pos > split_pos
+    4 : tok_pos > split_pos
+    17 : tok_pos > split_pos
+    _ : 0
+  ]
+]
+
+::compile_match_branch [
+  # Multi-arm pattern match: pat : arm \n ... _ : default \n ]
+  saved_st | -> push_pstk
+  stream_type > saved_st
+  0 > arm_cnt
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      21 : 0 > tmp
+      1 : -> next_tok
+      99 : "Error: unterminated match\n" | !$
+      _ : -> compile_match_arm
+    ]
+    tmp
+  ]
+  # consume ']'
+  -> next_tok
+  # Patch all arm jmp_end jumps
+  out_ptr > tmp2
+  arm_cnt | @ [ > 0 :
+    -> pop_pstk > tmp
+    -> patch_rel32
+    arm_cnt | - 1 > arm_cnt
+  ]
+  # Restore outer saved_st (keep last arm's stream_type)
+  -> pop_pstk > saved_st
+]
+
+::compile_match_arm [
+  # Consume pattern token (INT, IDENT, or '_')
+  -> next_tok
+  t_type > pat_typ
+  t_val > pat_val
+  t_len > s_len
+  # Check if '_' (IDENT of len 1 with byte 95)
+  0 > match_ok
+  pat_typ | ? [ == 4 : -> chk_underscore | 0 ]
+  # Consume ':'
+  -> next_tok
+  t_type | ? [ != 22 : "Error: expected ':' in match\n" | !$ | 0 ]
+
+  match_ok | ? [ == 1 : -> compile_match_default | -> compile_match_case ]
+]
+
+::chk_underscore [
+  s_len | ? [ == 1 : -> chk_underscore_ch | 0 ]
+]
+
+::chk_underscore_ch [
+  pat_val | [1 | ? [ == 95 : 1 > match_ok | 0 ]
+]
+
+::compile_match_case [
+  # Restore pat_typ/pat_val/s_len into t_type/t_val/t_len and emit cmp
+  pat_typ > t_type
+  pat_val > t_val
+  s_len > t_len
+  -> emit_cmp_rax
+  0x0F | -> emit1
+  0x85 | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+
+  # Find end of arm (NEWLINE or ']')
+  tok_pos > saved_tp
+  1 > tmp3
+  tmp3 | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      1 : 0 > tmp3
+      21 : 0 > tmp3
+      99 : 0 > tmp3
+      _ : tok_pos | + 1 > tok_pos
+    ]
+    tmp3
+  ]
+  tok_pos > br_end_pos
+  saved_tp > tok_pos
+
+  # Compile arm with saved_st restored
+  saved_st > stream_type
+  arm_cnt | -> push_pstk
+  br_end_pos | -> push_pstk
+  -> compile_inline_range
+  -> pop_pstk > br_end_pos
+  -> pop_pstk > arm_cnt
+  br_end_pos > tok_pos
+
+  # jmp match_end
+  0xE9 | -> emit1
+  out_ptr > p_a
+  0 | -> emit4
+
+  # Patch jne next_case -> here
+  -> pop_pstk > tmp
+  out_ptr > tmp2
+  -> patch_rel32
+
+  # Push jmp match_end onto pstk and increment arm_cnt
+  p_a | -> push_pstk
+  arm_cnt | + 1 > arm_cnt
+  1 > tmp
+]
+
+::compile_match_default [
+  tok_pos > saved_tp
+  1 > tmp3
+  tmp3 | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      1 : 0 > tmp3
+      21 : 0 > tmp3
+      99 : 0 > tmp3
+      _ : tok_pos | + 1 > tok_pos
+    ]
+    tmp3
+  ]
+  tok_pos > br_end_pos
+  saved_tp > tok_pos
+  saved_st > stream_type
+  arm_cnt | -> push_pstk
+  br_end_pos | -> push_pstk
+  -> compile_inline_range
+  -> pop_pstk > br_end_pos
+  -> pop_pstk > arm_cnt
+  br_end_pos > tok_pos
+  1 > tmp
+]
+
+::compile_loop [
+  # @ [ cmp val : body ]
+  -> next_tok
+  t_type | ? [ != 20 : "Error: expected '[' after @\n" | !$ | 0 ]
+  -> next_tok
+  t_val > op_val
+  -> next_tok
+  t_type > pat_typ
+  t_val > pat_val
+  t_len > s_len
+  -> next_tok
+  t_type | ? [ != 22 : "Error: expected ':' in @\n" | !$ | 0 ]
+
+  # loop_top:
+  out_ptr | -> push_pstk
+  pat_typ > t_type
+  pat_val > t_val
+  s_len > t_len
+  -> emit_cmp_rax
+  # Inverted conditional jump to loop_exit
+  0x0F | -> emit1
+  op_val | ? [
+    1 : 0x8D | -> emit1
+    2 : 0x8F | -> emit1
+    3 : 0x8E | -> emit1
+    4 : 0x8C | -> emit1
+    5 : 0x85 | -> emit1
+    6 : 0x84 | -> emit1
+    _ : "Error: bad loop cmp\n" | !$
+  ]
+  out_ptr | -> push_pstk
+  0 | -> emit4
+
+  -> compile_block_body
+
+  # consume ']'
+  -> next_tok
+  t_type | ? [ != 21 : "Error: expected ']' after @\n" | !$ | 0 ]
+
+  # Pop loop_exit_patch and loop_top
+  -> pop_pstk > p_a
+  -> pop_pstk > tmp2
+
+  # jmp loop_top
+  0xE9 | -> emit1
+  out_ptr > tmp
+  0 | -> emit4
+  -> patch_rel32
+
+  # loop_exit: patch jcc -> here
+  p_a > tmp
+  out_ptr > tmp2
+  -> patch_rel32
+]
+
+::compile_subdef [
+  # :: name [ body ]
+  -> next_tok
+  t_type | ? [ != 4 : "Error: expected sub name after ::\n" | !$ | 0 ]
+  t_val > s_ptr
+  t_len > s_len
+  -> find_or_add_sub
+  -> next_tok
+  t_type | ? [ != 20 : "Error: expected '[' after ::name\n" | !$ | 0 ]
+
+  # jmp over sub body
+  0xE9 | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+
+  # Record sub code offset and defined=1
+  found_idx | * 32 | + 0x610010 > e_addr
+  out_ptr | - 0x540080 | ]8 e_addr
+  e_addr | + 8 > e_addr
+  1 | ]8 e_addr
+
+  stream_type | -> push_pstk
+  0 > stream_type
+  -> compile_block_body
+  -> next_tok
+  t_type | ? [ != 21 : "Error: expected ']' after sub\n" | !$ | 0 ]
+
+  # ret
+  0xC3 | -> emit1
+
+  # Restore stream_type and patch skip jmp
+  -> pop_pstk > stream_type
+  -> pop_pstk > tmp
+  out_ptr > tmp2
+  -> patch_rel32
+]
+
+::compile_block_body [
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      21 : 0 > tmp
+      99 : 0 > tmp
+      _ : -> compile_stmt_token
+    ]
+    tmp
+  ]
+]
+
+::compile_stmt_token [
+  -> next_tok
+  t_type | ? [
+    5 : 0
+    1 : 0
+    2 : -> emit_load_int
+    3 : -> emit_load_str
+    4 : -> emit_load_ident
+    8 : -> inline_binop
+    9 : -> inline_unop
+    10 : -> inline_mread
+    11 : -> inline_mwrite
+    6 : -> inline_store
+    12 : -> emit_sink
+    13 : -> emit_errsink
+    14 : -> emit_exitsink
+    15 : -> compile_syscall
+    16 : -> compile_subdef
+    17 : -> emit_subcall
+    18 : -> compile_branch
+    19 : -> compile_loop
+    _ : "Error: unexpected token\n" | !$
+  ]
+  1 > tmp
+]
+
+# ============================================================================
+# Fixup Resolution & ELF64 Header Writer
+# ============================================================================
+
+::resolve_fixups [
+  # text_len = out_ptr - 0x540080
+  out_ptr | - 0x540080 > p_a
+  0 > k
+  k | @ [ < fix_cnt :
+    k | * 24 | + 0x620000 > e_addr
+    e_addr | [8 > tmp
+    e_addr | + 8 | [8 > tmp2
+    e_addr | + 16 | [8 > tmp3
+    tmp2 | ? [
+      1 : -> res_sub
+      2 : -> res_rodata
+      3 : -> res_print_int
+      _ : 0
+    ]
+    k | + 1 > k
+  ]
+]
+
+::res_sub [
+  tmp3 | * 32 | + 0x610018 | [8 | ? [ == 0 : "Error: undefined sub\n" | !$ | 0 ]
+  tmp3 | * 32 | + 0x610010 | [8 | + 0x540080 > tmp2
+  -> patch_rel32
+]
+
+::res_rodata [
+  p_a | + tmp3 | + 0x540080 > tmp2
+  -> patch_rel32
+]
+
+::res_print_int [
+  print_int_off | + 0x540080 > tmp2
+  -> patch_rel32
+]
+
+::append_rodata [
+  ro_ptr | - 0x660000 > s_len
+  0 > k
+  k | @ [ < s_len :
+    0x660000 | + k | [1 | -> emit1
+    k | + 1 > k
+  ]
+]
+
+::write_elf_header [
+  # Total file size = out_ptr - 0x540000
+  out_ptr | - 0x540000 > s_len
+
+  # ELF64 Header (64 bytes at 0x540000)
+  0x540000 > e_addr
+  0x464C457F | ]4 e_addr
+  0x540004 > e_addr
+  0x00010102 | ]4 e_addr
+  # e_type=2 (ET_EXEC), e_machine=0x3E (x86-64) at +16
+  0x540010 > e_addr
+  0x003E0002 | ]4 e_addr
+  # e_version=1 at +20
+  0x540014 > e_addr
+  1 | ]4 e_addr
+  # e_entry = 0x400080 at +24
+  0x540018 > e_addr
+  0x400080 | ]8 e_addr
+  # e_phoff = 64 at +32
+  0x540020 > e_addr
+  64 | ]8 e_addr
+  # e_ehsize=64, e_phentsize=56 at +52
+  0x540034 > e_addr
+  0x00380040 | ]4 e_addr
+  # e_phnum=1 at +56
+  0x540038 > e_addr
+  1 | ]4 e_addr
+
+  # PT_LOAD Program Header (56 bytes at 0x540040)
+  # p_type=1 (PT_LOAD), p_flags=7 (RWX)
+  0x540040 > e_addr
+  1 | ]4 e_addr
+  0x540044 > e_addr
+  7 | ]4 e_addr
+  # p_offset = 0 at +72 (0x540048)
+  0x540048 > e_addr
+  0 | ]8 e_addr
+  # p_vaddr = 0x400000 at +80 (0x540050)
+  0x540050 > e_addr
+  0x400000 | ]8 e_addr
+  # p_paddr = 0x400000 at +88 (0x540058)
+  0x540058 > e_addr
+  0x400000 | ]8 e_addr
+  # p_filesz = total_file_size at +96 (0x540060)
+  0x540060 > e_addr
+  s_len | ]8 e_addr
+  # p_memsz = max(0x300000, s_len + 0x200000) at +104 (0x540068)
+  0x300000 > tmp
+  s_len | + 0x200000 > tmp2
+  tmp2 | ? [ > tmp : tmp2 > tmp | 0 ]
+  0x540068 > e_addr
+  tmp | ]8 e_addr
+  # p_align = 0x1000 at +112 (0x540070)
+  0x540070 > e_addr
+  0x1000 | ]8 e_addr
+]
+
+# ============================================================================
+# Main Driver
+# ============================================================================
+
+::check_out_arg [
+  # If argc >= 4 and arg2 == "-o", use arg3 as output path
+  arg2 | [1 | ? [ == 45 : -> check_out_o | 0 ]
+]
+
+::check_out_o [
+  arg2 | + 1 | [1 | ? [ == 111 : arg3 > p_b | 0 ]
+]
+
+::open_default_out [
+  257 | $$ (-100, "a.out", 577, 493) > k
+]
+
+::open_custom_out [
+  257 | $$ (-100, p_b, 577, 493) > k
+]
+
+# 1. Check CLI arguments
+argc | ? [ < 2 : "Usage: axilc <input.axil> [-o <output>]\n" | !$ | 0 ]
+
+# 2. Read input .axil file into SRC_BUF (0x500000)
+257 | $$ (-100, arg1, 0, 0) > k
+k | ? [ < 0 : "Error: cannot open input file\n" | !$ | 0 ]
+0 | $$ (k, 0x500000, 262144, 0) > src_len
+3 | $$ (k, 0, 0, 0)
+
+# 3. Initialize built-in symbols & lex entire source
+-> init_builtin_syms
+-> lex_all
+
+# 4. Emit prologue, compile all statements, emit epilogue + helpers
+-> emit_prologue
+0 > tok_pos
+-> compile_block_body
+-> emit_epilogue
+need_print_int | ? [ == 1 : -> emit_print_int | 0 ]
+
+# 5. Resolve fixups, append .rodata, write ELF64 headers
+-> resolve_fixups
+-> append_rodata
+-> write_elf_header
+
+# 6. Write output ELF64 binary (default "a.out" or -o <arg3>)
+0 > p_b
+argc | ? [ >= 4 : -> check_out_arg | 0 ]
+p_b | ? [ == 0 : -> open_default_out | -> open_custom_out ]
+k | ? [ < 0 : "Error: cannot open output file\n" | !$ | 0 ]
+out_ptr | - 0x540000 > s_len
+1 | $$ (k, 0x540000, s_len, 0)
+3 | $$ (k, 0, 0, 0)

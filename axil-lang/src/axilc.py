@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Axil Native Compiler (axilc) v1.2
+Axil Native Compiler (axilc) v1.3
 Compiles Axil stream programs directly into Linux x86-64 ELF executables.
 Zero external dependencies (pure Python standard library: sys, struct, os, re).
 """
@@ -10,7 +10,7 @@ import os
 import struct
 import re
 
-VERSION = "1.2"
+VERSION = "1.3"
 
 
 class Token:
@@ -28,12 +28,13 @@ class Token:
 
 TWO_CHAR_OPS = {
     '<=', '>=', '==', '!=',
-    '<<', '>>', '**', '||', '++', '--', '!!'
+    '<<', '>>', '**', '||', '++', '--', '!!',
+    '::', '->', '$$', '!$'
 }
 
 NEGATIVE_ALLOWED_PREV = {
     'NEWLINE', ':', '[', '|', 'CMP', '>', '+', '-', '*', '/', '%',
-    '&', '^', '||', '<<', '>>', '**'
+    '&', '^', '||', '<<', '>>', '**', '(', ','
 }
 
 
@@ -105,7 +106,21 @@ def lex(src):
             col += 2
             continue
 
-        if two in ('<<', '>>', '**', '||', '++', '--', '!!'):
+        if two in ('<<', '>>', '**', '||', '++', '--', '!!', '::', '->', '$$', '!$'):
+            tokens.append(Token(two, two, line, col))
+            i += 2
+            col += 2
+            continue
+
+        # Memory read/write apertures: [1, [4, [8, ]1, ]4, ]8
+        prev_type = tokens[-1].type if tokens else None
+        is_sub_open = len(tokens) >= 2 and tokens[-2].type == '::'
+        if two in ('[1', '[4', '[8') and prev_type not in ('?', '@') and not is_sub_open and (i + 2 >= n or not src[i + 2].isdigit()):
+            tokens.append(Token(two, two, line, col))
+            i += 2
+            col += 2
+            continue
+        if two in (']1', ']4', ']8') and (i + 2 >= n or not src[i + 2].isdigit()):
             tokens.append(Token(two, two, line, col))
             i += 2
             col += 2
@@ -147,7 +162,7 @@ def lex(src):
             col += len(num_str)
             continue
 
-        if c in ('|', '>', '$', '?', '@', '[', ']', ':', '+', '-', '*', '/', '%', '&', '^', '~', '!'):
+        if c in ('|', '>', '$', '?', '@', '[', ']', ':', '+', '-', '*', '/', '%', '&', '^', '~', '!', '(', ')', ','):
             tokens.append(Token(c, c, line, col))
             i += 1
             col += 1
@@ -215,6 +230,19 @@ class Assembler:
     def lea_rip_rodata(self, rodata_offset, comment=""):
         self.log(f"lea rax, [rip + rodata_offset_{rodata_offset}] {comment}".rstrip())
         self.code.extend(b'\x48\x8d\x05')
+        self.fixups.append((len(self.code), ('rodata', rodata_offset), 4))
+        self.code.extend(b'\x00\x00\x00\x00')
+
+    def lea_rip_rodata_reg(self, reg_name, rodata_offset, comment=""):
+        prefixes = {
+            'rax': b'\x48\x8d\x05',
+            'rdi': b'\x48\x8d\x3d',
+            'rsi': b'\x48\x8d\x35',
+            'rdx': b'\x48\x8d\x15',
+            'r10': b'\x4c\x8d\x15',
+        }
+        self.log(f"lea {reg_name}, [rip + rodata_offset_{rodata_offset}] {comment}".rstrip())
+        self.code.extend(prefixes[reg_name])
         self.fixups.append((len(self.code), ('rodata', rodata_offset), 4))
         self.code.extend(b'\x00\x00\x00\x00')
 
@@ -317,6 +345,8 @@ def emit_pow_int_routine(asm):
 
 BINARY_OPS = {'+', '-', '*', '/', '%', '&', '^', '||', '<<', '>>', '**'}
 UNARY_OPS = {'~', '!', '++', '--'}
+MEM_READ_OPS = {'[1', '[4', '[8'}
+MEM_WRITE_OPS = {']1', ']4', ']8'}
 
 
 def compile_source(source_code):
@@ -328,19 +358,47 @@ def compile_source(source_code):
         off = len(rodata)
         rodata.extend(struct.pack('<Q', len(s_bytes)))
         rodata.extend(s_bytes)
+        rodata.append(0)  # NUL terminator for C-string syscall compatibility
         return off
 
-    symbols = {}
-    max_stack_slots = 64
+    symbols = {
+        'arg1': (8, 'INT'),
+        'arg2': (16, 'INT'),
+        'arg3': (24, 'INT'),
+        'argc': (32, 'INT'),
+    }
+    defined_subs = set()
+    called_subs = []
+    max_stack_slots = 128
     label_id = [0]
 
     def gen_label(prefix='lbl'):
         label_id[0] += 1
         return f"{prefix}_{label_id[0]}"
 
+    # Capture argc and argv[1..3] before modifying RSP
+    asm.emit(b'\x4c\x8b\x24\x24', 'mov r12, [rsp] ; argc')
+    asm.emit(b'\x4d\x31\xed', 'xor r13, r13 ; arg1 = 0')
+    asm.emit(b'\x4d\x31\xf6', 'xor r14, r14 ; arg2 = 0')
+    asm.emit(b'\x4d\x31\xff', 'xor r15, r15 ; arg3 = 0')
+    asm.emit(b'\x49\x83\xfc\x01', 'cmp r12, 1')
+    asm.j_cond(0x8e, '_args_done', 'jle')
+    asm.emit(b'\x4c\x8b\x6c\x24\x10', 'mov r13, [rsp + 16] ; argv[1]')
+    asm.emit(b'\x49\x83\xfc\x02', 'cmp r12, 2')
+    asm.j_cond(0x8e, '_args_done', 'jle')
+    asm.emit(b'\x4c\x8b\x74\x24\x18', 'mov r14, [rsp + 24] ; argv[2]')
+    asm.emit(b'\x49\x83\xfc\x03', 'cmp r12, 3')
+    asm.j_cond(0x8e, '_args_done', 'jle')
+    asm.emit(b'\x4c\x8b\x7c\x24\x20', 'mov r15, [rsp + 32] ; argv[3]')
+    asm.label('_args_done')
+
     asm.emit(b'\x55', 'push rbp')
     asm.emit(b'\x48\x89\xe5', 'mov rbp, rsp')
-    asm.emit(b'\x48\x81\xec\x00\x02\x00\x00', 'sub rsp, 512')
+    asm.emit(b'\x48\x81\xec\x00\x04\x00\x00', 'sub rsp, 1024')
+    asm.emit(b'\x4c\x89\xad' + struct.pack('<i', -8), 'mov [rbp - 8], r13 ; arg1')
+    asm.emit(b'\x4c\x89\xb5' + struct.pack('<i', -16), 'mov [rbp - 16], r14 ; arg2')
+    asm.emit(b'\x4c\x89\xbd' + struct.pack('<i', -24), 'mov [rbp - 24], r15 ; arg3')
+    asm.emit(b'\x4c\x89\xa5' + struct.pack('<i', -32), 'mov [rbp - 32], r12 ; argc')
 
     pos = 0
     stream_type = None
@@ -366,6 +424,14 @@ def compile_source(source_code):
             raise NameError(f"Undefined identifier '{tok.val}' at line {tok.line}:{tok.col}")
         return symbols[tok.val]
 
+    def emit_rbp_mem(rex, op, reg_bits, stk_off, asm_str):
+        if stk_off <= 128:
+            modrm = 0x45 | (reg_bits << 3)
+            asm.emit(bytes([rex, op, modrm]) + struct.pack('<b', -stk_off), asm_str)
+        else:
+            modrm = 0x85 | (reg_bits << 3)
+            asm.emit(bytes([rex, op, modrm]) + struct.pack('<i', -stk_off), asm_str)
+
     def store_symbol(id_tok, current_type):
         if id_tok.val not in symbols:
             if len(symbols) >= max_stack_slots:
@@ -374,21 +440,55 @@ def compile_source(source_code):
         else:
             stk_off, _ = symbols[id_tok.val]
         symbols[id_tok.val] = (stk_off, current_type)
-        asm.emit(b'\x48\x89\x85' + struct.pack('<i', -stk_off), f"mov [rbp - {stk_off}], rax ; > {id_tok.val}")
+        emit_rbp_mem(0x48, 0x89, 0, stk_off, f"mov [rbp - {stk_off}], rax ; > {id_tok.val}")
 
     def load_operand(t):
         if t.type == 'INT':
-            asm.emit(b'\x48\xbb' + struct.pack('<q', t.val), f"mov rbx, {t.val}")
+            v = t.val
+            if v == 0:
+                asm.emit(b'\x31\xdb', 'xor ebx, ebx')
+            elif 0 < v <= 0xFFFFFFFF:
+                asm.emit(b'\xbb' + struct.pack('<I', v), f"mov ebx, {v}")
+            elif -0x80000000 <= v < 0:
+                asm.emit(b'\x48\xc7\xc3' + struct.pack('<i', v), f"mov rbx, {v}")
+            else:
+                asm.emit(b'\x48\xbb' + struct.pack('<q', v), f"mov rbx, {v}")
         elif t.type == 'IDENT':
             stk_off, _ = lookup_symbol(t)
-            asm.emit(b'\x48\x8b\x9d' + struct.pack('<i', -stk_off), f"mov rbx, [rbp - {stk_off}] ; {t.val}")
+            emit_rbp_mem(0x48, 0x8b, 3, stk_off, f"mov rbx, [rbp - {stk_off}] ; {t.val}")
         else:
             raise SyntaxError(f"Invalid operand '{t.val}' at line {t.line}:{t.col}")
+
+    def emit_cmp_rax(t):
+        if t.type == 'INT':
+            v = t.val
+            if v == 0:
+                asm.emit(b'\x48\x85\xc0', 'test rax, rax')
+            elif -128 <= v <= 127:
+                asm.emit(b'\x48\x83\xf8' + struct.pack('<b', v), f"cmp rax, {v}")
+            elif -0x80000000 <= v <= 0x7FFFFFFF:
+                asm.emit(b'\x48\x3d' + struct.pack('<i', v), f"cmp rax, {v}")
+            else:
+                load_operand(t)
+                asm.emit(b'\x48\x39\xd8', 'cmp rax, rbx')
+        elif t.type == 'IDENT':
+            stk_off, _ = lookup_symbol(t)
+            emit_rbp_mem(0x48, 0x3b, 0, stk_off, f"cmp rax, [rbp - {stk_off}] ; {t.val}")
+        else:
+            raise SyntaxError(f"Invalid comparison operand '{t.val}' at line {t.line}:{t.col}")
 
     def emit_load_head(t):
         nonlocal stream_type, last_string_literal
         if t.type == 'INT':
-            asm.emit(b'\x48\xb8' + struct.pack('<q', t.val), f"mov rax, {t.val}")
+            v = t.val
+            if v == 0:
+                asm.emit(b'\x31\xc0', 'xor eax, eax')
+            elif 0 < v <= 0xFFFFFFFF:
+                asm.emit(b'\xb8' + struct.pack('<I', v), f"mov eax, {v}")
+            elif -0x80000000 <= v < 0:
+                asm.emit(b'\x48\xc7\xc0' + struct.pack('<i', v), f"mov rax, {v}")
+            else:
+                asm.emit(b'\x48\xb8' + struct.pack('<q', v), f"mov rax, {v}")
             stream_type = 'INT'
             last_string_literal = None
         elif t.type == 'STRING':
@@ -399,7 +499,7 @@ def compile_source(source_code):
             last_string_literal = t.val
         elif t.type == 'IDENT':
             stk_off, sym_type = lookup_symbol(t)
-            asm.emit(b'\x48\x8b\x85' + struct.pack('<i', -stk_off), f"mov rax, [rbp - {stk_off}] ; {t.val}")
+            emit_rbp_mem(0x48, 0x8b, 0, stk_off, f"mov rax, [rbp - {stk_off}] ; {t.val}")
             stream_type = sym_type
             last_string_literal = None
         else:
@@ -407,31 +507,125 @@ def compile_source(source_code):
 
     def emit_binary_op(op_tok, val_tok):
         nonlocal stream_type, last_string_literal, needs_pow_int
-        load_operand(val_tok)
         op = op_tok.type
-        if op == '+':
-            asm.emit(b'\x48\x01\xd8', 'add rax, rbx')
-        elif op == '-':
-            asm.emit(b'\x48\x29\xd8', 'sub rax, rbx')
-        elif op == '*':
-            asm.emit(b'\x48\x0f\xaf\xc3', 'imul rax, rbx')
-        elif op == '/':
-            asm.emit(b'\x48\x99\x48\xf7\xfb', 'cqo; idiv rbx')
-        elif op == '%':
-            asm.emit(b'\x48\x99\x48\xf7\xfb\x48\x89\xd0', 'cqo; idiv rbx; mov rax, rdx ; remainder')
-        elif op == '&':
-            asm.emit(b'\x48\x21\xd8', 'and rax, rbx')
-        elif op == '||':
-            asm.emit(b'\x48\x09\xd8', 'or rax, rbx')
-        elif op == '^':
-            asm.emit(b'\x48\x31\xd8', 'xor rax, rbx')
-        elif op == '<<':
-            asm.emit(b'\x48\x89\xd9\x48\xd3\xe0', 'mov rcx, rbx; shl rax, cl')
-        elif op == '>>':
-            asm.emit(b'\x48\x89\xd9\x48\xd3\xf8', 'mov rcx, rbx; sar rax, cl')
-        elif op == '**':
-            asm.call('pow_int')
-            needs_pow_int = True
+        if val_tok.type == 'INT':
+            v = val_tok.val
+            if op == '+':
+                if v == 0:
+                    pass
+                elif v == 1:
+                    asm.emit(b'\x48\xff\xc0', 'inc rax')
+                elif v == -1:
+                    asm.emit(b'\x48\xff\xc8', 'dec rax')
+                elif -128 <= v <= 127:
+                    asm.emit(b'\x48\x83\xc0' + struct.pack('<b', v), f'add rax, {v}')
+                elif -0x80000000 <= v <= 0x7FFFFFFF:
+                    asm.emit(b'\x48\x05' + struct.pack('<i', v), f'add rax, {v}')
+                else:
+                    load_operand(val_tok)
+                    asm.emit(b'\x48\x01\xd8', 'add rax, rbx')
+            elif op == '-':
+                if v == 0:
+                    pass
+                elif v == 1:
+                    asm.emit(b'\x48\xff\xc8', 'dec rax')
+                elif v == -1:
+                    asm.emit(b'\x48\xff\xc0', 'inc rax')
+                elif -128 <= v <= 127:
+                    asm.emit(b'\x48\x83\xe8' + struct.pack('<b', v), f'sub rax, {v}')
+                elif -0x80000000 <= v <= 0x7FFFFFFF:
+                    asm.emit(b'\x48\x2d' + struct.pack('<i', v), f'sub rax, {v}')
+                else:
+                    load_operand(val_tok)
+                    asm.emit(b'\x48\x29\xd8', 'sub rax, rbx')
+            elif op == '*':
+                if v == 1:
+                    pass
+                elif v == 0:
+                    asm.emit(b'\x31\xc0', 'xor eax, eax')
+                elif v == 2:
+                    asm.emit(b'\x48\x01\xc0', 'add rax, rax')
+                elif v in (4, 8, 16, 32, 64):
+                    sh = {4: 2, 8: 3, 16: 4, 32: 5, 64: 6}[v]
+                    asm.emit(bytes([0x48, 0xc1, 0xe0, sh]), f'shl rax, {sh}')
+                elif -128 <= v <= 127:
+                    asm.emit(b'\x48\x6b\xc0' + struct.pack('<b', v), f'imul rax, rax, {v}')
+                elif -0x80000000 <= v <= 0x7FFFFFFF:
+                    asm.emit(b'\x48\x69\xc0' + struct.pack('<i', v), f'imul rax, rax, {v}')
+                else:
+                    load_operand(val_tok)
+                    asm.emit(b'\x48\x0f\xaf\xc3', 'imul rax, rbx')
+            elif op == '&':
+                if -128 <= v <= 127:
+                    asm.emit(b'\x48\x83\xe0' + struct.pack('<b', v), f'and rax, {v}')
+                elif -0x80000000 <= v <= 0x7FFFFFFF:
+                    asm.emit(b'\x48\x25' + struct.pack('<i', v), f'and rax, {v}')
+                else:
+                    load_operand(val_tok)
+                    asm.emit(b'\x48\x21\xd8', 'and rax, rbx')
+            elif op == '||':
+                if -128 <= v <= 127:
+                    asm.emit(b'\x48\x83\xc8' + struct.pack('<b', v), f'or rax, {v}')
+                elif -0x80000000 <= v <= 0x7FFFFFFF:
+                    asm.emit(b'\x48\x0d' + struct.pack('<i', v), f'or rax, {v}')
+                else:
+                    load_operand(val_tok)
+                    asm.emit(b'\x48\x09\xd8', 'or rax, rbx')
+            elif op == '^':
+                if -128 <= v <= 127:
+                    asm.emit(b'\x48\x83\xf0' + struct.pack('<b', v), f'xor rax, {v}')
+                elif -0x80000000 <= v <= 0x7FFFFFFF:
+                    asm.emit(b'\x48\x35' + struct.pack('<i', v), f'xor rax, {v}')
+                else:
+                    load_operand(val_tok)
+                    asm.emit(b'\x48\x31\xd8', 'xor rax, rbx')
+            elif op == '<<' and 0 <= v <= 63:
+                asm.emit(bytes([0x48, 0xc1, 0xe0, v]), f'shl rax, {v}')
+            elif op == '>>' and 0 <= v <= 63:
+                asm.emit(bytes([0x48, 0xc1, 0xf8, v]), f'sar rax, {v}')
+            else:
+                load_operand(val_tok)
+                if op == '/':
+                    asm.emit(b'\x48\x99\x48\xf7\xfb', 'cqo; idiv rbx')
+                elif op == '%':
+                    asm.emit(b'\x48\x99\x48\xf7\xfb\x48\x89\xd0', 'cqo; idiv rbx; mov rax, rdx ; remainder')
+                elif op == '<<':
+                    asm.emit(b'\x48\x89\xd9\x48\xd3\xe0', 'mov rcx, rbx; shl rax, cl')
+                elif op == '>>':
+                    asm.emit(b'\x48\x89\xd9\x48\xd3\xf8', 'mov rcx, rbx; sar rax, cl')
+                elif op == '**':
+                    asm.call('pow_int')
+                    needs_pow_int = True
+        elif val_tok.type == 'IDENT' and op in ('+', '-', '*', '&', '||', '^'):
+            stk_off, _ = lookup_symbol(val_tok)
+            if op == '+':
+                emit_rbp_mem(0x48, 0x03, 0, stk_off, f'add rax, [rbp - {stk_off}] ; {val_tok.val}')
+            elif op == '-':
+                emit_rbp_mem(0x48, 0x2b, 0, stk_off, f'sub rax, [rbp - {stk_off}] ; {val_tok.val}')
+            elif op == '*':
+                if stk_off <= 128:
+                    asm.emit(b'\x48\x0f\xaf\x45' + struct.pack('<b', -stk_off), f'imul rax, [rbp - {stk_off}] ; {val_tok.val}')
+                else:
+                    asm.emit(b'\x48\x0f\xaf\x85' + struct.pack('<i', -stk_off), f'imul rax, [rbp - {stk_off}] ; {val_tok.val}')
+            elif op == '&':
+                emit_rbp_mem(0x48, 0x23, 0, stk_off, f'and rax, [rbp - {stk_off}] ; {val_tok.val}')
+            elif op == '||':
+                emit_rbp_mem(0x48, 0x0b, 0, stk_off, f'or rax, [rbp - {stk_off}] ; {val_tok.val}')
+            elif op == '^':
+                emit_rbp_mem(0x48, 0x33, 0, stk_off, f'xor rax, [rbp - {stk_off}] ; {val_tok.val}')
+        else:
+            load_operand(val_tok)
+            if op == '/':
+                asm.emit(b'\x48\x99\x48\xf7\xfb', 'cqo; idiv rbx')
+            elif op == '%':
+                asm.emit(b'\x48\x99\x48\xf7\xfb\x48\x89\xd0', 'cqo; idiv rbx; mov rax, rdx ; remainder')
+            elif op == '<<':
+                asm.emit(b'\x48\x89\xd9\x48\xd3\xe0', 'mov rcx, rbx; shl rax, cl')
+            elif op == '>>':
+                asm.emit(b'\x48\x89\xd9\x48\xd3\xf8', 'mov rcx, rbx; sar rax, cl')
+            elif op == '**':
+                asm.call('pow_int')
+                needs_pow_int = True
         stream_type = 'INT'
         last_string_literal = None
 
@@ -453,6 +647,97 @@ def compile_source(source_code):
         asm.emit(b'\x48\x89\xc7', 'mov rdi, rax ; custom exit code')
         asm.emit(b'\xb8\x3c\x00\x00\x00', 'mov eax, 60 ; sys_exit')
         asm.emit(b'\x0f\x05', 'syscall')
+
+    def emit_error_sink(err_tok):
+        if stream_type == 'STRING':
+            asm.emit(b'\x48\x8b\x10', 'mov rdx, [rax] ; err len')
+            asm.emit(b'\x48\x8d\x70\x08', 'lea rsi, [rax + 8] ; err buf')
+            asm.emit(b'\x48\xc7\xc7\x02\x00\x00\x00', 'mov rdi, 2 ; stderr')
+            asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; sys_write')
+            asm.emit(b'\x0f\x05', 'syscall')
+        asm.emit(b'\x48\xc7\xc7\x01\x00\x00\x00', 'mov rdi, 1 ; exit 1')
+        asm.emit(b'\x48\xc7\xc0\x3c\x00\x00\x00', 'mov rax, 60 ; sys_exit')
+        asm.emit(b'\x0f\x05', 'syscall')
+
+    def emit_mem_read(op_tok):
+        nonlocal stream_type, last_string_literal
+        op = op_tok.type
+        if op == '[1':
+            asm.emit(b'\x48\x0f\xb6\x00', 'movzx rax, byte [rax]')
+        elif op == '[4':
+            asm.emit(b'\x8b\x00', 'mov eax, dword [rax]')
+        elif op == '[8':
+            asm.emit(b'\x48\x8b\x00', 'mov rax, qword [rax]')
+        stream_type = 'INT'
+        last_string_literal = None
+
+    def emit_mem_write(op_tok, addr_tok):
+        if addr_tok.type == 'IDENT':
+            stk_off, _ = lookup_symbol(addr_tok)
+            emit_rbp_mem(0x48, 0x8b, 7, stk_off, f"mov rdi, [rbp - {stk_off}] ; {addr_tok.val}")
+        elif addr_tok.type == 'INT':
+            v = addr_tok.val
+            if 0 < v <= 0xFFFFFFFF:
+                asm.emit(b'\xbf' + struct.pack('<I', v), f"mov edi, {v}")
+            else:
+                asm.emit(b'\x48\xbf' + struct.pack('<q', v), f"mov rdi, {v}")
+        else:
+            raise SyntaxError(f"Invalid memory write address '{addr_tok.val}' at line {addr_tok.line}:{addr_tok.col}")
+        op = op_tok.type
+        if op == ']1':
+            asm.emit(b'\x88\x07', 'mov byte [rdi], al')
+        elif op == ']4':
+            asm.emit(b'\x89\x07', 'mov dword [rdi], eax')
+        elif op == ']8':
+            asm.emit(b'\x48\x89\x07', 'mov qword [rdi], rax')
+
+    def emit_sub_call(name_tok):
+        nonlocal stream_type, last_string_literal
+        called_subs.append(name_tok)
+        asm.call(f'sub_{name_tok.val}')
+        stream_type = 'INT'
+        last_string_literal = None
+
+    def emit_syscall_args(arg_tokens, sys_tok):
+        nonlocal stream_type, last_string_literal
+        if len(arg_tokens) > 4:
+            raise SyntaxError(f"Syscall $$ accepts at most 4 arguments at line {sys_tok.line}:{sys_tok.col}")
+        reg_specs = [
+            ('rdi', b'\x48\x31\xff', b'\x48\xbf', b'\x48\x8b\xbd'),
+            ('rsi', b'\x48\x31\xf6', b'\x48\xbe', b'\x48\x8b\xb5'),
+            ('rdx', b'\x48\x31\xd2', b'\x48\xba', b'\x48\x8b\x95'),
+            ('r10', b'\x4d\x31\xd2', b'\x49\xba', b'\x4c\x8b\x95'),
+        ]
+        for idx, (reg_name, xor_op, imm_op, mem_op) in enumerate(reg_specs):
+            if idx >= len(arg_tokens):
+                asm.emit(xor_op, f"xor {reg_name}, {reg_name}")
+            else:
+                at = arg_tokens[idx]
+                if at.type == 'INT':
+                    asm.emit(imm_op + struct.pack('<q', at.val), f"mov {reg_name}, {at.val}")
+                elif at.type == 'IDENT':
+                    stk_off, _ = lookup_symbol(at)
+                    asm.emit(mem_op + struct.pack('<i', -stk_off), f"mov {reg_name}, [rbp - {stk_off}] ; {at.val}")
+                elif at.type == 'STRING':
+                    off = add_rodata_string(at.val.encode('utf-8'))
+                    asm.lea_rip_rodata_reg(reg_name, off + 8, f"; cstr '{at.val[:20]}'")
+                else:
+                    raise SyntaxError(f"Invalid syscall argument '{at.val}' at line {at.line}:{at.col}")
+        asm.emit(b'\x0f\x05', 'syscall')
+        stream_type = 'INT'
+        last_string_literal = None
+
+    def parse_syscall_from_stream():
+        sys_tok = consume('$$')
+        consume('(')
+        arg_tokens = []
+        while peek() and peek().type != ')':
+            if peek().type == ',':
+                consume(',')
+                continue
+            arg_tokens.append(consume())
+        consume(')')
+        emit_syscall_args(arg_tokens, sys_tok)
 
     def emit_write_rodata(s_text):
         if not s_text:
@@ -527,6 +812,32 @@ def compile_source(source_code):
             elif tok.type in UNARY_OPS:
                 emit_unary_op(tok)
                 idx += 1
+            elif tok.type in MEM_READ_OPS:
+                emit_mem_read(tok)
+                idx += 1
+            elif tok.type in MEM_WRITE_OPS:
+                if idx + 1 >= n_seq:
+                    raise SyntaxError(f"Missing address after '{tok.val}' at line {tok.line}:{tok.col}")
+                emit_mem_write(tok, seq_tokens[idx + 1])
+                idx += 2
+            elif tok.type == '->':
+                if idx + 1 >= n_seq or seq_tokens[idx + 1].type != 'IDENT':
+                    raise SyntaxError(f"Expected subroutine name after '->' at line {tok.line}:{tok.col}")
+                emit_sub_call(seq_tokens[idx + 1])
+                idx += 2
+            elif tok.type == '$$':
+                if idx + 1 >= n_seq or seq_tokens[idx + 1].type != '(':
+                    raise SyntaxError(f"Expected '(' after '$$' at line {tok.line}:{tok.col}")
+                idx += 2
+                arg_tokens = []
+                while idx < n_seq and seq_tokens[idx].type != ')':
+                    if seq_tokens[idx].type != ',':
+                        arg_tokens.append(seq_tokens[idx])
+                    idx += 1
+                if idx >= n_seq or seq_tokens[idx].type != ')':
+                    raise SyntaxError(f"Unterminated '$$' argument list at line {tok.line}:{tok.col}")
+                idx += 1
+                emit_syscall_args(arg_tokens, tok)
             elif tok.type == '>':
                 if idx + 1 >= n_seq or seq_tokens[idx + 1].type != 'IDENT':
                     raise SyntaxError(f"Expected identifier after '>' at line {tok.line}:{tok.col}")
@@ -534,6 +845,9 @@ def compile_source(source_code):
                 idx += 2
             elif tok.type == '$':
                 emit_sink(tok)
+                idx += 1
+            elif tok.type == '!$':
+                emit_error_sink(tok)
                 idx += 1
             elif tok.type == '!!':
                 emit_exit_sink()
@@ -557,7 +871,7 @@ def compile_source(source_code):
 
         split_idx = None
         for p in pipe_positions:
-            if p + 1 < len(body_tokens) and body_tokens[p + 1].type in ('INT', 'STRING', 'IDENT'):
+            if p + 1 < len(body_tokens) and body_tokens[p + 1].type in ('INT', 'STRING', 'IDENT', '->'):
                 split_idx = p
                 break
         if split_idx is None:
@@ -576,8 +890,7 @@ def compile_source(source_code):
         if first and (first.type == 'CMP' or first.type == '>'):
             cmp_tok = consume('CMP') if first.type == 'CMP' else consume('>')
             cmp_val_tok = consume()
-            load_operand(cmp_val_tok)
-            asm.emit(b'\x48\x39\xd8', 'cmp rax, rbx')
+            emit_cmp_rax(cmp_val_tok)
             consume(':')
 
             body_tokens = []
@@ -659,8 +972,7 @@ def compile_source(source_code):
 
         for pat_tok, arm_tokens in cases:
             lbl_next = gen_label('match_next')
-            load_operand(pat_tok)
-            asm.emit(b'\x48\x39\xd8', 'cmp rax, rbx')
+            emit_cmp_rax(pat_tok)
             asm.j_cond(0x85, lbl_next, 'jne')
             stream_type = saved_type
             emit_inline_sequence(arm_tokens)
@@ -677,6 +989,71 @@ def compile_source(source_code):
         stream_type = result_type
         last_string_literal = None
 
+    def compile_block_body():
+        nonlocal stream_type
+        while peek() and peek().type != ']':
+            bt = peek()
+            if bt.type in ('|', 'NEWLINE'):
+                consume()
+                continue
+            if bt.type in ('IDENT', 'INT', 'STRING'):
+                emit_load_head(consume())
+            elif bt.type in BINARY_OPS:
+                op_t = consume()
+                val_t = consume()
+                emit_binary_op(op_t, val_t)
+            elif bt.type in UNARY_OPS:
+                emit_unary_op(consume())
+            elif bt.type in MEM_READ_OPS:
+                emit_mem_read(consume())
+            elif bt.type in MEM_WRITE_OPS:
+                op_t = consume()
+                addr_t = consume()
+                emit_mem_write(op_t, addr_t)
+            elif bt.type == '->':
+                consume('->')
+                emit_sub_call(consume('IDENT'))
+            elif bt.type == '$$':
+                parse_syscall_from_stream()
+            elif bt.type == '>':
+                consume('>')
+                store_id = consume('IDENT')
+                store_symbol(store_id, stream_type)
+            elif bt.type == '$':
+                emit_sink(consume('$'))
+            elif bt.type == '!$':
+                emit_error_sink(consume('!$'))
+            elif bt.type == '!!':
+                consume('!!')
+                emit_exit_sink()
+            elif bt.type == '?':
+                compile_branch()
+            elif bt.type == '@':
+                compile_loop()
+            elif bt.type == '::':
+                compile_sub_def()
+            else:
+                raise SyntaxError(f"Unexpected token {bt.type} ({bt.val!r}) inside block at line {bt.line}:{bt.col}")
+
+    def compile_sub_def():
+        nonlocal stream_type
+        consume('::')
+        name_tok = consume('IDENT')
+        consume('[')
+        if name_tok.val in defined_subs:
+            raise SyntaxError(f"Duplicate subroutine definition '{name_tok.val}' at line {name_tok.line}:{name_tok.col}")
+        defined_subs.add(name_tok.val)
+        lbl_skip = gen_label(f'sub_skip_{name_tok.val}')
+        asm.jmp(lbl_skip)
+        asm.label(f'sub_{name_tok.val}')
+        saved_type = stream_type
+        stream_type = 'INT'
+        compile_block_body()
+        consume(']')
+        asm.emit(b'\xc3', f'ret ; end ::{name_tok.val}')
+        asm.label(lbl_skip)
+        stream_type = saved_type
+
     def compile_loop():
         nonlocal stream_type
         consume('@')
@@ -689,8 +1066,7 @@ def compile_source(source_code):
         lbl_loop_exit = gen_label('loop_exit')
 
         asm.label(lbl_loop_top)
-        load_operand(cmp_val_tok)
-        asm.emit(b'\x48\x39\xd8', 'cmp rax, rbx')
+        emit_cmp_rax(cmp_val_tok)
 
         inv_cond_map = {
             '<': (0x8D, 'jge'),
@@ -705,34 +1081,7 @@ def compile_source(source_code):
         inv_opc, inv_mnem = inv_cond_map[cmp_tok.val]
         asm.j_cond(inv_opc, lbl_loop_exit, inv_mnem)
 
-        while peek() and peek().type != ']':
-            bt = peek()
-            if bt.type in ('|', 'NEWLINE'):
-                consume()
-                continue
-            if bt.type in ('IDENT', 'INT', 'STRING'):
-                emit_load_head(consume())
-            elif bt.type in BINARY_OPS:
-                op_t = consume()
-                val_t = consume()
-                emit_binary_op(op_t, val_t)
-            elif bt.type in UNARY_OPS:
-                emit_unary_op(consume())
-            elif bt.type == '>':
-                consume('>')
-                store_id = consume('IDENT')
-                store_symbol(store_id, stream_type)
-            elif bt.type == '$':
-                emit_sink(consume('$'))
-            elif bt.type == '!!':
-                consume('!!')
-                emit_exit_sink()
-            elif bt.type == '?':
-                compile_branch()
-            elif bt.type == '@':
-                compile_loop()
-            else:
-                raise SyntaxError(f"Unexpected token {bt.type} ({bt.val!r}) inside loop body at line {bt.line}:{bt.col}")
+        compile_block_body()
 
         consume(']')
         asm.jmp(lbl_loop_top)
@@ -745,8 +1094,15 @@ def compile_source(source_code):
         if t.type == 'NEWLINE':
             consume()
             continue
+        if t.type == '::':
+            compile_sub_def()
+            continue
 
-        emit_load_head(consume())
+        if t.type == '->':
+            consume('->')
+            emit_sub_call(consume('IDENT'))
+        else:
+            emit_load_head(consume())
 
         while True:
             t = peek()
@@ -769,9 +1125,32 @@ def compile_source(source_code):
                     emit_sink(consume('$'))
                     continue
 
+                if nxt.type == '!$':
+                    emit_error_sink(consume('!$'))
+                    continue
+
                 if nxt.type == '!!':
                     consume('!!')
                     emit_exit_sink()
+                    continue
+
+                if nxt.type == '$$':
+                    parse_syscall_from_stream()
+                    continue
+
+                if nxt.type == '->':
+                    consume('->')
+                    emit_sub_call(consume('IDENT'))
+                    continue
+
+                if nxt.type in MEM_READ_OPS:
+                    emit_mem_read(consume())
+                    continue
+
+                if nxt.type in MEM_WRITE_OPS:
+                    op_tok = consume()
+                    addr_tok = consume()
+                    emit_mem_write(op_tok, addr_tok)
                     continue
 
                 if nxt.type in BINARY_OPS:
@@ -795,6 +1174,10 @@ def compile_source(source_code):
                 raise SyntaxError(f"Unexpected token '{nxt.val}' after pipe at line {nxt.line}:{nxt.col}")
 
             raise SyntaxError(f"Unexpected token '{t.val}' at line {t.line}:{t.col}")
+
+    for sub_tok in called_subs:
+        if sub_tok.val not in defined_subs:
+            raise NameError(f"Undefined subroutine '{sub_tok.val}' at line {sub_tok.line}:{sub_tok.col}")
 
     asm.emit(b'\xb8\x3c\x00\x00\x00', 'mov eax, 60 ; sys_exit')
     asm.emit(b'\x31\xff', 'xor edi, edi')
@@ -838,7 +1221,7 @@ def compile_source(source_code):
         base_vaddr,
         base_vaddr,
         total_file_size,
-        total_file_size + 0x10000,
+        max(0x300000, total_file_size + 0x200000),
         0x1000
     )
 
