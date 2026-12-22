@@ -44,15 +44,15 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Hero */}
       <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v1.2 · Linux x86-64 ELF64 · Zero Dependencies
+          v1.3 · Self-Hosting · Linux x86-64 ELF64 · Zero Dependencies
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
-          Keyword-free stream code, compiled directly to native ELF.
+          Self-hosting stream code, compiled directly to native ELF.
         </h1>
 
         <p className="mt-5 text-[#52637a] text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Axil compiles left-to-right data pipelines straight into standalone Linux x86-64 executables using pure Python 3 — no GCC, no assembler, no linker, and no libc.
+          Axil compiles keyword-free, left-to-right data pipelines straight into standalone Linux x86-64 executables — no GCC, no assembler, no linker, and no libc. Verified by a bit-for-bit 3-stage bootstrap fixed point.
         </p>
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
@@ -121,14 +121,14 @@ export function HomePage({ onNavigate }: HomePageProps) {
           <article className="neu-raised rounded-2xl p-6 space-y-2">
             <h3 className="text-sm font-bold text-[#16202e]">Direct Kernel Syscalls</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Output (<code className="font-mono text-[#16202e]">$</code>) and exit (<code className="font-mono text-[#16202e]">!!</code>) emit raw <code className="font-mono text-[#16202e]">0F 05</code> Linux syscalls with an inlined machine-code integer formatter.
+              Output (<code className="font-mono text-[#16202e]">$</code>), error (<code className="font-mono text-[#16202e]">!$</code>), exit (<code className="font-mono text-[#16202e]">!!</code>), and raw syscalls (<code className="font-mono text-[#16202e]">$$</code>) emit direct <code className="font-mono text-[#16202e]">0F 05</code> Linux syscalls.
             </p>
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
-            <h3 className="text-sm font-bold text-[#16202e]">Standalone ELF64 Output</h3>
+            <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting ELF64 Compiler</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              <code className="font-mono text-[#16202e]">axilc.py</code> packs the 64-byte Ehdr and 56-byte Phdr directly at <code className="font-mono text-[#16202e]">0x400000</code> into executables starting around 212 bytes.
+              <code className="font-mono text-[#16202e]">axilc.axil</code> compiles itself into a 28,317-byte binary with optimizing x86-64 codegen, O(1) hash tables, and a verified 3-stage bootstrap fixed point.
             </p>
           </article>
         </div>

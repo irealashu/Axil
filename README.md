@@ -1,22 +1,45 @@
-# Axil: Zero-Dependency Stream-Directional Language & Native ELF Compiler
+# Axil: Self-Hosting, Zero-Dependency Stream Language & Native ELF64 Compiler
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
+[![Version: v1.3](https://img.shields.io/badge/Version-v1.3%20Self--Hosting-0369a1.svg)](https://github.com/irealashu/Axil)
 [![Target: Linux x86_64](https://img.shields.io/badge/Target-x86__64--linux--elf-cyan.svg)](https://github.com/irealashu/Axil)
 [![Syscalls: Direct 0F 05](https://img.shields.io/badge/Syscalls-Direct%200F%2005-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
 
-**Axil** is an original, keyword-free, stream-directional systems programming language and toolchain that compiles directly into standalone Linux x86-64 ELF executables with zero external dependencies — no GCC, no Clang, no LLVM, and no libc.
+**Axil** is a self-hosting, keyword-free, stream-directional systems programming language and toolchain that compiles directly into standalone Linux x86-64 ELF64 executables with zero external dependencies — no GCC, no Clang, no LLVM, and no libc.
+
+As of **v1.3**, Axil compiles itself ([`axilc.axil`](axil-lang/src/axilc.axil)) with a verified bit-for-bit **3-stage bootstrap fixed point** (`stage1 == stage2 == stage3`).
 
 ---
 
 ## Key Highlights
 
+- **Self-Hosting Compiler (`axilc.axil`)**: Compiles Axil v1.3 source code into standalone x86-64 ELF64 binaries using a flat 2 MB zero-initialized `.bss` arena (`0x500000`–`0x6FFFFF`) and O(1) open-addressed djb2a hash tables.
+- **Optimizing x86-64 Codegen**: Emits `xor eax, eax` for `0`, compact `imm8`/`imm32` ALU and `disp8` `[rbp - off]` addressing, strength reductions (`* 2` → `add rax, rax`, `* 2^n` → `shl`), direct memory-operand ALU/compare, and `test rax, rax` macro-fusion.
 - **Keyword-Free Syntax**: Eliminates boilerplate keywords (`if`, `else`, `while`, `for`, `let`, `var`, `return`, `print`) in favor of strict left-to-right stream operators.
-- **Direct Linux ELF64 Emission**: Emits self-contained `ET_EXEC` binaries with 64-byte `Elf64_Ehdr` and 56-byte `Elf64_Phdr` headers mapped at `0x400000`.
-- **Bare-Metal Syscalls**: Invokes Linux `sys_write (1)` and `sys_exit (60)` via raw `0F 05` machine opcodes, with `RAX` preserved across `$` sinks.
-- **Pure Python 3 Compiler**: `axil-lang/src/axilc.py` compiles `.axil` source files directly into executable machine code using only Python's standard library.
+- **Direct Linux ELF64 & Syscalls**: Emits `ET_EXEC` binaries mapped at `0x400000` invoking Linux syscalls (`openat`, `read`, `write`, `close`, `exit`) directly via raw `0F 05` opcodes.
+- **Pure Python 3 Bootstrap Compiler**: `axil-lang/src/axilc.py` bootstraps Stage 1 using only Python's standard library.
 - **Interactive Developer Studio**: Tactile neumorphic web workspace with live syntax-highlighted editor, real-time disassembly, stdout/strace/hexdump console, and register & stack frame inspector.
+
+---
+
+## 3-Stage Bootstrap Verification
+
+```bash
+# Run on Linux / WSL2
+bash axil-lang/bootstrap_test.sh
+```
+
+| Stage | Command | Binary Size | SHA-256 |
+|---|---|---|---|
+| Stage 0 → 1 | `python3 axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1` | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
+| Stage 1 → 2 | `./axil-lang/bin/axilc_stage1 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2` | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
+| Stage 2 → 3 | `./axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3` | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
+
+- **Fixed point**: `stage1 == stage2 == stage3` (bit-for-bit identical)
+- **Self-compile footprint**: `5,798,527` x86-64 instructions executed (down from unoptimized `35,804 B` binary)
+- **Cross-platform verification**: Includes [`axil-lang/src/elf64_run.py`](axil-lang/src/elf64_run.py), a strict x86-64 ELF64 Linux-syscall executor for running compiled binaries on Windows/macOS.
 
 ---
 
@@ -28,12 +51,22 @@ Data in Axil flows strictly left-to-right through pipeline expressions:
 |---|---|---|
 | `\|` | **Stream Pipe** | Forwards the active stream head (`RAX`) into the next stage: `"Hi\n" \| $` |
 | `>` | **Store (Non-Consuming)** | Copies `RAX` into a named stack slot `[RBP - 8*N]` without consuming it: `10 > x` |
-| `$` | **Kernel Output Sink** | Emits string or signed 64-bit integer to stdout via `sys_write`, preserving `RAX` |
-| `+`, `-`, `*`, `/`, `%` | **Arithmetic Apertures** | Signed 64-bit ALU ops (`add`, `sub`, `imul`, `cqo; idiv`): `10 \| + 20 \| * 2 > total` |
+| `$` | **Kernel Output Sink** | Emits string (with `{var}` interpolation) or signed 64-bit integer to stdout, preserving `RAX` |
+| `!$` | **Error Sink** | Writes error message to `stderr (fd=2)` and exits with status `1` |
+| `!!` | **Custom Exit Sink** | Exits immediately with `RAX` as the process status code: `42 \| !!` |
+| `$$ (a,b,c,d)` | **Raw Kernel Syscall** | Invokes syscall number `RAX` with `(RDI, RSI, RDX, R10)` via `0F 05`; return value lands in `RAX` |
+| `[1`, `[4`, `[8` | **Memory Read Aperture** | Dereferences address in `RAX` (1, 4, or 8 bytes) back into `RAX` |
+| `]1`, `]4`, `]8` | **Memory Write Aperture** | Writes low 8/32/64 bits of `RAX` to the address in a slot or immediate |
+| `::name [ ... ]` | **Subroutine Definition** | Defines a callable routine (emits forward skip jump + `ret`) |
+| `-> name` | **Subroutine Call** | Emits `call rel32`, passing `RAX` in and returning `RAX` out |
+| `+`, `-`, `*`, `/`, `%`, `**` | **Arithmetic & Power** | Signed 64-bit ALU ops and fast binary exponentiation |
+| `&`, `\|\|`, `^`, `<<`, `>>` | **Bitwise & Shifts** | Native bitwise logic and bit shifts |
+| `++`, `--`, `~`, `!` | **Unary Transforms** | Increment, decrement, bitwise NOT, and logical NOT |
 | `? [ ... ]` | **Decision / Match Aperture** | Conditional branching or multi-branch pattern matching with `_` wildcard |
 | `@ [ ... ]` | **Loop Aperture** | Pre-test Turing-complete iteration without keywords |
-| `#` | **Line Comment** | Single-line comment ignored by the lexer |
-| `;` | **Statement Separator** | Optional inline statement separator alongside newlines |
+| `#` / `;` | **Comment / Separator** | Single-line `#` comment and optional `;` inline statement separator |
+
+Pre-bound CLI argument slots at `_start`: `arg1` (`argv[1]`), `arg2` (`argv[2]`), `arg3` (`argv[3]`), and `argc`.
 
 ### Example 1: Hello World
 ```axil
@@ -47,16 +80,16 @@ Data in Axil flows strictly left-to-right through pipeline expressions:
 total | $
 ```
 
-### Example 3: Conditional Branching & Pattern Matching
+### Example 3: Subroutines & `.bss` Memory Arena
 ```axil
-15 | ? [ < 18 : "Under 18\n" | "Adult\n" ] | $
-
-1 > status
-status | ? [
-  0 : "IDLE\n"
-  1 : "RUNNING\n"
-  _ : "UNKNOWN\n"
-] | $
+0x500000 > ptr
+::emit1 [
+  ]1 ptr
+  ptr | + 1 > ptr
+]
+0x41 | -> emit1
+0x0A | -> emit1
+1 | $$ (1, 0x500000, 2, 0)   # sys_write(stdout, 0x500000, 2)
 ```
 
 ### Example 4: Turing-Complete Loop (Factorial 5! = 120)
@@ -72,23 +105,27 @@ acc | $
 ## Offline CLI Toolkit & Quickstart
 
 ```bash
-# Compile an Axil program into a standalone Linux x86-64 ELF binary
+# Compile with the self-hosted native compiler (Linux / WSL2)
+./axil-lang/bin/axilc_stage2 axil-lang/examples/01_hello.axil -o axil-lang/bin/01_hello
+
+# Or compile with the pure Python 3 bootstrap compiler
 python3 axil-lang/src/axilc.py axil-lang/examples/01_hello.axil -o axil-lang/bin/01_hello
 
 # Inspect ELF64 headers, generated x86-64 assembly, tokens, and hex dump
 python3 axil-lang/src/axilc.py axil-lang/examples/04_loop.axil --readelf --dump-asm --dump-hex --dump-tokens
 
-# Run the automated Linux verification harness
+# Run the automated Linux verification harness & 3-stage bootstrap
 bash axil-lang/test_runner.sh
+bash axil-lang/bootstrap_test.sh
 ```
 
-| Test Program | Pipeline Expression | Kernel Output |
-|---|---|---|
-| `01_hello.axil` | `"Hello, World from Axil!\n" \| $` | `"Hello, World from Axil!"` |
-| `02_arithmetic.axil` | `10 \| + 20 \| * 2 > total; total \| $` | `"60"` |
-| `03_branches.axil` | `15 \| ? [ < 18 : "Under 18\n" \| "Adult\n" ] \| $` | `"Under 18"` |
-| `04_loop.axil` | `5 > n; 1 > acc; n \| @ [ > 0 : ... ]; acc \| $` | `"120"` |
-| `05_modulo.axil` | `17 \| % 2 \| ? [ == 0 : "Even\n" \| "Odd\n" ] \| $` | `"Odd"` |
+| Test Program | Pipeline Expression | Output | Size (v1.3) | x86-64 Instrs |
+|---|---|---|---|---|
+| `01_hello.axil` | `"Hello, World from Axil!\n" \| $` | `"Hello, World from Axil!"` | `299 B` | `24` |
+| `02_arithmetic.axil` | `10 \| + 20 \| * 2 > total; total \| $` | `"60"` | `403 B` | `64` |
+| `03_branches.axil` | `15 \| ? [ < 18 : "Under 18\n" \| "Adult\n" ] \| $` | `"Under 18"` | `326 B` | `27` |
+| `04_loop.axil` | `5 > n; 1 > acc; n \| @ [ > 0 : ... ]; acc \| $` | `"120"` | `447 B` | `120` |
+| `05_modulo.axil` | `17 \| % 2 \| ? [ == 0 : "Even\n" \| "Odd\n" ] \| $` | `"Odd"` | `332 B` | `32` |
 
 ---
 

@@ -3,6 +3,17 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '1.3',
+      title: 'Self-Hosting Compiler, Optimizing Codegen & 3-Stage Bootstrap',
+      items: [
+        'Added self-hosted compiler (axil-lang/src/axilc.axil) compiling Axil v1.3 directly into standalone Linux x86-64 ELF64 executables with O(1) open-addressed djb2a hash tables.',
+        'Extended PT_LOAD p_memsz to map a 2 MB zero-initialized .bss arena (0x500000–0x6FFFFF) and pre-bound CLI arguments arg1 (argv[1]), arg2, arg3, and argc at _start.',
+        'Added memory read/write apertures ([1/[4/[8, ]1/]4/]8), subroutines (::name [ ... ], -> name), raw syscall sink ($$), and stderr error sink (!$).',
+        'Implemented optimizing x86-64 codegen in both axilc.py and axilc.axil: xor eax, eax for 0, compact disp8/imm8/imm32 encodings, strength reductions (* 2 -> add, * 2^n -> shl), direct memory-operand ALU/compare, and test rax, rax macro-fusion.',
+        'Shrank the compiled axilc binary from 35,804 B to 28,317 B and achieved a 2.6× speedup (5,798,527 x86-64 instructions) with a bit-for-bit 3-stage bootstrap fixed point (stage1 == stage2 == stage3, SHA-256 768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a).'
+      ]
+    },
+    {
       version: '1.2',
       title: 'Operators, Interpolation & Exit Sinks',
       items: [

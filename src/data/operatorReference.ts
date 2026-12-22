@@ -1,7 +1,7 @@
 export interface OperatorDoc {
   symbol: string;
   name: string;
-  category: 'Stream & Sinks' | 'Arithmetic & Power' | 'Bitwise & Shifts' | 'Unary Transforms' | 'Control Flow';
+  category: 'Stream & Sinks' | 'Memory & Subroutines' | 'Arithmetic & Power' | 'Bitwise & Shifts' | 'Unary Transforms' | 'Control Flow';
   syntax: string;
   x86: string;
   description: string;
@@ -45,6 +45,62 @@ export const OPERATOR_REFERENCE: OperatorDoc[] = [
     x86: 'mov rdi, rax; mov eax, 60; syscall',
     description: 'Terminates the Linux process immediately using the current stream head RAX as the exit status code.',
     example: '"Exiting with status 42\\n" | $\n42 | !!'
+  },
+  {
+    symbol: '!$',
+    name: 'Error Sink (stderr)',
+    category: 'Stream & Sinks',
+    syntax: '<str_expr> | !$',
+    x86: 'sys_write(2, buf, len); sys_exit(1)',
+    description: 'Writes the message to stderr (fd = 2) and terminates immediately with exit code 1.',
+    example: '"Syntax error\\n" | !$'
+  },
+  {
+    symbol: '$$ (a,b,c,d)',
+    name: 'Raw Kernel Syscall Sink',
+    category: 'Stream & Sinks',
+    syntax: '<num> | $$ (rdi, rsi, rdx, r10)',
+    x86: 'mov rdi..r10; syscall (0f 05)',
+    description: 'Invokes any Linux x86-64 syscall using RAX as the syscall number and up to 4 arguments; return value lands in RAX.',
+    example: '257 | $$ (-100, arg1, 0, 0) > fd\n0 | $$ (fd, 0x500000, 4096, 0) > n'
+  },
+
+  // Memory & Subroutines
+  {
+    symbol: '[1 / [4 / [8',
+    name: 'Memory Read Aperture',
+    category: 'Memory & Subroutines',
+    syntax: '<addr> | [1  (or [4, [8)',
+    x86: 'movzx rax, byte [rax] / mov eax, [rax] / mov rax, [rax]',
+    description: 'Dereferences the address in RAX at 1-, 4-, or 8-byte width from the .bss arena (0x500000–0x6FFFFF) back into RAX.',
+    example: '0x500000 | [1 | $'
+  },
+  {
+    symbol: ']1 / ]4 / ]8',
+    name: 'Memory Write Aperture',
+    category: 'Memory & Subroutines',
+    syntax: '<val> | ]1 <addr_or_slot>',
+    x86: 'mov byte/dword/qword [rdi], al/eax/rax',
+    description: 'Writes the low 8, 32, or 64 bits of RAX into the memory address held in a stack slot or immediate.',
+    example: '0x500000 > ptr\n0x41 | ]1 ptr'
+  },
+  {
+    symbol: '::name [ ... ]',
+    name: 'Subroutine Definition',
+    category: 'Memory & Subroutines',
+    syntax: '::emit1 [ ]1 ptr; ptr | ++ > ptr ]',
+    x86: 'jmp skip; sub_name: ...; ret',
+    description: 'Defines a callable routine with a forward skip jump and ret. Supports forward calls and recursion.',
+    example: '::double [ * 2 ]\n21 | -> double | $'
+  },
+  {
+    symbol: '-> name',
+    name: 'Subroutine Call',
+    category: 'Memory & Subroutines',
+    syntax: '<expr> | -> name',
+    x86: 'call rel32 (e8 <rel32>)',
+    description: 'Calls a subroutine passing RAX in and returning the updated RAX out.',
+    example: '0x41 | -> emit1'
   },
 
   // Arithmetic & Power

@@ -23,7 +23,7 @@ export function DocsPage({ onLoadExampleToPlayground }: DocsPageProps) {
   }, [selectedExampleId, selectedChapterNum, docView, opCategory]);
 
   const categories = ['Algorithms', 'Control Flow', 'Systems', 'Business Logic', 'Finance'] as const;
-  const opCategories = ['All', 'Stream & Sinks', 'Arithmetic & Power', 'Bitwise & Shifts', 'Unary Transforms', 'Control Flow'] as const;
+  const opCategories = ['All', 'Stream & Sinks', 'Memory & Subroutines', 'Arithmetic & Power', 'Bitwise & Shifts', 'Unary Transforms', 'Control Flow'] as const;
 
   const currentExample = useMemo(() => {
     return DOCUMENTATION_EXAMPLES.find((ex) => ex.id === selectedExampleId) || DOCUMENTATION_EXAMPLES[0];

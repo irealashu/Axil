@@ -26,7 +26,7 @@ export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
   docs: {
     title: 'Axil Documentation — Specification, Examples & Operators',
     description:
-      'Learn Axil v1.2 syntax with worked examples, the complete language specification, and operator reference for streams, branches, loops, and syscalls.',
+      'Learn Axil v1.3 syntax with worked examples, the complete language specification, and operator reference for streams, memory apertures, subroutines, and syscalls.',
     breadcrumbName: 'Documentation',
     hashPath: '#/docs'
   },
@@ -38,9 +38,9 @@ export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
     hashPath: '#/toolkit'
   },
   'whats-new': {
-    title: 'Axil Changelog — v1.2, v1.1 & v1.0 Release History',
+    title: 'Axil Changelog — v1.3, v1.2, v1.1 & v1.0 Release History',
     description:
-      'Explore Axil compiler milestones across v1.2, v1.1, and v1.0, including bitwise operators, string interpolation, pattern matching, and ELF64 packing.',
+      'Explore Axil compiler milestones across v1.3 (self-hosting & 3-stage bootstrap), v1.2, v1.1, and v1.0.',
     breadcrumbName: 'Changelog',
     hashPath: '#/whats-new'
   }

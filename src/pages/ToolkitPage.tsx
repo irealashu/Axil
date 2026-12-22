@@ -16,11 +16,11 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
   };
 
   const testResults = [
-    { file: '01_hello.axil', pipeline: '"Hello, World from Axil!\\n" | $', output: 'Hello, World from Axil!', size: '212 B', status: 'Pass' },
-    { file: '02_arithmetic.axil', pipeline: '10 | + 20 | * 2 > total; total | $', output: '60', size: '348 B', status: 'Pass' },
-    { file: '03_branches.axil', pipeline: '15 | ? [ < 18 : "Under 18\\n" | "Adult\\n" ] | $', output: 'Under 18', size: '252 B', status: 'Pass' },
-    { file: '04_loop.axil', pipeline: '5 > n; 1 > acc; n | @ [ > 0 : ... ]; acc | $', output: '120', size: '421 B', status: 'Pass' },
-    { file: '05_modulo.axil', pipeline: '17 | % 2 | ? [ == 0 : "Even\\n" | "Odd\\n" ] | $', output: 'Odd', size: '264 B', status: 'Pass' }
+    { file: '01_hello.axil', pipeline: '"Hello, World from Axil!\\n" | $', output: 'Hello, World from Axil!', size: '299 B', status: 'Pass' },
+    { file: '02_arithmetic.axil', pipeline: '10 | + 20 | * 2 > total; total | $', output: '60', size: '403 B', status: 'Pass' },
+    { file: '03_branches.axil', pipeline: '15 | ? [ < 18 : "Under 18\\n" | "Adult\\n" ] | $', output: 'Under 18', size: '326 B', status: 'Pass' },
+    { file: '04_loop.axil', pipeline: '5 > n; 1 > acc; n | @ [ > 0 : ... ]; acc | $', output: '120', size: '447 B', status: 'Pass' },
+    { file: '05_modulo.axil', pipeline: '17 | % 2 | ? [ == 0 : "Even\\n" | "Odd\\n" ] | $', output: 'Odd', size: '332 B', status: 'Pass' }
   ];
 
   return (
@@ -106,16 +106,33 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
         </div>
       </div>
 
+      {/* 3-Stage Bootstrap Fixed Point */}
+      <div className="neu-raised rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between text-xs font-mono">
+          <h2 className="text-[#16202e] font-semibold">3-Stage Bootstrap (axil-lang/bootstrap_test.sh)</h2>
+          <span className="text-[#047857] font-semibold">stage1 == stage2 == stage3</span>
+        </div>
+        <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed space-y-1 overflow-x-auto">
+          <div><span className="text-sky-400">Stage 0 → 1:</span> python3 axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(28,317 B)</span></div>
+          <div><span className="text-sky-400">Stage 1 → 2:</span> ./axil-lang/bin/axilc_stage1 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2 <span className="text-slate-400">(28,317 B)</span></div>
+          <div><span className="text-sky-400">Stage 2 → 3:</span> ./axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3 <span className="text-slate-400">(28,317 B)</span></div>
+          <div className="pt-1 text-emerald-300">SHA-256: 768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a</div>
+        </div>
+      </div>
+
       {/* Layout & Flags */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="neu-raised rounded-2xl p-5 space-y-3">
           <h2 className="text-xs font-mono text-[#16202e] font-semibold">Directory Layout</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed overflow-x-auto">
             <pre className="m-0">{`axil-lang/
-├── src/axilc.py       # Pure Python 3 ELF64 compiler
+├── src/axilc.axil     # Self-hosted Axil v1.3 compiler
+├── src/axilc.py       # Pure Python 3 bootstrap compiler
+├── src/elf64_run.py   # Cross-platform ELF64 test executor
+├── bin/axilc_stage*   # Verified 3-stage bootstrap binaries
 ├── examples/          # Canonical test programs
-├── bin/               # Compiled standalone executables
 ├── docs/              # Offline specification & architecture
+├── bootstrap_test.sh  # 3-stage fixed-point test script
 └── test_runner.sh     # Automated verification harness`}</pre>
           </div>
         </div>

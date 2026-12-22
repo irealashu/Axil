@@ -205,7 +205,7 @@ export function DeveloperStudioPage({
       <div className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-4">
           <h1 className="text-xl font-bold tracking-tight text-[#16202e]">Studio</h1>
-          <span className="text-xs font-mono text-[#52637a]">axilc 1.2</span>
+          <span className="text-xs font-mono text-[#52637a]">axilc 1.3</span>
         </div>
 
         <div className="flex items-center flex-wrap gap-2">

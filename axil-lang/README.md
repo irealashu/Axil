@@ -1,30 +1,48 @@
-# Axil Programming Language
+# Axil Programming Language (v1.3 — Self-Hosting)
 
-> **Zero-Dependency, Keyword-Free, Stream-Directional Language**  
-> Direct Native Linux x86-64 ELF Executable Compiler (`axilc.py`)
+> **Self-Hosting, Zero-Dependency, Keyword-Free, Stream-Directional Language**  
+> Native Linux x86-64 ELF64 Compilers (`src/axilc.axil` & `src/axilc.py`)
 
-Axil is an original, keyword-free, stream-directional programming language designed for mechanical sympathy and direct execution. It abandons English keywords (`if`, `while`, `let`, `def`, `return`), operator precedence hierarchies, and complex runtime dependencies.
+Axil is an original, keyword-free, stream-directional programming language designed for mechanical sympathy and direct machine execution. It abandons English keywords (`if`, `while`, `let`, `def`, `return`), operator precedence hierarchies, and runtime dependencies.
 
-Instead, Axil models computation as a linear, left-to-right stream of values flowing through apertures and operations:
+Instead, Axil models computation as a linear, left-to-right stream of values flowing through `RAX`:
 
-- **Stream Pipe (`|`)**: Channels the stream head into an operation, aperture, or sink.
-- **Store Operator (`>`)**: Copies the active stream value into a named local stack slot.
-- **System Out Sink (`$`)**: Emits the current stream head directly to standard output via direct `sys_write` kernel syscall.
-- **Arithmetic Apertures**: `| + [val]`, `| - [val]`, `| * [val]`, `| / [val]`, `| % [val]`.
-- **Branching Aperture**: `| ? [ < [val] : [action_true] | [action_false] ]`.
-- **Loop Aperture**: `| @ [ <cmp> [val] : [loop_body] ]`.
+- **Stream Pipe (`|`)**: Channels `RAX` into the next operation, aperture, or sink.
+- **Store Operator (`>`)**: Copies `RAX` into a named stack slot `[RBP - 8*N]` without consuming it.
+- **Output / Error / Exit Sinks (`$`, `!$`, `!!`)**: Direct `sys_write`/`sys_exit` syscalls preserving `RAX` across `$`.
+- **Memory Apertures (`[1`, `[4`, `[8`, `]1`, `]4`, `]8`)**: Byte, dword, and qword reads/writes into the flat 2 MB `.bss` arena (`0x500000`–`0x6FFFFF`).
+- **Subroutines (`::name [ ... ]`, `-> name`)**: Direct `call rel32` / `ret` routines with forward references and recursion.
+- **Raw Syscall Sink (`$$ (a, b, c, d)`)**: Direct `0F 05` Linux x86-64 syscalls (`openat`, `read`, `write`, `close`, `exit`).
+- **Arithmetic, Bitwise, Shifts & Power**: `+`, `-`, `*`, `/`, `%`, `**`, `&`, `||`, `^`, `<<`, `>>`, `++`, `--`, `~`, `!`.
+- **Control Flow**: Conditional / pattern match aperture `? [ ... ]` and pre-test loop aperture `@ [ ... ]`.
+
+---
+
+## Self-Hosting & 3-Stage Bootstrap
+
+`src/axilc.axil` compiles Axil v1.3 source code directly into Linux x86-64 ELF64 executables using O(1) open-addressed djb2a hash tables and optimizing codegen (compact `disp8`, `imm8`/`imm32`, strength reduction, direct memory ALU/compare, `xor eax, eax`, and `test rax, rax`).
+
+```bash
+bash bootstrap_test.sh
+```
+
+| Stage | Size | SHA-256 |
+|---|---|---|
+| `bin/axilc_stage1` (compiled by `src/axilc.py`) | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
+| `bin/axilc_stage2` (compiled by `axilc_stage1`) | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
+| `bin/axilc_stage3` (compiled by `axilc_stage2`) | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
+
+`stage1 == stage2 == stage3` (verified bit-for-bit identical fixed point).
 
 ---
 
 ## Zero-Dependency Architecture
 
-Unlike traditional toolchains that rely on GCC, Clang, NASM, GNU `as`, `ld`, or `glibc`, the Axil compiler (`src/axilc.py`) compiles `.axil` source code directly into fully functional, standalone Linux x86-64 ELF64 binaries using only the standard Python 3 runtime (`sys`, `struct`, `os`, `re`).
-
-- **No C runtime (`crt1.o`, `libc.so`) required.**
-- **No external linker or assembler required.**
-- **Executable files run natively on bare Linux kernels and WSL.**
-- **Embedded Integer-to-String formatting routine in pure machine code.**
-- **Built-in inspection flags: `--readelf`, `--dump-asm`, `--dump-hex`, `--dump-tokens`.**
+- **No C runtime (`crt1.o`, `libc.so`), GCC, Clang, assembler, or linker required.**
+- **Executables run natively on Linux x86-64 and WSL2**, or cross-platform via `src/elf64_run.py`.
+- **2 MB zero-initialized `.bss` arena** mapped in `PT_LOAD` (`p_memsz = max(0x300000, p_filesz + 0x200000)`).
+- **Embedded `print_int` routine** in pure x86-64 machine code.
+- **Built-in inspection flags**: `--readelf`, `--dump-asm`, `--dump-hex`, `--dump-tokens`.
 
 ---
 
@@ -32,7 +50,9 @@ Unlike traditional toolchains that rely on GCC, Clang, NASM, GNU `as`, `ld`, or 
 
 ```
 axil-lang/
-├── README.md               # Overview and toolchain instructions
+├── README.md               # Overview, self-hosting bootstrap, and CLI usage
+├── bootstrap_test.sh       # Native Linux 3-stage bootstrap fixed-point test
+├── test_runner.sh          # Automated example verification harness
 ├── docs/
 │   ├── SPECIFICATION.md    # Language syntax, mechanics, and formal EBNF
 │   └── ARCHITECTURE.md     # ELF64 packaging, register map, and syscall ABI
@@ -42,27 +62,33 @@ axil-lang/
 │   ├── 03_branches.axil    # Conditional branching aperture
 │   ├── 04_loop.axil        # Turing-complete loop aperture (Factorial)
 │   └── 05_modulo.axil      # Modulo arithmetic and branch decision
-├── src/
-│   └── axilc.py            # Zero-dependency Python 3 native ELF compiler
-└── test_runner.sh          # Automated test harness and verification suite
+├── bin/
+│   ├── axilc_stage1        # Stage 1 native compiler (from axilc.py)
+│   ├── axilc_stage2        # Stage 2 native compiler (from axilc_stage1)
+│   └── axilc_stage3        # Stage 3 fixed-point binary (== stage2)
+└── src/
+    ├── axilc.axil          # Self-hosted Axil v1.3 native ELF64 compiler
+    ├── axilc.py            # Pure Python 3 bootstrap ELF64 compiler
+    └── elf64_run.py        # x86-64 ELF64 Linux-syscall test executor
 ```
 
 ---
 
 ## Quick Start
 
-### 1. Compile a Program
+### 1. Compile with the Self-Hosted Compiler
 ```bash
-python3 src/axilc.py examples/01_hello.axil -o bin/01_hello
+./bin/axilc_stage2 examples/01_hello.axil -o bin/01_hello
 ./bin/01_hello
 ```
 
-### 2. Inspect with Built-in Readelf and Disassembler
+### 2. Inspect with the Python Bootstrap Compiler
 ```bash
 python3 src/axilc.py examples/01_hello.axil --readelf --dump-asm
 ```
 
-### 3. Run the Full Test Suite
+### 3. Verify Examples & 3-Stage Bootstrap
 ```bash
 ./test_runner.sh
+./bootstrap_test.sh
 ```
