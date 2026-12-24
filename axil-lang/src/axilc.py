@@ -1650,6 +1650,55 @@ def compile_source(source_code, safe=False):
         cmp_val_tok = consume()
         consume(':')
 
+        # Phase 2/3: SCEV Closed-Form Induction Folding for canonical arithmetic series
+        #   @ [ > 0 : s | + n > s | n | - 1 > n ] -> O(1) s += n*(n+1)/2; n = 0
+        #   @ [ > 0 : s | + K > s | n | - 1 > n ] -> O(1) s += n*K;       n = 0
+        if cmp_tok.val == '>' and cmp_val_tok.type == 'INT' and cmp_val_tok.val == 0:
+            scan = pos
+            body_flat = []
+            ok_flat = True
+            while scan < len(tokens) and tokens[scan].type != ']':
+                st = tokens[scan]
+                if st.type in ('[', '?', '@', '::', '->', '$$', '$', '!$', '!!'):
+                    ok_flat = False
+                    break
+                if st.type not in ('|', 'NEWLINE'):
+                    body_flat.append(st)
+                scan += 1
+            if (
+                ok_flat and scan < len(tokens) and tokens[scan].type == ']'
+                and len(body_flat) == 10
+                and body_flat[0].type == 'IDENT' and body_flat[1].type == '+'
+                and body_flat[3].type == '>' and body_flat[4].type == 'IDENT' and body_flat[4].val == body_flat[0].val
+                and body_flat[5].type == 'IDENT' and body_flat[6].type == '-'
+                and body_flat[7].type == 'INT' and body_flat[7].val == 1
+                and body_flat[8].type == '>' and body_flat[9].type == 'IDENT' and body_flat[9].val == body_flat[5].val
+                and body_flat[0].val != body_flat[5].val
+                and body_flat[0].val in symbols and body_flat[5].val in symbols
+            ):
+                acc_tok, rhs_tok, n_tok = body_flat[0], body_flat[2], body_flat[5]
+                if (rhs_tok.type == 'IDENT' and rhs_tok.val == n_tok.val) or rhs_tok.type == 'INT':
+                    pos_end = scan + 1
+                    lbl_skip = gen_label('scev_skip')
+                    asm.emit(b'\x48\x85\xc0', 'test rax, rax ; SCEV guard')
+                    asm.j_cond(0x8E, lbl_skip, 'jle')
+                    if rhs_tok.type == 'IDENT':
+                        asm.emit(b'\x48\x8d\x58\x01', 'lea rbx, [rax + 1]')
+                        asm.emit(b'\x48\x0f\xaf\xc3', 'imul rax, rbx')
+                        asm.emit(b'\x48\xd1\xe8', 'shr rax, 1 ; n*(n+1)/2')
+                    else:
+                        emit_binary_op(Token('*', '*', rhs_tok.line, rhs_tok.col), rhs_tok)
+                    emit_binary_op(Token('+', '+', acc_tok.line, acc_tok.col), acc_tok)
+                    store_symbol(acc_tok, 'INT')
+                    asm.emit(b'\x31\xc0', 'xor eax, eax')
+                    store_symbol(n_tok, 'INT')
+                    asm.label(lbl_skip)
+                    opt_stats['scev'] = opt_stats.get('scev', 0) + 1
+                    # Advance cursor past ']'
+                    while pos < pos_end:
+                        consume()
+                    return
+
         # Phase 2: Loop Inversion — jump to condition at bottom to eliminate
         # the unconditional back-edge jmp from every iteration.
         lbl_loop_body = gen_label('loop_body')

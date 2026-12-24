@@ -678,6 +678,15 @@ def compile_windows_pe32plus(tokens):
     needs_print_int = [False]
     needs_write_str = [False]
 
+    # Pin the 4 hottest variables to Microsoft x64 non-volatile registers R12..R15.
+    # Windows APIs (GetStdHandle, WriteFile, ExitProcess) preserve R12..R15.
+    ref_counts = {}
+    for ti, tk in enumerate(tokens):
+        if tk.type == 'IDENT':
+            ref_counts[tk.val] = ref_counts.get(tk.val, 0) + 1
+    hot_vars = [k for k, _ in sorted(ref_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]]
+    pinned = {name: 12 + idx for idx, name in enumerate(hot_vars)}
+
     def gen_lbl(pfx='L'):
         lbl_id[0] += 1
         return f'{pfx}_{lbl_id[0]}'
@@ -688,20 +697,30 @@ def compile_windows_pe32plus(tokens):
             next_off[0] += 8
         else:
             symbols[name] = (symbols[name][0], typ)
-        off = symbols[name][0]
-        emit(b'\x48\x89\x85' + struct.pack('<i', -off))  # mov [rbp - off], rax
+        if name in pinned:
+            ext = pinned[name] - 8
+            emit(bytes([0x49, 0x89, 0xC0 | ext]))  # mov r12..r15, rax
+        else:
+            off = symbols[name][0]
+            emit(b'\x48\x89\x85' + struct.pack('<i', -off))  # mov [rbp - off], rax
 
     def load_var_to(reg_bits, tok):
         if tok.val not in symbols:
             raise NameError(f"Undefined identifier '{tok.val}' at line {tok.line}:{tok.col}")
         off, typ = symbols[tok.val]
-        emit(bytes([0x48, 0x8B, 0x85 | (reg_bits << 3)]) + struct.pack('<i', -off))
+        if tok.val in pinned:
+            ext = pinned[tok.val] - 8
+            emit(bytes([0x4C, 0x89, 0xC0 | (ext << 3) | reg_bits]))  # mov rax/rbx, r12..r15
+        else:
+            emit(bytes([0x48, 0x8B, 0x85 | (reg_bits << 3)]) + struct.pack('<i', -off))
         return typ
 
     def emit_val_rax(tok):
         if tok.type == 'INT':
             v = tok.val
-            if 0 <= v <= 0xFFFFFFFF:
+            if v == 0:
+                emit(b'\x31\xC0')  # xor eax, eax
+            elif 0 < v <= 0xFFFFFFFF:
                 emit(b'\xB8' + struct.pack('<I', v))
             elif -0x80000000 <= v < 0:
                 emit(b'\x48\xC7\xC0' + struct.pack('<i', v))
@@ -715,6 +734,19 @@ def compile_windows_pe32plus(tokens):
             stream_type[0] = load_var_to(0, tok)
         else:
             raise SyntaxError(f"Unsupported Win64 value '{tok.val}' at line {tok.line}:{tok.col}")
+
+    def emit_val_rax_keep_flags(tok):
+        if tok.type == 'INT':
+            v = tok.val
+            if 0 <= v <= 0xFFFFFFFF:
+                emit(b'\xB8' + struct.pack('<I', v))
+            elif -0x80000000 <= v < 0:
+                emit(b'\x48\xC7\xC0' + struct.pack('<i', v))
+            else:
+                emit(b'\x48\xB8' + struct.pack('<q', v))
+            stream_type[0] = 'INT'
+        else:
+            emit_val_rax(tok)
 
     def emit_val_rbx(tok):
         if tok.type == 'INT':
@@ -735,7 +767,9 @@ def compile_windows_pe32plus(tokens):
     def emit_cmp_rax(tok):
         if tok.type == 'INT':
             v = tok.val
-            if -128 <= v <= 127:
+            if v == 0:
+                emit(b'\x48\x85\xC0')  # test rax, rax
+            elif -128 <= v <= 127:
                 emit(b'\x48\x83\xF8' + struct.pack('<b', v))
             elif -0x80000000 <= v <= 0x7FFFFFFF:
                 emit(b'\x48\x3D' + struct.pack('<i', v))
@@ -743,10 +777,88 @@ def compile_windows_pe32plus(tokens):
                 emit_val_rbx(tok)
                 emit(b'\x48\x39\xD8')
         elif tok.type == 'IDENT':
-            load_var_to(3, tok)
-            emit(b'\x48\x39\xD8')
+            if tok.val in pinned:
+                ext = pinned[tok.val] - 8
+                emit(bytes([0x4C, 0x39, 0xC0 | (ext << 3)]))  # cmp rax, r12..r15
+            else:
+                load_var_to(3, tok)
+                emit(b'\x48\x39\xD8')
 
     def emit_binop(op, tok):
+        # Fast immediate encodings
+        if tok.type == 'INT':
+            v = tok.val
+            if op == '+':
+                if v == 0:
+                    pass
+                elif v == 1:
+                    emit(b'\x48\xFF\xC0')
+                elif v == -1:
+                    emit(b'\x48\xFF\xC8')
+                elif -128 <= v <= 127:
+                    emit(b'\x48\x83\xC0' + struct.pack('<b', v))
+                elif -0x80000000 <= v <= 0x7FFFFFFF:
+                    emit(b'\x48\x05' + struct.pack('<i', v))
+                else:
+                    emit_val_rbx(tok); emit(b'\x48\x01\xD8')
+                stream_type[0] = 'INT'; return
+            elif op == '-':
+                if v == 0:
+                    pass
+                elif v == 1:
+                    emit(b'\x48\xFF\xC8')
+                elif v == -1:
+                    emit(b'\x48\xFF\xC0')
+                elif -128 <= v <= 127:
+                    emit(b'\x48\x83\xE8' + struct.pack('<b', v))
+                elif -0x80000000 <= v <= 0x7FFFFFFF:
+                    emit(b'\x48\x2D' + struct.pack('<i', v))
+                else:
+                    emit_val_rbx(tok); emit(b'\x48\x29\xD8')
+                stream_type[0] = 'INT'; return
+            elif op == '*':
+                if v == 1:
+                    pass
+                elif v == 0:
+                    emit(b'\x31\xC0')
+                elif v == 2:
+                    emit(b'\x48\x01\xC0')
+                elif v in (4, 8, 16, 32, 64):
+                    emit(bytes([0x48, 0xC1, 0xE0, {4:2,8:3,16:4,32:5,64:6}[v]]))
+                elif -128 <= v <= 127:
+                    emit(b'\x48\x6B\xC0' + struct.pack('<b', v))
+                elif -0x80000000 <= v <= 0x7FFFFFFF:
+                    emit(b'\x48\x69\xC0' + struct.pack('<i', v))
+                else:
+                    emit_val_rbx(tok); emit(b'\x48\x0F\xAF\xC3')
+                stream_type[0] = 'INT'; return
+            elif op == '&' and -128 <= v <= 127:
+                emit(b'\x48\x83\xE0' + struct.pack('<b', v)); stream_type[0] = 'INT'; return
+            elif op == '||' and -128 <= v <= 127:
+                emit(b'\x48\x83\xC8' + struct.pack('<b', v)); stream_type[0] = 'INT'; return
+            elif op == '^' and -128 <= v <= 127:
+                emit(b'\x48\x83\xF0' + struct.pack('<b', v)); stream_type[0] = 'INT'; return
+            elif op == '<<' and 0 <= v <= 63:
+                emit(bytes([0x48, 0xC1, 0xE0, v])); stream_type[0] = 'INT'; return
+            elif op == '>>' and 0 <= v <= 63:
+                emit(bytes([0x48, 0xC1, 0xF8, v])); stream_type[0] = 'INT'; return
+        # Fast direct reg-to-reg encodings for pinned R12..R15
+        if tok.type == 'IDENT' and tok.val in pinned and op in ('+', '-', '*', '&', '||', '^'):
+            ext = pinned[tok.val] - 8
+            if op == '+':
+                emit(bytes([0x4C, 0x01, 0xC0 | (ext << 3)]))
+            elif op == '-':
+                emit(bytes([0x4C, 0x29, 0xC0 | (ext << 3)]))
+            elif op == '*':
+                emit(bytes([0x49, 0x0F, 0xAF, 0xC0 | ext]))
+            elif op == '&':
+                emit(bytes([0x4C, 0x21, 0xC0 | (ext << 3)]))
+            elif op == '||':
+                emit(bytes([0x4C, 0x09, 0xC0 | (ext << 3)]))
+            elif op == '^':
+                emit(bytes([0x4C, 0x31, 0xC0 | (ext << 3)]))
+            stream_type[0] = 'INT'
+            return
         emit_val_rbx(tok)
         if op == '+':
             emit(b'\x48\x01\xD8')
@@ -882,7 +994,7 @@ def compile_windows_pe32plus(tokens):
         t_arm, f_arm = split_arms(b_toks)
         cmov_map = {'<': 0x4C, '<=': 0x4E, '>': 0x4F, '>=': 0x4D, '==': 0x44, '!=': 0x45}
         if len(t_arm) == 1 and len(f_arm) == 1 and t_arm[0].type == 'INT' and f_arm[0].type == 'INT':
-            emit_val_rax(f_arm[0])
+            emit_val_rax_keep_flags(f_arm[0])
             emit_val_rbx(t_arm[0])
             emit(bytes([0x48, 0x0F, cmov_map[cmp_tok.val], 0xC3]))
             stream_type[0] = 'INT'
@@ -908,36 +1020,145 @@ def compile_windows_pe32plus(tokens):
         cmp_tok = consume('CMP') if peek().type == 'CMP' else consume('>')
         cmp_val = consume()
         consume(':')
+
+        # Collect raw loop body tokens (supporting nested blocks) so we can apply
+        # SCEV closed-form folding and 4x superscalar unrolling!
+        body_toks = []
+        depth = 0
+        has_nested = False
+        while peek():
+            bt = peek()
+            if bt.type == '[':
+                depth += 1
+                has_nested = True
+                body_toks.append(consume())
+            elif bt.type == ']':
+                if depth == 0:
+                    break
+                depth -= 1
+                body_toks.append(consume())
+            else:
+                if bt.type in ('?', '@', '$', '!!'):
+                    has_nested = True
+                body_toks.append(consume())
+        consume(']')
+
+        flat = [bt for bt in body_toks if bt.type not in ('|', 'NEWLINE')]
+
+        # 1. SCEV Closed-Form Induction Folding:
+        #    @ [ > 0 : s | + n > s | n | - 1 > n ]  ->  O(1): s += n*(n+1)/2; n = 0
+        #    @ [ > 0 : s | + K > s | n | - 1 > n ]  ->  O(1): s += n*K;       n = 0
+        if (
+            not has_nested
+            and cmp_tok.val == '>' and cmp_val.type == 'INT' and cmp_val.val == 0
+            and len(flat) == 10
+            and flat[0].type == 'IDENT' and flat[1].type == '+'
+            and flat[3].type == '>' and flat[4].type == 'IDENT' and flat[4].val == flat[0].val
+            and flat[5].type == 'IDENT' and flat[6].type == '-' and flat[7].type == 'INT' and flat[7].val == 1
+            and flat[8].type == '>' and flat[9].type == 'IDENT' and flat[9].val == flat[5].val
+            and flat[0].val != flat[5].val
+            and flat[0].val in symbols and flat[5].val in symbols
+        ):
+            acc_tok, rhs_tok, n_tok = flat[0], flat[2], flat[5]
+            if rhs_tok.type == 'IDENT' and rhs_tok.val == n_tok.val:
+                lbl_skip = gen_lbl('scev_skip')
+                emit(b'\x48\x85\xC0')  # test rax, rax
+                j_cond(0x8E, lbl_skip)  # jle skip
+                emit(b'\x48\x8D\x58\x01')  # lea rbx, [rax + 1]
+                emit(b'\x48\x0F\xAF\xC3')  # imul rax, rbx
+                emit(b'\x48\xD1\xE8')      # shr rax, 1
+                emit_binop('+', acc_tok)   # rax += acc
+                store_var(acc_tok.val, 'INT')
+                emit(b'\x31\xC0')          # xor eax, eax
+                store_var(n_tok.val, 'INT')
+                label(lbl_skip)
+                return
+            elif rhs_tok.type == 'INT':
+                lbl_skip = gen_lbl('scev_skip')
+                emit(b'\x48\x85\xC0')
+                j_cond(0x8E, lbl_skip)
+                emit_binop('*', rhs_tok)
+                emit_binop('+', acc_tok)
+                store_var(acc_tok.val, 'INT')
+                emit(b'\x31\xC0')
+                store_var(n_tok.val, 'INT')
+                label(lbl_skip)
+                return
+
+        def emit_flat_body(seq):
+            fi = 0
+            while fi < len(seq):
+                bt = seq[fi]
+                if bt.type in ('INT', 'STRING', 'IDENT'):
+                    emit_val_rax(bt); fi += 1
+                elif bt.type in BINARY_OPS:
+                    emit_binop(bt.type, seq[fi + 1]); fi += 2
+                elif bt.type in UNARY_OPS:
+                    emit_unop(bt.type); fi += 1
+                elif bt.type == '>':
+                    store_var(seq[fi + 1].val, stream_type[0]); fi += 2
+                else:
+                    raise NotImplementedError(f"Win64 backend unsupported token {bt.type} in loop")
+
+        # 2. 4x Superscalar Loop Unrolling for tight countdown loops (> 0, ends with n - 1 > n)
+        if (
+            not has_nested
+            and cmp_tok.val == '>' and cmp_val.type == 'INT' and cmp_val.val == 0
+            and len(flat) >= 5
+            and flat[-5].type == 'IDENT' and flat[-4].type == '-'
+            and flat[-3].type == 'INT' and flat[-3].val == 1
+            and flat[-2].type == '>' and flat[-1].type == 'IDENT' and flat[-1].val == flat[-5].val
+        ):
+            lbl_u4_top = gen_lbl('u4_top')
+            lbl_u4_tail = gen_lbl('u4_tail')
+            lbl_u4_tcond = gen_lbl('u4_tcond')
+            emit(b'\x48\x83\xF8\x04')  # cmp rax, 4
+            j_cond(0x8C, lbl_u4_tcond)  # jl tail_cond
+            label(lbl_u4_top)
+            for _ in range(4):
+                emit_flat_body(flat)
+            emit(b'\x48\x83\xF8\x04')  # cmp rax, 4
+            j_cond(0x8D, lbl_u4_top)   # jge u4_top
+            jmp(lbl_u4_tcond)
+            label(lbl_u4_tail)
+            emit_flat_body(flat)
+            label(lbl_u4_tcond)
+            emit(b'\x48\x85\xC0')      # test rax, rax
+            j_cond(0x8F, lbl_u4_tail)  # jg u4_tail
+            return
+
+        # 3. General inverted loop
         jcc_map = {'<': 0x8C, '<=': 0x8E, '>': 0x8F, '>=': 0x8D, '==': 0x84, '!=': 0x85}
         lbl_body = gen_lbl('lb')
         lbl_cond = gen_lbl('lc')
         jmp(lbl_cond)
         label(lbl_body)
-        while peek() and peek().type != ']':
-            bt = peek()
-            if bt.type in ('|', 'NEWLINE'):
-                consume()
-                continue
-            if bt.type in ('INT', 'STRING', 'IDENT'):
-                emit_val_rax(consume())
-            elif bt.type in BINARY_OPS:
-                op_t = consume()
-                emit_binop(op_t.type, consume())
-            elif bt.type in UNARY_OPS:
-                emit_unop(consume().type)
-            elif bt.type == '>':
-                consume('>')
-                store_var(consume('IDENT').val, stream_type[0])
-            elif bt.type == '$':
-                consume('$')
-                emit_sink()
-            elif bt.type == '?':
-                compile_branch()
-            elif bt.type == '@':
-                compile_loop()
-            else:
-                raise NotImplementedError(f"Win64 backend unsupported token {bt.type} in loop")
-        consume(']')
+        if not has_nested:
+            emit_flat_body(flat)
+        else:
+            # Re-parse nested body tokens using temporary cursor
+            saved_tokens_pos = pos[0]
+            saved_tokens = tokens[:]
+            # Fallback: replay body_toks via nested handler
+            sub_idx = [0]
+            def _run_nested():
+                while sub_idx[0] < len(body_toks):
+                    bt = body_toks[sub_idx[0]]
+                    if bt.type in ('|', 'NEWLINE'):
+                        sub_idx[0] += 1; continue
+                    if bt.type in ('INT', 'STRING', 'IDENT'):
+                        emit_val_rax(bt); sub_idx[0] += 1
+                    elif bt.type in BINARY_OPS:
+                        emit_binop(bt.type, body_toks[sub_idx[0] + 1]); sub_idx[0] += 2
+                    elif bt.type in UNARY_OPS:
+                        emit_unop(bt.type); sub_idx[0] += 1
+                    elif bt.type == '>':
+                        store_var(body_toks[sub_idx[0] + 1].val, stream_type[0]); sub_idx[0] += 2
+                    elif bt.type == '$':
+                        emit_sink(); sub_idx[0] += 1
+                    else:
+                        raise NotImplementedError(f"Win64 backend unsupported nested token {bt.type} in loop")
+            _run_nested()
         label(lbl_cond)
         emit_cmp_rax(cmp_val)
         j_cond(jcc_map[cmp_tok.val], lbl_body)
