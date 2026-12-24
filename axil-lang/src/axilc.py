@@ -131,6 +131,8 @@ def analyze_program(tokens):
             vreg_of[name] = min(len(vreg_of) + 1, 15)
         return vreg_of[name]
 
+    loop_depth = [0]
+
     def mark_use(name, idx):
         if name in BUILTIN_SYMS:
             builtin_seen.add(name)
@@ -138,7 +140,7 @@ def analyze_program(tokens):
         if name not in first_def:
             first_def[name] = idx
         last_use[name] = idx
-        ref_count[name] = ref_count.get(name, 0) + 1
+        ref_count[name] = ref_count.get(name, 0) + (10 ** min(loop_depth[0], 3))
 
     def mark_def(name, idx, cur_sub):
         if name in BUILTIN_SYMS:
@@ -147,13 +149,15 @@ def analyze_program(tokens):
         if name not in first_def:
             first_def[name] = idx
         last_use[name] = idx
-        ref_count[name] = ref_count.get(name, 0) + 1
+        ref_count[name] = ref_count.get(name, 0) + (10 ** min(loop_depth[0], 3))
         if cur_sub is not None:
             sub_writes.setdefault(cur_sub, set()).add(name)
 
     cur_sub = None
     depth = 0
     sub_depth = None
+    loop_depths_stack = []
+    pending_loop = False
     i = 0
     n = len(tokens)
 
@@ -168,12 +172,24 @@ def analyze_program(tokens):
             depth += 1
             i += 3
             continue
+        if tt == '@':
+            pending_loop = True
+            ir.emit(IR_LOOP, line=t.line)
+            i += 1
+            continue
         if tt == '[':
+            if pending_loop:
+                loop_depths_stack.append(depth)
+                loop_depth[0] += 1
+                pending_loop = False
             depth += 1
             i += 1
             continue
         if tt == ']':
             depth -= 1
+            if loop_depths_stack and loop_depths_stack[-1] == depth:
+                loop_depths_stack.pop()
+                loop_depth[0] -= 1
             if cur_sub is not None and depth == sub_depth:
                 ir.emit(IR_RET, line=t.line)
                 cur_sub = None
@@ -1081,6 +1097,31 @@ def _emit_const_udivmod_x64(asm, op, d, rbx_const_state=None):
                 return False
         return True
     if d >= 3 and d <= 0x7FFFFFFF:
+        # Fast pre-shift for even divisors (e.g. 1_000_000_000 = 2^9 * 5^9):
+        # Eliminates add_flag completely -> only `shr rax, tz; mul rbx; shr rdx, s` (3 instrs!)
+        tz = (d & -d).bit_length() - 1
+        if tz > 0:
+            odd = d >> tz
+            s = odd.bit_length() - 1
+            m_pre = (1 << (64 + s)) // odd + 1
+            if m_pre < (1 << 64) and (m_pre * odd - (1 << (64 + s))) * ((1 << (64 - tz)) - 1) < (1 << (64 + s)):
+                if op == '%+':
+                    asm.emit(b'\x49\x89\xc3', 'mov r11, rax ; save dividend')
+                if rbx_const_state is None or rbx_const_state[0] != ('up', m_pre):
+                    asm.emit(b'\x48\xbb' + struct.pack('<Q', m_pre), f'mov rbx, 0x{m_pre:x} ; umagic(/+{d})')
+                    if rbx_const_state is not None:
+                        rbx_const_state[0] = ('up', m_pre)
+                asm.emit(bytes([0x48, 0xc1, 0xe8, tz]), f'shr rax, {tz}')
+                asm.emit(b'\x48\xf7\xe3', 'mul rbx ; 3-instr exact udiv')
+                if s > 0:
+                    asm.emit(bytes([0x48, 0xc1, 0xea, s]), f'shr rdx, {s}')
+                if op == '/+':
+                    asm.emit(b'\x48\x89\xd0', 'mov rax, rdx')
+                else:
+                    asm.emit(b'\x48\x69\xd2' + struct.pack('<i', d), f'imul rdx, rdx, {d}')
+                    asm.emit(b'\x4c\x89\xd8', 'mov rax, r11')
+                    asm.emit(b'\x48\x29\xd0', 'sub rax, rdx')
+                return True
         m_u64, shift, add_flag = _magic_unsigned64(d)
         if op == '%+':
             asm.emit(b'\x49\x89\xc3', 'mov r11, rax ; save dividend')
@@ -1883,6 +1924,37 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 idx += 1
                 continue
             if tok.type in ('INT', 'STRING', 'IDENT'):
+                # In-place 1-instruction `add/sub/inc/dec r_pinned, imm8` when pattern is:
+                #   IDENT(v) [|] ('+'|'-') INT(imm8) > IDENT(v)  followed by dead-RAX token (IDENT/INT/STRING)
+                if (
+                    tok.type == 'IDENT' and tok.val in pinned_map
+                    and idx + 4 < n_seq
+                    and seq_tokens[idx + 1].type in ('+', '-')
+                    and seq_tokens[idx + 2].type == 'INT' and -128 <= seq_tokens[idx + 2].val <= 127
+                    and seq_tokens[idx + 3].type == '>'
+                    and seq_tokens[idx + 4].type == 'IDENT' and seq_tokens[idx + 4].val == tok.val
+                    and idx + 5 < n_seq and seq_tokens[idx + 5].type in ('IDENT', 'INT', 'STRING')
+                ):
+                    rname, rnum = pinned_map[tok.val]
+                    rex = 0x49 if rnum >= 8 else 0x48
+                    r3 = rnum & 7
+                    op_c = seq_tokens[idx + 1].type
+                    iv = seq_tokens[idx + 2].val
+                    if op_c == '+' and iv == 1:
+                        asm.emit(bytes([rex, 0xFF, 0xC0 | r3]), f'inc {rname} ; in-place {tok.val}')
+                    elif op_c == '-' and iv == 1:
+                        asm.emit(bytes([rex, 0xFF, 0xC8 | r3]), f'dec {rname} ; in-place {tok.val}')
+                    elif op_c == '+':
+                        asm.emit(bytes([rex, 0x83, 0xC0 | r3]) + struct.pack('<b', iv), f'add {rname}, {iv} ; in-place {tok.val}')
+                    else:
+                        asm.emit(bytes([rex, 0x83, 0xE8 | r3]) + struct.pack('<b', iv), f'sub {rname}, {iv} ; in-place {tok.val}')
+                    if divmod_cache[0] is not None and tok.val in (divmod_cache[0][0], divmod_cache[0][2]):
+                        divmod_cache[0] = None
+                    const_var_vals.pop(tok.val, None)
+                    cur_head_var[0] = None
+                    cur_head_const[0] = None
+                    idx += 5
+                    continue
                 emit_load_head(tok)
                 idx += 1
             elif tok.type in BINARY_OPS:
@@ -2306,7 +2378,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
                         consume()
                     return
                 # 4x countdown loop unrolling for larger flat loops (e.g. 286-limb 1000! inner loop)
-                if len(body_raw) <= 24:
+                if len(body_raw) <= 32:
                     reset_bb_state()
                     const_var_vals.clear()
                     lbl_u4_top = gen_label('u4_top')
