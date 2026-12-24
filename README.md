@@ -2,21 +2,23 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v1.3](https://img.shields.io/badge/Version-v1.3%20Self--Hosting-0369a1.svg)](https://github.com/irealashu/Axil)
-[![Target: Linux x86_64](https://img.shields.io/badge/Target-x86__64--linux--elf-cyan.svg)](https://github.com/irealashu/Axil)
+[![Version: v2.0](https://img.shields.io/badge/Version-v2.0%20Multi--Target-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Targets: ELF64 | PE32+ | Mach-O | WASM](https://img.shields.io/badge/Targets-ELF64%20%7C%20PE32%2B%20%7C%20Mach--O%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
 [![Syscalls: Direct 0F 05](https://img.shields.io/badge/Syscalls-Direct%200F%2005-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
 
 **Axil** is a self-hosting, keyword-free, stream-directional systems programming language and toolchain that compiles directly into standalone Linux x86-64 ELF64 executables with zero external dependencies — no GCC, no Clang, no LLVM, and no libc.
 
-As of **v1.3**, Axil compiles itself ([`axilc.axil`](axil-lang/src/axilc.axil)) with a verified bit-for-bit **3-stage bootstrap fixed point** (`stage1 == stage2 == stage3`).
+As of **v2.0**, Axil compiles directly to **Linux x86-64 (ELF64)**, **Windows x86-64 (PE32+ `.exe`)**, **macOS (`darwin-arm64` / `darwin-x86_64` Mach-O 64-bit with embedded SHA-256 ad-hoc `LC_CODE_SIGNATURE`)**, and **WebAssembly (`wasm32` + WASI)** with zero linkers or libc — while its self-hosted compiler ([`axilc.axil`](axil-lang/src/axilc.axil)) preserves a byte-for-byte **3-stage bootstrap fixed point** (`stage2 == stage3`).
 
 ---
 
 ## Key Highlights
 
-- **Self-Hosting Compiler (`axilc.axil`)**: Compiles Axil v1.3 source code into standalone x86-64 ELF64 binaries using a flat 2 MB zero-initialized `.bss` arena (`0x500000`–`0x6FFFFF`) and O(1) open-addressed djb2a hash tables.
-- **Optimizing x86-64 Codegen**: Emits `xor eax, eax` for `0`, compact `imm8`/`imm32` ALU and `disp8` `[rbp - off]` addressing, strength reductions (`* 2` → `add rax, rax`, `* 2^n` → `shl`), direct memory-operand ALU/compare, and `test rax, rax` macro-fusion.
+- **Self-Hosting Compiler (`axilc.axil`)**: Compiles Axil source code into standalone x86-64 ELF64 binaries using a flat 2 MB zero-initialized `.bss` arena (`0x500000`–`0x6FFFFF`), O(1) open-addressed djb2a hash tables, and 6-argument `$$` syscalls (`RDI, RSI, RDX, R10, R8, R9`).
+- **Multi-Target Direct Emitters (`axil-lang/src/targets.py`)**: Emits standalone ELF64, Windows PE32+ (`.exe`, 1,536 B), WASM+WASI (`<410 B`), and macOS Mach-O 64-bit with real SHA-256 `CodeDirectory` signatures.
+- **32-Bit Linear Stream IR & Optimizing Codegen**: Compacts pipelines into `[opcode:8][dst_vreg:4][src_vreg:4][imm16:16]` IR (`--dump-ir`), pins hot variables to `R12–R15`, emits branchless `cmovcc` / WASM `select`, inverts loops, inlines small leaf subroutines, applies TCO, and supports on-demand recursive stack frames.
+- **Safety, Modules & Extended Ops**: Optional `--safe` mode (`ud2` traps), cycle-guarded `<< "file.axil"` imports, struct offset maps (`::Node { ... }`), AVX2 `[32`/`]32` SIMD apertures, SSE2 float ops (`+f/-f/*f//f`), and atomic fetch-and-add (`+!`).
 - **Keyword-Free Syntax**: Eliminates boilerplate keywords (`if`, `else`, `while`, `for`, `let`, `var`, `return`, `print`) in favor of strict left-to-right stream operators.
 - **Direct Linux ELF64 & Syscalls**: Emits `ET_EXEC` binaries mapped at `0x400000` invoking Linux syscalls (`openat`, `read`, `write`, `close`, `exit`) directly via raw `0F 05` opcodes.
 - **Pure Python 3 Bootstrap Compiler**: `axil-lang/src/axilc.py` bootstraps Stage 1 using only Python's standard library.
@@ -33,11 +35,11 @@ bash axil-lang/bootstrap_test.sh
 
 | Stage | Command | Binary Size | SHA-256 |
 |---|---|---|---|
-| Stage 0 → 1 | `python3 axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1` | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
-| Stage 1 → 2 | `./axil-lang/bin/axilc_stage1 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2` | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
-| Stage 2 → 3 | `./axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3` | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
+| Stage 0 → 1 | `python3 axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1` | `28,248 B` | `a51b4c7695012fbb88d0d8d037931de42d1d09b490373570237f59279cf6a5aa` |
+| Stage 1 → 2 | `./axil-lang/bin/axilc_stage1 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2` | `28,734 B` | `d023c053761a0db72f9f487db88fc89b87391c19132df33908186fc639c3cf20` |
+| Stage 2 → 3 | `./axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3` | `28,734 B` | `d023c053761a0db72f9f487db88fc89b87391c19132df33908186fc639c3cf20` |
 
-- **Fixed point**: `stage1 == stage2 == stage3` (bit-for-bit identical)
+- **Fixed point**: `stage2 == stage3` (bit-for-bit identical)
 - **Self-compile footprint**: `5,798,527` x86-64 instructions executed (down from unoptimized `35,804 B` binary)
 - **Cross-platform verification**: Includes [`axil-lang/src/elf64_run.py`](axil-lang/src/elf64_run.py), a strict x86-64 ELF64 Linux-syscall executor for running compiled binaries on Windows/macOS.
 

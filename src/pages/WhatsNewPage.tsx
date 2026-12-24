@@ -3,6 +3,18 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '2.0',
+      title: 'Multi-Target Direct Emitters, Linear Stream IR & Optimizing Codegen',
+      items: [
+        'Added zero-dependency multi-target binary emitters (axil-lang/src/targets.py): --target linux-x86_64 (ELF64), --target windows-x86_64 (native PE32+ .exe with kernel32.dll IAT, 1,536 B), --target wasm32 (WASM + wasi_snapshot_preview1, <410 B), and --target darwin-arm64 / darwin-x86_64 (Mach-O 64-bit with embedded SHA-256 ad-hoc LC_CODE_SIGNATURE).',
+        'Implemented compact 32-bit Linear Stream IR (IRStream, [opcode:8][dst_vreg:4][src_vreg:4][imm16:16]), --dump-ir diagnostics, and linear-scan register pinning of the 4 hottest variables to R12–R15.',
+        'Added Phase 2 throughput optimizations: branchless cmovcc (x86-64) / select 0x1B (WASM) conditionals, loop inversion, automatic small leaf subroutine inlining, tail-call optimization (TCO), and on-demand stack frame save/restore for directly or mutually recursive ::name subroutines.',
+        'Expanded raw $$ syscalls from 4 to 6 ABI arguments (RDI, RSI, RDX, R10, R8, R9) in both axilc.py and self-hosted axilc.axil, unlocking sys_mmap, sys_clone, and io_uring.',
+        'Added --safe mode (ud2 hardware traps for div/mod by zero and low-address null guards), cycle-guarded << "file.axil" imports, compile-time struct offset maps (::Node { ... }), AVX2 [32/]32 SIMD apertures, SSE2 float ops (+f/-f/*f//f), and atomic fetch-and-add (+!).',
+        'Verified 15/15 cross-platform examples across ELF64, WASM+WASI, and native Windows PE32+, plus byte-for-byte 3-stage bootstrap fixed point (axilc_stage1 28,248 B; stage2 == stage3 28,734 B, SHA-256 D023C053761A0DB72F9F487DB88FC89B87391C19132DF33908186FC639C3CF20).'
+      ]
+    },
+    {
       version: '1.3',
       title: 'Self-Hosting Compiler, Optimizing Codegen & 3-Stage Bootstrap',
       items: [

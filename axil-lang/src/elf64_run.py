@@ -95,6 +95,10 @@ class ELF64CPU:
             return self.mem, addr - self.base_vaddr
         if self.stack_base <= addr and addr + size <= self.stack_base + self.stack_size:
             return self.stack, addr - self.stack_base
+        if hasattr(self, '_mmaps'):
+            for mbase, mbuf in self._mmaps:
+                if mbase <= addr and addr + size <= mbase + len(mbuf):
+                    return mbuf, addr - mbase
         raise MemoryError(f"Segmentation fault at 0x{addr:x} (size={size}) RIP=0x{self.rip:x}")
 
     def read_mem(self, addr, size):
@@ -179,6 +183,7 @@ class ELF64CPU:
     def handle_syscall(self):
         num = self.regs[0]
         rdi, rsi, rdx, r10 = self.regs[7], self.regs[6], self.regs[2], self.regs[10]
+        r8, r9 = self.regs[8], self.regs[9]
         if num == 0:  # sys_read(fd, buf, count)
             if rdi in self.fds:
                 data = self.fds[rdi].read(rdx)
@@ -206,6 +211,15 @@ class ELF64CPU:
                 self.regs[0] = 0
             else:
                 self.regs[0] = (-9) & MASK64
+        elif num == 9:  # sys_mmap(addr, length, prot, flags, fd, offset)
+            if not hasattr(self, '_mmap_top'):
+                self._mmap_top = 0x10000000
+                self._mmaps = []
+            length = (rsi + 0xFFF) & ~0xFFF if rsi else 0x1000
+            addr = self._mmap_top
+            self._mmap_top += length
+            self._mmaps.append((addr, bytearray(length)))
+            self.regs[0] = addr
         elif num == 60:  # sys_exit(code)
             self.exit_code = rdi & 0xFF
         elif num == 257:  # sys_openat(dirfd, path, flags, mode)
@@ -323,6 +337,11 @@ class ELF64CPU:
                     regs[rm] = (regs[rm] & ~0xFF) | imm
                 else:
                     self.write_u8(ea, imm)
+            elif 0x70 <= b <= 0x7F:  # jcc rel8
+                d = mem[self.rip - base]; self.rip += 1
+                disp = d - 256 if d >= 128 else d
+                if self.cond(b & 0xF):
+                    self.rip = (self.rip + disp) & MASK64
             elif b == 0x89:  # mov r/m, r
                 modrm = mem[self.rip - base]; self.rip += 1
                 reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
@@ -507,7 +526,7 @@ class ELF64CPU:
                     regs[2] = r & MASK64
                 else:
                     raise NotImplementedError(f"0xF7 /{sub}")
-            elif b == 0xFF:  # inc / dec r/m64
+            elif b == 0xFF:  # inc / dec / push r/m64
                 modrm = mem[self.rip - base]; self.rip += 1
                 sub = (modrm >> 3) & 7
                 ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
@@ -515,12 +534,38 @@ class ELF64CPU:
                     regs[rm] = (regs[rm] + 1) & MASK64
                 elif sub == 1 and ea is None:
                     regs[rm] = (regs[rm] - 1) & MASK64
+                elif sub == 6:  # push r/m64
+                    val = regs[rm] if ea is None else self.read_u64(ea)
+                    regs[4] = (regs[4] - 8) & MASK64
+                    self.write_u64(regs[4], val)
                 else:
                     raise NotImplementedError(f"0xFF /{sub}")
+            elif b == 0x8F:  # pop r/m64
+                modrm = mem[self.rip - base]; self.rip += 1
+                sub = (modrm >> 3) & 7
+                ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
+                if sub == 0:
+                    val = self.read_u64(regs[4])
+                    regs[4] = (regs[4] + 8) & MASK64
+                    if ea is None:
+                        regs[rm] = val
+                    else:
+                        self.write_u64(ea, val)
+                else:
+                    raise NotImplementedError(f"0x8F /{sub}")
             elif b == 0x0F:  # Two-byte opcodes
                 op2 = mem[self.rip - base]; self.rip += 1
                 if op2 == 0x05:  # syscall
                     self.handle_syscall()
+                elif op2 == 0x0B:  # ud2 (hardware trap for --safe mode)
+                    raise RuntimeError(f"Hardware trap (ud2) at RIP=0x{ip:x}")
+                elif 0x40 <= op2 <= 0x4F:  # cmovcc r64, r/m64
+                    modrm = mem[self.rip - base]; self.rip += 1
+                    reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
+                    ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
+                    val = regs[rm] if ea is None else (self.read_u64(ea) if rex_w else self.read_u32(ea))
+                    if self.cond(op2 & 0xF):
+                        regs[reg] = val if rex_w else (val & MASK32)
                 elif 0x80 <= op2 <= 0x8F:  # jcc rel32
                     disp = s32(self.read_u32(self.rip)); self.rip += 4
                     if self.cond(op2 & 0xF):

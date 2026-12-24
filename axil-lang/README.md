@@ -1,4 +1,4 @@
-# Axil Programming Language (v1.3 — Self-Hosting)
+# Axil Programming Language (v2.0 — Multi-Target & Self-Hosting)
 
 > **Self-Hosting, Zero-Dependency, Keyword-Free, Stream-Directional Language**  
 > Native Linux x86-64 ELF64 Compilers (`src/axilc.axil` & `src/axilc.py`)
@@ -20,7 +20,7 @@ Instead, Axil models computation as a linear, left-to-right stream of values flo
 
 ## Self-Hosting & 3-Stage Bootstrap
 
-`src/axilc.axil` compiles Axil v1.3 source code directly into Linux x86-64 ELF64 executables using O(1) open-addressed djb2a hash tables and optimizing codegen (compact `disp8`, `imm8`/`imm32`, strength reduction, direct memory ALU/compare, `xor eax, eax`, and `test rax, rax`).
+`src/axilc.axil` compiles Axil source code directly into Linux x86-64 ELF64 executables with 6-argument `$$` syscalls, O(1) open-addressed djb2a hash tables, and optimizing codegen. `src/axilc.py` + `src/targets.py` add the 32-bit Linear Stream IR, `R12–R15` register pinning, `cmovcc`, loop inversion, leaf inlining, TCO, `--safe` traps, `<<` imports, struct offset maps, AVX2/SSE2/atomic ops, and direct emitters for `windows-x86_64` (PE32+), `wasm32` (WASI), `darwin-arm64`, and `darwin-x86_64` (Mach-O 64-bit).
 
 ```bash
 bash bootstrap_test.sh
@@ -28,11 +28,11 @@ bash bootstrap_test.sh
 
 | Stage | Size | SHA-256 |
 |---|---|---|
-| `bin/axilc_stage1` (compiled by `src/axilc.py`) | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
-| `bin/axilc_stage2` (compiled by `axilc_stage1`) | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
-| `bin/axilc_stage3` (compiled by `axilc_stage2`) | `28,317 B` | `768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a` |
+| `bin/axilc_stage1` (compiled by `src/axilc.py`) | `28,248 B` | `a51b4c7695012fbb88d0d8d037931de42d1d09b490373570237f59279cf6a5aa` |
+| `bin/axilc_stage2` (compiled by `axilc_stage1`) | `28,734 B` | `d023c053761a0db72f9f487db88fc89b87391c19132df33908186fc639c3cf20` |
+| `bin/axilc_stage3` (compiled by `axilc_stage2`) | `28,734 B` | `d023c053761a0db72f9f487db88fc89b87391c19132df33908186fc639c3cf20` |
 
-`stage1 == stage2 == stage3` (verified bit-for-bit identical fixed point).
+`stage2 == stage3` (verified byte-for-bit identical fixed point).
 
 ---
 
@@ -67,8 +67,9 @@ axil-lang/
 │   ├── axilc_stage2        # Stage 2 native compiler (from axilc_stage1)
 │   └── axilc_stage3        # Stage 3 fixed-point binary (== stage2)
 └── src/
-    ├── axilc.axil          # Self-hosted Axil v1.3 native ELF64 compiler
-    ├── axilc.py            # Pure Python 3 bootstrap ELF64 compiler
+    ├── axilc.axil          # Self-hosted Axil v2.0 native ELF64 compiler
+    ├── axilc.py            # Multi-target Python 3 bootstrap compiler
+    ├── targets.py          # Direct PE32+, WASM+WASI & Mach-O 64-bit emitters
     └── elf64_run.py        # x86-64 ELF64 Linux-syscall test executor
 ```
 

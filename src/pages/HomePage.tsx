@@ -44,15 +44,15 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Hero */}
       <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v1.3 · Self-Hosting · Linux x86-64 ELF64 · Zero Dependencies
+          v2.0 · Multi-Target · Self-Hosting · ELF64 · PE32+ · WASM · Mach-O
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
-          Self-hosting stream code, compiled directly to native ELF.
+          Self-hosting stream code, compiled directly to native binaries.
         </h1>
 
         <p className="mt-5 text-[#52637a] text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Axil compiles keyword-free, left-to-right data pipelines straight into standalone Linux x86-64 executables — no GCC, no assembler, no linker, and no libc. Verified by a bit-for-bit 3-stage bootstrap fixed point.
+          Axil compiles keyword-free, left-to-right data pipelines straight into standalone Linux ELF64, Windows PE32+, macOS Mach-O, and WebAssembly+WASI binaries — no GCC, no assembler, no linker, and no libc.
         </p>
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">

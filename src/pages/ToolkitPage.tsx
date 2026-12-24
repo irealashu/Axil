@@ -113,10 +113,10 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <span className="text-[#047857] font-semibold">stage1 == stage2 == stage3</span>
         </div>
         <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed space-y-1 overflow-x-auto">
-          <div><span className="text-sky-400">Stage 0 → 1:</span> python3 axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(28,317 B)</span></div>
-          <div><span className="text-sky-400">Stage 1 → 2:</span> ./axil-lang/bin/axilc_stage1 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2 <span className="text-slate-400">(28,317 B)</span></div>
-          <div><span className="text-sky-400">Stage 2 → 3:</span> ./axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3 <span className="text-slate-400">(28,317 B)</span></div>
-          <div className="pt-1 text-emerald-300">SHA-256: 768592b2311d73ded3f4a3aa43998c2506328ca5ea8b08b08193e2b6391ce94a</div>
+          <div><span className="text-sky-400">Stage 0 → 1:</span> python3 axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(28,248 B)</span></div>
+          <div><span className="text-sky-400">Stage 1 → 2:</span> ./axil-lang/bin/axilc_stage1 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2 <span className="text-slate-400">(28,734 B)</span></div>
+          <div><span className="text-sky-400">Stage 2 → 3:</span> ./axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3 <span className="text-slate-400">(28,734 B)</span></div>
+          <div className="pt-1 text-emerald-300">SHA-256: d023c053761a0db72f9f487db88fc89b87391c19132df33908186fc639c3cf20</div>
         </div>
       </div>
 
@@ -126,8 +126,9 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <h2 className="text-xs font-mono text-[#16202e] font-semibold">Directory Layout</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed overflow-x-auto">
             <pre className="m-0">{`axil-lang/
-├── src/axilc.axil     # Self-hosted Axil v1.3 compiler
-├── src/axilc.py       # Pure Python 3 bootstrap compiler
+├── src/axilc.axil     # Self-hosted Axil v2.0 compiler
+├── src/axilc.py       # Multi-target Python 3 bootstrap compiler
+├── src/targets.py     # WASM+WASI, Win PE32+, macOS Mach-O emitters
 ├── src/elf64_run.py   # Cross-platform ELF64 test executor
 ├── bin/axilc_stage*   # Verified 3-stage bootstrap binaries
 ├── examples/          # Canonical test programs
@@ -141,6 +142,9 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <h2 className="text-xs font-mono text-[#16202e] font-semibold">Compiler Flags</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed space-y-1.5 overflow-x-auto">
             <div><span className="text-sky-400">-o &lt;binary&gt;</span>    Specify output executable path</div>
+            <div><span className="text-sky-400">--target &lt;t&gt;</span>   linux-x86_64 | windows-x86_64 | wasm32 | darwin-arm64 | darwin-x86_64</div>
+            <div><span className="text-sky-400">--safe</span>         Emit ud2 traps for div/mod by zero &amp; low-addr guards</div>
+            <div><span className="text-sky-400">--dump-ir</span>      Print 32-bit V-ISA stream, regalloc &amp; opt stats</div>
             <div><span className="text-sky-400">--readelf</span>      Decode ELF64 headers &amp; segments</div>
             <div><span className="text-sky-400">--dump-asm</span>     Print generated x86-64 assembly</div>
             <div><span className="text-sky-400">--dump-hex</span>     Print 16-byte aligned hex dump</div>
