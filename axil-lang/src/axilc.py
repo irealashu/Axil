@@ -913,6 +913,89 @@ def emit_print_int_routine(asm, include_newline=True):
     asm.emit(b'\xc3', 'ret')
 
 
+def _magic_signed64(d):
+    """
+    Granlund & Montgomery / Hacker's Delight (Fig. 10-1) 64-bit signed constant
+    division magic multiplier for positive d >= 3 (non-power-of-2).
+    Returns (M_signed64, shift, add_flag) such that for all s64 n:
+      q = ((n * M_signed64) >> 64) + (n if add_flag else 0)
+      q = (q >> shift) + (1 if n < 0 else 0)
+    equals trunc(n / d) with ZERO hardware idiv!
+    """
+    two63 = 1 << 63
+    two64 = 1 << 64
+    ad = abs(d)
+    t = two63
+    anc = t - 1 - (t % ad)
+    p = 63
+    q1 = two63 // anc
+    r1 = two63 - q1 * anc
+    q2 = two63 // ad
+    r2 = two63 - q2 * ad
+    while True:
+        p += 1
+        q1 *= 2
+        r1 *= 2
+        if r1 >= anc:
+            q1 += 1
+            r1 -= anc
+        q2 *= 2
+        r2 *= 2
+        if r2 >= ad:
+            q2 += 1
+            r2 -= ad
+        delta = ad - r2
+        if not (q1 < delta or (q1 == delta and r1 == 0)):
+            break
+    mag = q2 + 1
+    shift = p - 64
+    add_flag = mag >= two63
+    m_signed = mag - two64 if add_flag else mag
+    return m_signed, shift, add_flag
+
+
+def _emit_const_divmod_x64(asm, op, d):
+    """Emits branchless magic-multiplier signed / d or % d (no idiv!)."""
+    if d == 1:
+        if op == '%':
+            asm.emit(b'\x31\xc0', 'xor eax, eax ; x % 1 == 0')
+        return True
+    if d > 0 and (d & (d - 1)) == 0 and d <= (1 << 62):
+        # Power-of-2 signed division: cqo; shr rdx, 64-k; add rax, rdx; sar rax, k
+        k = d.bit_length() - 1
+        if op == '%':
+            asm.emit(b'\x49\x89\xc3', 'mov r11, rax ; save dividend')
+        asm.emit(b'\x48\x99', 'cqo')
+        asm.emit(bytes([0x48, 0xc1, 0xea, 64 - k]), f'shr rdx, {64 - k}')
+        asm.emit(b'\x48\x01\xd0', 'add rax, rdx')
+        asm.emit(bytes([0x48, 0xc1, 0xf8, k]), f'sar rax, {k}')
+        if op == '%':
+            asm.emit(bytes([0x48, 0xc1, 0xe0, k]), f'shl rax, {k}')
+            asm.emit(b'\x49\x29\xc3', 'sub r11, rax')
+            asm.emit(b'\x4c\x89\xd8', 'mov rax, r11')
+        return True
+    if d >= 3 and d <= 0x7FFFFFFF:
+        m_s64, shift, add_flag = _magic_signed64(d)
+        asm.emit(b'\x49\x89\xc3', 'mov r11, rax ; save dividend')
+        asm.emit(b'\x48\xbb' + struct.pack('<q', m_s64), f'mov rbx, {m_s64} ; magic(/{d})')
+        asm.emit(b'\x48\xf7\xeb', 'imul rbx ; rdx:rax = n * M')
+        if add_flag:
+            asm.emit(b'\x4c\x01\xda', 'add rdx, r11 ; magic add correction')
+        if shift > 0:
+            asm.emit(bytes([0x48, 0xc1, 0xfa, shift]), f'sar rdx, {shift}')
+        asm.emit(b'\x4c\x89\xd9', 'mov rcx, r11')
+        asm.emit(b'\x48\xc1\xe9\x3f', 'shr rcx, 63 ; sign bit')
+        asm.emit(b'\x48\x01\xca', 'add rdx, rcx ; exact quotient')
+        if op == '/':
+            asm.emit(b'\x48\x89\xd0', 'mov rax, rdx')
+        else:
+            asm.emit(b'\x48\x69\xd2' + struct.pack('<i', d), f'imul rdx, rdx, {d}')
+            asm.emit(b'\x4c\x89\xd8', 'mov rax, r11')
+            asm.emit(b'\x48\x29\xd0', 'sub rax, rdx ; exact remainder')
+        return True
+    return False
+
+
 def emit_pow_int_routine(asm):
     asm.label('pow_int')
     asm.emit(b'\x49\x89\xc2', 'mov r10, rax ; base')
@@ -1250,6 +1333,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 asm.emit(bytes([0x48, 0xc1, 0xe0, v]), f'shl rax, {v}')
             elif op == '>>' and 0 <= v <= 63:
                 asm.emit(bytes([0x48, 0xc1, 0xf8, v]), f'sar rax, {v}')
+            elif op in ('/', '%') and v > 0 and _emit_const_divmod_x64(asm, op, v):
+                pass
             else:
                 load_operand(val_tok)
                 if op in ('/', '%'):

@@ -512,6 +512,10 @@ class ELF64CPU:
                     prod = (regs[0] & MASK64) * (val & MASK64)
                     regs[0] = prod & MASK64
                     regs[2] = (prod >> 64) & MASK64
+                elif sub == 5:  # signed imul rdx:rax = rax * val
+                    prod = s64(regs[0]) * s64(val)
+                    regs[0] = prod & MASK64
+                    regs[2] = (prod >> 64) & MASK64
                 elif sub == 6:  # unsigned div rdx:rax / val
                     dividend = ((regs[2] & MASK64) << 64) | (regs[0] & MASK64)
                     regs[0] = (dividend // val) & MASK64
