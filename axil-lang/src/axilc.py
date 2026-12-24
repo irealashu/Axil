@@ -47,8 +47,10 @@ IR_NAMES = {
     IR_LOOP: 'LOOP', IR_SINK: 'SINK',
 }
 
-# Physical registers pinned for hot variables V0..V5 (R12..R15, plus R8..R9 when
-# no 5-6 arg $$ syscall is present; print_int saves/restores r8 & r9).
+# Physical registers pinned for hot variables V0..V7:
+#   - R12..R15 (always safe)
+#   - R8..R9   (safe when no 5-6 arg $$ syscall; saved by print_int)
+#   - R10, RSI (safe when no $$ syscall; saved by print_int & pow_int)
 PINNED_REGS = [
     ('r12', 12),
     ('r13', 13),
@@ -56,6 +58,8 @@ PINNED_REGS = [
     ('r15', 15),
     ('r8',  8),
     ('r9',  9),
+    ('r10', 10),
+    ('rsi', 6),
 ]
 BUILTIN_SYMS = {'arg1', 'arg2', 'arg3', 'argc'}
 
@@ -242,10 +246,12 @@ def analyze_program(tokens):
         if can_reach(sname, sname):
             recursive_subs.add(sname)
 
-    # Detect whether any 5- or 6-arg $$ syscall appears (which uses r8/r9)
+    # Detect whether any $$ syscall (or 5-6 arg $$ syscall) appears
+    uses_any_sys = False
     uses_6arg_sys = False
     for idx_t, tk in enumerate(tokens):
         if tk.type == '$$' and idx_t + 1 < n and tokens[idx_t + 1].type == '(':
+            uses_any_sys = True
             k = idx_t + 2
             argc_s = 0
             while k < n and tokens[k].type != ')':
@@ -276,7 +282,12 @@ def analyze_program(tokens):
         elif tk.type == 'IDENT' and block_stack:
             unsafe_reuse_vars.add(tk.val)
 
-    reg_pool = PINNED_REGS[:4] if uses_6arg_sys else PINNED_REGS
+    if uses_6arg_sys:
+        reg_pool = PINNED_REGS[:4]
+    elif uses_any_sys:
+        reg_pool = PINNED_REGS[:6]
+    else:
+        reg_pool = PINNED_REGS
 
     # True Linear-Scan Register Allocation with Interval Reuse:
     # 1) Allocate dedicated registers to the hottest global/loop/sub vars first.
@@ -768,11 +779,19 @@ def check_safety(tokens):
                 atomic_ptrs.add(pvar)
                 if pvar in nonatomic_ptrs:
                     errors.append(f"Static concurrency error at line {t.line}:{t.col}: mixed atomic (+!) and non-atomic memory write on '{pvar}' (potential data race)")
-        if tt in (']1', ']4', ']8', ']32') and i + 1 < n and tokens[i + 1].type == 'IDENT':
-            pvar = tokens[i + 1].val
-            nonatomic_ptrs.add(pvar)
-            if pvar in atomic_ptrs:
-                errors.append(f"Static concurrency error at line {t.line}:{t.col}: mixed non-atomic ({tt}) and atomic (+!) write on '{pvar}' (potential data race)")
+        if tt in (']1', ']4', ']8', ']32') and i + 1 < n:
+            if tokens[i + 1].type == 'IDENT':
+                pvar = tokens[i + 1].val
+                nonatomic_ptrs.add(pvar)
+                if pvar in atomic_ptrs:
+                    errors.append(f"Static concurrency error at line {t.line}:{t.col}: mixed non-atomic ({tt}) and atomic (+!) write on '{pvar}' (potential data race)")
+            elif tokens[i + 1].type == 'INT':
+                addr_v = tokens[i + 1].val
+                if not (0x500000 <= addr_v < 0x700000):
+                    errors.append(f"Static arena error at line {t.line}:{t.col}: literal write address 0x{addr_v:x} outside 2 MB .bss arena (0x500000..0x6FFFFF)")
+        if tt in ('[1', '[4', '[8', '[32') and last_int_lit is not None:
+            if not (0x500000 <= last_int_lit < 0x700000):
+                errors.append(f"Static arena error at line {t.line}:{t.col}: literal read address 0x{last_int_lit:x} outside 2 MB .bss arena (0x500000..0x6FFFFF)")
         if tt == '$$' and i + 1 < n and tokens[i + 1].type == '(':
             # Inspect syscall args for use-after-close / double-close on fd handles
             k = i + 2
@@ -858,7 +877,7 @@ def emit_print_int_routine(asm, include_newline=True):
     prefix = 'pi' if include_newline else 'pir'
     name = 'print_int' if include_newline else 'print_int_raw'
     asm.label(name)
-    asm.emit(b'\x41\x50\x41\x51', 'push r8; push r9 ; preserve pinned regs')
+    asm.emit(b'\x56\x41\x50\x41\x51', 'push rsi; push r8; push r9 ; preserve pinned regs')
     asm.emit(b'\x55', 'push rbp')
     asm.emit(b'\x48\x89\xe5', 'mov rbp, rsp')
     asm.emit(b'\x50', 'push rax ; preserve stream head')
@@ -909,7 +928,7 @@ def emit_print_int_routine(asm, include_newline=True):
     asm.emit(b'\x48\x83\xc4\x40', 'add rsp, 64')
     asm.emit(b'\x58', 'pop rax ; restore stream head')
     asm.emit(b'\x5d', 'pop rbp')
-    asm.emit(b'\x41\x59\x41\x58', 'pop r9; pop r8 ; restore pinned regs')
+    asm.emit(b'\x41\x59\x41\x58\x5e', 'pop r9; pop r8; pop rsi ; restore pinned regs')
     asm.emit(b'\xc3', 'ret')
 
 
@@ -998,12 +1017,13 @@ def _emit_const_divmod_x64(asm, op, d):
 
 def emit_pow_int_routine(asm):
     asm.label('pow_int')
+    asm.emit(b'\x41\x52', 'push r10 ; preserve pinned r10')
     asm.emit(b'\x49\x89\xc2', 'mov r10, rax ; base')
     asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; result')
     asm.emit(b'\x48\x85\xdb', 'test rbx, rbx')
     asm.j_cond(0x89, 'pow_loop', 'jns')
     asm.emit(b'\x48\x31\xc0', 'xor rax, rax ; negative exp -> 0')
-    asm.emit(b'\xc3', 'ret')
+    asm.emit(b'\x41\x5a\xc3', 'pop r10; ret')
 
     asm.label('pow_loop')
     asm.emit(b'\x48\x85\xdb', 'test rbx, rbx')
@@ -1018,7 +1038,7 @@ def emit_pow_int_routine(asm):
     asm.jmp('pow_loop')
 
     asm.label('pow_done')
-    asm.emit(b'\xc3', 'ret')
+    asm.emit(b'\x41\x5a\xc3', 'pop r10; ret')
 
 
 BINARY_OPS = {'+', '-', '*', '/', '%', '&', '^', '||', '<<', '>>', '**', '+f', '-f', '*f', '/f', '+!'}
@@ -1035,8 +1055,14 @@ def compile_source(source_code, safe=False, win32_pe=False):
     reachable_subs = analysis['reachable_subs']
     sub_writes = analysis['sub_writes']
     inline_candidates = analysis['inline_candidates']
-    opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0, 'dce_subs': 0}
+    opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0, 'dce_subs': 0, 'divmod_fused': 0, 'full_unroll': 0, 'unroll_4x': 0}
     inlining_depth = [0]
+    # Peephole state for Div/Mod fusion & constant-trip unrolling
+    cur_head_var = [None]       # IDENT currently in RAX (if unmodified)
+    cur_head_const = [None]     # INT currently in RAX (if known constant)
+    pending_div = [None]        # (src_var, const_d) if RAX = src_var / const_d
+    divmod_cache = [None]       # (src_var, const_d, q_var)
+    const_var_vals = {}         # var_name -> known constant INT (invalidated on mutation/branch)
 
     code_offset = 0x1000 if win32_pe else 128
     asm = Assembler(base_vaddr=0x400000, code_offset=code_offset, win32_pe=win32_pe)
@@ -1132,30 +1158,20 @@ def compile_source(source_code, safe=False, win32_pe=False):
         return symbols[name]
 
     def emit_mov_from_pinned(dst_reg_name, rnum, comment=''):
-        ext = rnum - 8  # r12..r15 -> 4..7
-        if dst_reg_name == 'rax':
-            asm.emit(bytes([0x4c, 0x89, 0xc0 | (ext << 3)]), f"mov rax, r{rnum} {comment}".rstrip())
-        elif dst_reg_name == 'rbx':
-            asm.emit(bytes([0x4c, 0x89, 0xc3 | (ext << 3)]), f"mov rbx, r{rnum} {comment}".rstrip())
-        elif dst_reg_name == 'rdi':
-            asm.emit(bytes([0x4c, 0x89, 0xc7 | (ext << 3)]), f"mov rdi, r{rnum} {comment}".rstrip())
-        elif dst_reg_name == 'rsi':
-            asm.emit(bytes([0x4c, 0x89, 0xc6 | (ext << 3)]), f"mov rsi, r{rnum} {comment}".rstrip())
-        elif dst_reg_name == 'rdx':
-            asm.emit(bytes([0x4c, 0x89, 0xc2 | (ext << 3)]), f"mov rdx, r{rnum} {comment}".rstrip())
-        elif dst_reg_name == 'r10':
-            asm.emit(bytes([0x4d, 0x89, 0xc2 | (ext << 3)]), f"mov r10, r{rnum} {comment}".rstrip())
-        elif dst_reg_name == 'r8':
-            asm.emit(bytes([0x4d, 0x89, 0xc0 | (ext << 3)]), f"mov r8, r{rnum} {comment}".rstrip())
-        elif dst_reg_name == 'r9':
-            asm.emit(bytes([0x4d, 0x89, 0xc1 | (ext << 3)]), f"mov r9, r{rnum} {comment}".rstrip())
-        else:
-            raise ValueError(f"Unsupported dst reg: {dst_reg_name}")
+        dst_codes = {'rax': 0, 'rcx': 1, 'rdx': 2, 'rbx': 3, 'rsi': 6, 'rdi': 7, 'r8': 8, 'r9': 9, 'r10': 10}
+        dnum = dst_codes[dst_reg_name]
+        if dnum == rnum:
+            return
+        rex = 0x48 | (4 if rnum >= 8 else 0) | (1 if dnum >= 8 else 0)
+        asm.emit(bytes([rex, 0x89, 0xC0 | ((rnum & 7) << 3) | (dnum & 7)]), f"mov {dst_reg_name}, r{rnum} {comment}".rstrip())
 
     def emit_save_var(name):
         if name in pinned_map:
             rname, rnum = pinned_map[name]
-            asm.emit(bytes([0x41, 0x50 + (rnum - 8)]), f"push {rname} ; save {name}")
+            if rnum >= 8:
+                asm.emit(bytes([0x41, 0x50 + (rnum - 8)]), f"push {rname} ; save {name}")
+            else:
+                asm.emit(bytes([0x50 + rnum]), f"push {rname} ; save {name}")
         else:
             stk_off, _ = ensure_symbol(name)
             asm.emit(b'\xff\xb5' + struct.pack('<i', -stk_off), f"push qword [rbp - {stk_off}] ; save {name}")
@@ -1163,7 +1179,10 @@ def compile_source(source_code, safe=False, win32_pe=False):
     def emit_restore_var(name):
         if name in pinned_map:
             rname, rnum = pinned_map[name]
-            asm.emit(bytes([0x41, 0x58 + (rnum - 8)]), f"pop {rname} ; restore {name}")
+            if rnum >= 8:
+                asm.emit(bytes([0x41, 0x58 + (rnum - 8)]), f"pop {rname} ; restore {name}")
+            else:
+                asm.emit(bytes([0x58 + rnum]), f"pop {rname} ; restore {name}")
         else:
             stk_off, _ = ensure_symbol(name)
             asm.emit(b'\x8f\x85' + struct.pack('<i', -stk_off), f"pop qword [rbp - {stk_off}] ; restore {name}")
@@ -1178,9 +1197,21 @@ def compile_source(source_code, safe=False, win32_pe=False):
         symbols[id_tok.val] = (stk_off, current_type)
         if id_tok.val in pinned_map:
             rname, rnum = pinned_map[id_tok.val]
-            asm.emit(bytes([0x49, 0x89, 0xc0 | (rnum - 8)]), f"mov {rname}, rax ; > {id_tok.val}")
+            rex = 0x49 if rnum >= 8 else 0x48
+            asm.emit(bytes([rex, 0x89, 0xC0 | (rnum & 7)]), f"mov {rname}, rax ; > {id_tok.val}")
         else:
             emit_rbp_mem(0x48, 0x89, 0, stk_off, f"mov [rbp - {stk_off}], rax ; > {id_tok.val}")
+        # Update div/mod fusion & constant-trip tracking
+        if pending_div[0] is not None:
+            divmod_cache[0] = (pending_div[0][0], pending_div[0][1], id_tok.val)
+            pending_div[0] = None
+        elif divmod_cache[0] is not None and id_tok.val in (divmod_cache[0][0], divmod_cache[0][2]):
+            divmod_cache[0] = None
+        if cur_head_const[0] is not None:
+            const_var_vals[id_tok.val] = cur_head_const[0]
+        else:
+            const_var_vals.pop(id_tok.val, None)
+        cur_head_var[0] = id_tok.val
 
     def load_operand(t):
         if t.type == 'INT':
@@ -1218,7 +1249,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
             stk_off, _ = lookup_symbol(t)
             if t.val in pinned_map:
                 rname, rnum = pinned_map[t.val]
-                asm.emit(bytes([0x4c, 0x39, 0xc0 | ((rnum - 8) << 3)]), f"cmp rax, {rname} ; {t.val}")
+                rex = 0x4c if rnum >= 8 else 0x48
+                asm.emit(bytes([rex, 0x39, 0xc0 | ((rnum & 7) << 3)]), f"cmp rax, {rname} ; {t.val}")
             else:
                 emit_rbp_mem(0x48, 0x3b, 0, stk_off, f"cmp rax, [rbp - {stk_off}] ; {t.val}")
         else:
@@ -1226,6 +1258,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
 
     def emit_load_head(t):
         nonlocal stream_type, last_string_literal
+        pending_div[0] = None
         if t.type == 'INT':
             v = t.val
             if v == 0:
@@ -1238,12 +1271,16 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 asm.emit(b'\x48\xb8' + struct.pack('<q', v), f"mov rax, {v}")
             stream_type = 'INT'
             last_string_literal = None
+            cur_head_var[0] = None
+            cur_head_const[0] = v
         elif t.type == 'STRING':
             off = add_rodata_string(t.val.encode('utf-8'))
             preview = t.val.replace('\n', '\\n')[:24]
             asm.lea_rip_rodata(off, f"; '{preview}'")
             stream_type = 'STRING'
             last_string_literal = t.val
+            cur_head_var[0] = None
+            cur_head_const[0] = None
         elif t.type == 'IDENT':
             stk_off, sym_type = lookup_symbol(t)
             if t.val in pinned_map:
@@ -1252,6 +1289,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 emit_rbp_mem(0x48, 0x8b, 0, stk_off, f"mov rax, [rbp - {stk_off}] ; {t.val}")
             stream_type = sym_type
             last_string_literal = None
+            cur_head_var[0] = t.val
+            cur_head_const[0] = None
         else:
             raise SyntaxError(f"Expected expression, got {t.type} ({t.val!r}) at line {t.line}:{t.col}")
 
@@ -1333,8 +1372,20 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 asm.emit(bytes([0x48, 0xc1, 0xe0, v]), f'shl rax, {v}')
             elif op == '>>' and 0 <= v <= 63:
                 asm.emit(bytes([0x48, 0xc1, 0xf8, v]), f'sar rax, {v}')
+            elif op == '%' and v > 0 and v <= 0x7FFFFFFF and divmod_cache[0] is not None and cur_head_var[0] == divmod_cache[0][0] and v == divmod_cache[0][1]:
+                # Div/Mod Fusion: reuse cached quotient q_var -> rem = rax - q_var * v!
+                q_var = divmod_cache[0][2]
+                if q_var in pinned_map:
+                    emit_mov_from_pinned('rdx', pinned_map[q_var][1], f'; fused divmod {q_var}')
+                else:
+                    q_off, _ = symbols[q_var]
+                    emit_rbp_mem(0x48, 0x8b, 2, q_off, f'mov rdx, [rbp - {q_off}] ; fused divmod {q_var}')
+                asm.emit(b'\x48\x69\xd2' + struct.pack('<i', v), f'imul rdx, rdx, {v}')
+                asm.emit(b'\x48\x29\xd0', 'sub rax, rdx ; fused remainder')
+                opt_stats['divmod_fused'] += 1
             elif op in ('/', '%') and v > 0 and _emit_const_divmod_x64(asm, op, v):
-                pass
+                if op == '/' and cur_head_var[0] is not None and v <= 0x7FFFFFFF:
+                    pending_div[0] = (cur_head_var[0], v)
             else:
                 load_operand(val_tok)
                 if op in ('/', '%'):
@@ -1364,19 +1415,21 @@ def compile_source(source_code, safe=False, win32_pe=False):
             stk_off, _ = lookup_symbol(val_tok)
             if val_tok.val in pinned_map:
                 rname, rnum = pinned_map[val_tok.val]
-                ext = rnum - 8
+                rex_r = 0x4c if rnum >= 8 else 0x48
+                rex_b = 0x49 if rnum >= 8 else 0x48
+                r3 = rnum & 7
                 if op == '+':
-                    asm.emit(bytes([0x4c, 0x01, 0xc0 | (ext << 3)]), f'add rax, {rname} ; {val_tok.val}')
+                    asm.emit(bytes([rex_r, 0x01, 0xc0 | (r3 << 3)]), f'add rax, {rname} ; {val_tok.val}')
                 elif op == '-':
-                    asm.emit(bytes([0x4c, 0x29, 0xc0 | (ext << 3)]), f'sub rax, {rname} ; {val_tok.val}')
+                    asm.emit(bytes([rex_r, 0x29, 0xc0 | (r3 << 3)]), f'sub rax, {rname} ; {val_tok.val}')
                 elif op == '*':
-                    asm.emit(bytes([0x49, 0x0f, 0xaf, 0xc0 | ext]), f'imul rax, {rname} ; {val_tok.val}')
+                    asm.emit(bytes([rex_b, 0x0f, 0xaf, 0xc0 | r3]), f'imul rax, {rname} ; {val_tok.val}')
                 elif op == '&':
-                    asm.emit(bytes([0x4c, 0x21, 0xc0 | (ext << 3)]), f'and rax, {rname} ; {val_tok.val}')
+                    asm.emit(bytes([rex_r, 0x21, 0xc0 | (r3 << 3)]), f'and rax, {rname} ; {val_tok.val}')
                 elif op == '||':
-                    asm.emit(bytes([0x4c, 0x09, 0xc0 | (ext << 3)]), f'or rax, {rname} ; {val_tok.val}')
+                    asm.emit(bytes([rex_r, 0x09, 0xc0 | (r3 << 3)]), f'or rax, {rname} ; {val_tok.val}')
                 elif op == '^':
-                    asm.emit(bytes([0x4c, 0x31, 0xc0 | (ext << 3)]), f'xor rax, {rname} ; {val_tok.val}')
+                    asm.emit(bytes([rex_r, 0x31, 0xc0 | (r3 << 3)]), f'xor rax, {rname} ; {val_tok.val}')
             elif op == '+':
                 emit_rbp_mem(0x48, 0x03, 0, stk_off, f'add rax, [rbp - {stk_off}] ; {val_tok.val}')
             elif op == '-':
@@ -1419,6 +1472,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 asm.emit(b'\x48\x89\xd8', 'mov rax, rbx ; old value')
         stream_type = 'INT'
         last_string_literal = None
+        cur_head_var[0] = None
+        cur_head_const[0] = None
 
     def emit_unary_op(op_tok):
         nonlocal stream_type, last_string_literal
@@ -1433,6 +1488,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
             asm.emit(b'\x48\xff\xc8', 'dec rax')
         stream_type = 'INT'
         last_string_literal = None
+        cur_head_var[0] = None
+        cur_head_const[0] = None
 
     def emit_exit_sink():
         asm.emit(b'\x48\x89\xc7', 'mov rdi, rax ; custom exit code')
@@ -1465,6 +1522,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
             asm.emit(b'\xc5\xfe\x6f\x00', 'vmovdqu ymm0, [rax] ; AVX2 256-bit load')
         stream_type = 'INT'
         last_string_literal = None
+        cur_head_var[0] = None
+        cur_head_const[0] = None
 
     def emit_mem_write(op_tok, addr_tok):
         if addr_tok.type == 'IDENT':
@@ -1511,6 +1570,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
         asm.call(f'sub_{name_tok.val}')
         stream_type = 'INT'
         last_string_literal = None
+        cur_head_var[0] = None
+        cur_head_const[0] = None
 
     def emit_load_reg_keep_flags(reg_name, tok):
         """Loads INT or IDENT into rax/rbx WITHOUT modifying RFLAGS (for cmovcc)."""
@@ -1570,6 +1631,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
         asm.syscall()
         stream_type = 'INT'
         last_string_literal = None
+        cur_head_var[0] = None
+        cur_head_const[0] = None
 
     def parse_syscall_from_stream():
         sys_tok = consume('$$')
@@ -1587,12 +1650,14 @@ def compile_source(source_code, safe=False, win32_pe=False):
         if not s_text:
             return
         off = add_rodata_string(s_text.encode('utf-8'))
+        asm.emit(b'\x56', 'push rsi ; preserve pinned rsi')
         asm.lea_rip_rodata(off, f"; '{s_text.replace(chr(10), '\\\\n')[:20]}'")
         asm.emit(b'\x48\x8b\x10', 'mov rdx, [rax] ; len')
         asm.emit(b'\x48\x8d\x70\x08', 'lea rsi, [rax + 8] ; buf')
         asm.emit(b'\x48\xc7\xc7\x01\x00\x00\x00', 'mov rdi, 1 ; stdout')
         asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; sys_write')
         asm.syscall()
+        asm.emit(b'\x5e', 'pop rsi ; restore pinned rsi')
 
     def emit_sink(sink_tok):
         nonlocal needs_print_int, needs_print_int_raw
@@ -1629,13 +1694,13 @@ def compile_source(source_code, safe=False, win32_pe=False):
                         emit_write_rodata(seg)
                 asm.emit(b'\x58', 'pop rax ; restore string ptr')
             else:
-                asm.emit(b'\x50', 'push rax ; preserve string ptr')
+                asm.emit(b'\x50\x56', 'push rax; push rsi ; preserve string ptr & rsi')
                 asm.emit(b'\x48\x8b\x10', 'mov rdx, [rax] ; len')
                 asm.emit(b'\x48\x8d\x70\x08', 'lea rsi, [rax + 8] ; buf')
                 asm.emit(b'\x48\xc7\xc7\x01\x00\x00\x00', 'mov rdi, 1 ; stdout')
                 asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; sys_write')
                 asm.syscall()
-                asm.emit(b'\x58', 'pop rax ; restore string ptr')
+                asm.emit(b'\x5e\x58', 'pop rsi; pop rax ; restore rsi & string ptr')
         else:
             raise TypeError(f"Cannot route unknown stream type to $ sink at line {sink_tok.line}:{sink_tok.col}")
 
@@ -2023,6 +2088,75 @@ def compile_source(source_code, safe=False, win32_pe=False):
                     while pos < pos_end:
                         consume()
                     return
+
+        # Phase 3: Constant-Trip Full Unrolling (1 <= K <= 16) + 4x Countdown Unrolling
+        if cmp_tok.val == '>' and cmp_val_tok.type == 'INT' and cmp_val_tok.val == 0:
+            scan = pos
+            body_raw = []
+            ok_flat = True
+            while scan < len(tokens) and tokens[scan].type != ']':
+                st = tokens[scan]
+                if st.type in ('[', '?', '@', '::', '->', '$$', '$', '!$', '!!'):
+                    ok_flat = False
+                    break
+                if st.type not in ('|', 'NEWLINE'):
+                    body_raw.append(st)
+                scan += 1
+            if (
+                ok_flat and scan < len(tokens) and tokens[scan].type == ']'
+                and len(body_raw) >= 6
+                and body_raw[-5].type == 'IDENT' and body_raw[-4].type == '-'
+                and body_raw[-3].type == 'INT' and body_raw[-3].val == 1
+                and body_raw[-2].type == '>' and body_raw[-1].type == 'IDENT' and body_raw[-1].val == body_raw[-5].val
+            ):
+                k_tok = body_raw[-5]
+                inner_body = body_raw[:-5]
+                k_reads_inner = any(tk.type == 'IDENT' and tk.val == k_tok.val for tk in inner_body)
+                trip_k = const_var_vals.get(k_tok.val)
+                pos_end = scan + 1
+                # Full unroll for small constant trip count (e.g. 9 > k; k | @ [ > 0 : ... ])
+                if not k_reads_inner and trip_k is not None and 1 <= trip_k <= 16 and cur_head_var[0] == k_tok.val:
+                    for _ in range(trip_k):
+                        divmod_cache[0] = None
+                        emit_inline_sequence(inner_body)
+                    asm.emit(b'\x31\xc0', 'xor eax, eax ; unrolled trip done')
+                    store_symbol(k_tok, 'INT')
+                    divmod_cache[0] = None
+                    const_var_vals.clear()
+                    opt_stats['full_unroll'] += 1
+                    while pos < pos_end:
+                        consume()
+                    return
+                # 4x countdown loop unrolling for larger flat loops (e.g. 286-limb 1000! inner loop)
+                if len(body_raw) <= 24:
+                    divmod_cache[0] = None
+                    const_var_vals.clear()
+                    lbl_u4_top = gen_label('u4_top')
+                    lbl_u4_tail = gen_label('u4_tail')
+                    lbl_u4_tcond = gen_label('u4_tcond')
+                    asm.emit(b'\x48\x83\xf8\x04', 'cmp rax, 4')
+                    asm.j_cond(0x8C, lbl_u4_tcond, 'jl')
+                    asm.label(lbl_u4_top)
+                    for _ in range(4):
+                        divmod_cache[0] = None
+                        emit_inline_sequence(body_raw)
+                    asm.emit(b'\x48\x83\xf8\x04', 'cmp rax, 4')
+                    asm.j_cond(0x8D, lbl_u4_top, 'jge')
+                    asm.jmp(lbl_u4_tcond)
+                    asm.label(lbl_u4_tail)
+                    divmod_cache[0] = None
+                    emit_inline_sequence(body_raw)
+                    asm.label(lbl_u4_tcond)
+                    asm.emit(b'\x48\x85\xc0', 'test rax, rax')
+                    asm.j_cond(0x8F, lbl_u4_tail, 'jg')
+                    divmod_cache[0] = None
+                    opt_stats['unroll_4x'] += 1
+                    while pos < pos_end:
+                        consume()
+                    return
+
+        divmod_cache[0] = None
+        const_var_vals.clear()
 
         # Phase 2: Loop Inversion — jump to condition at bottom to eliminate
         # the unconditional back-edge jmp from every iteration.

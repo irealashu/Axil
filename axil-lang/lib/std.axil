@@ -1,0 +1,43 @@
+# ============================================================================
+# Axil Standard Runtime Library (axil-lang/lib/std.axil) — Zero Dependencies
+# Import with: << "lib/std.axil"
+# ============================================================================
+
+# Core struct offset maps (compile-time zero-cost)
+::Slice {
+  ptr:  0,
+  len:  8,
+  cap:  16,
+  size: 24
+}
+
+::Node {
+  next: 0,
+  val:  8,
+  size: 16
+}
+
+# Branchless math helpers (auto-inlined & cmovcc lowered)
+::abs [
+  ? [ < 0 : * -1 | + 0 ]
+]
+
+::is_even [
+  & 1 | !
+]
+
+::is_odd [
+  & 1
+]
+
+# Dynamic memory page allocation via 6-arg sys_mmap (Linux) / VirtualAlloc (Win64)
+# Usage: -> alloc_page > buf
+::alloc_page [
+  9 | $$ (0, 4096, 3, 34, -1, 0)
+]
+
+# Hardware atomic increment on address in RAX (returns old value)
+# Usage: ptr | -> atomic_inc
+::atomic_inc [
+  +! 1
+]
