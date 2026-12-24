@@ -281,6 +281,60 @@ def compile_wasm32(tokens):
             body.extend(_wasm_local_get(0) + _wasm_i64_const(1) + b'\x7D' + _wasm_local_set(0))
         stream_type[0] = 'INT'
 
+    def emit_mem_read(op):
+        if op == '[1':
+            emit(b'\x48\x0F\xB6\x00')
+        elif op == '[4':
+            emit(b'\x8B\x00')
+        elif op == '[8':
+            emit(b'\x48\x8B\x00')
+        elif op == '[32':
+            emit(b'\xC5\xFE\x6F\x00')
+        stream_type[0] = 'INT'
+
+    def emit_mem_write(op, addr_tok):
+        # Use volatile rcx as write address so non-volatile rdi stays safe for pinned vars!
+        if addr_tok.type == 'IDENT':
+            load_var_to(1, addr_tok)  # rcx = reg_bits 1
+        elif addr_tok.type == 'INT':
+            v = addr_tok.val
+            if 0 <= v <= 0xFFFFFFFF:
+                emit(b'\xB9' + struct.pack('<I', v))
+            else:
+                emit(b'\x48\xB9' + struct.pack('<q', v))
+        if op == ']1':
+            emit(b'\x88\x01')
+        elif op == ']4':
+            emit(b'\x89\x01')
+        elif op == ']8':
+            emit(b'\x48\x89\x01')
+        elif op == ']32':
+            emit(b'\xC5\xFE\x7F\x01')
+
+    def emit_win_syscall():
+        # Portable lowering of Linux sys_mmap (9 | $$ (addr, len, ...)) -> Win32 VirtualAlloc!
+        consume('$$')
+        consume('(')
+        args = []
+        while peek() and peek().type != ')':
+            if peek().type == ',':
+                consume(',')
+                continue
+            args.append(consume())
+        consume(')')
+        if len(args) >= 2:
+            # VirtualAlloc(NULL, dwSize=rdx, MEM_COMMIT|MEM_RESERVE=0x3000, PAGE_READWRITE=0x04)
+            emit(b'\x31\xC9')  # xor ecx, ecx
+            sz_tok = args[1]
+            if sz_tok.type == 'INT':
+                emit(b'\x48\xBA' + struct.pack('<q', sz_tok.val))
+            elif sz_tok.type == 'IDENT':
+                load_var_to(2, sz_tok)  # rdx = reg_bits 2
+            emit(b'\x41\xB8\x00\x30\x00\x00')  # mov r8d, 0x3000
+            emit(b'\x41\xB9\x04\x00\x00\x00')  # mov r9d, 0x04
+            call_iat(IAT_VIRTUALALLOC_RVA)
+            stream_type[0] = 'INT'
+
     def emit_sink():
         if stream_type[0] == 'STRING':
             # ptr = acc as i32, len = (acc >> 32) as i32
@@ -588,18 +642,19 @@ def compile_windows_pe32plus(tokens):
 
     # --- Build .rdata layout (Import Table + strings) ---
     # 0x00: IDT[0] (kernel32.dll, 20B) + IDT[1] null (20B) = 40B
-    # 0x28: ILT (4 * 8 = 32B: GetStdHandle, WriteFile, ExitProcess, 0)
-    # 0x48: IAT (4 * 8 = 32B: patched by Windows loader)
-    # 0x68: Hint/Name table + "kernel32.dll\0"
+    # 0x28: ILT (5 * 8 = 40B: GetStdHandle, WriteFile, ExitProcess, VirtualAlloc, 0)
+    # 0x50: IAT (5 * 8 = 40B: patched by Windows loader)
+    # 0x78: Hint/Name table + "kernel32.dll\0"
     ILT_OFF = 0x28
-    IAT_OFF = 0x48
+    IAT_OFF = 0x50
     IAT_GETSTDHANDLE_RVA = RDATA_RVA + IAT_OFF + 0
     IAT_WRITEFILE_RVA = RDATA_RVA + IAT_OFF + 8
     IAT_EXITPROCESS_RVA = RDATA_RVA + IAT_OFF + 16
+    IAT_VIRTUALALLOC_RVA = RDATA_RVA + IAT_OFF + 24
 
-    rdata = bytearray(0x68)
+    rdata = bytearray(0x78)
     hn_rvas = []
-    for name in ('GetStdHandle', 'WriteFile', 'ExitProcess'):
+    for name in ('GetStdHandle', 'WriteFile', 'ExitProcess', 'VirtualAlloc'):
         hn_rvas.append(RDATA_RVA + len(rdata))
         rdata.extend(struct.pack('<H', 0))  # Hint
         rdata.extend(name.encode('ascii') + b'\x00')
@@ -678,14 +733,16 @@ def compile_windows_pe32plus(tokens):
     needs_print_int = [False]
     needs_write_str = [False]
 
-    # Pin the 4 hottest variables to Microsoft x64 non-volatile registers R12..R15.
-    # Windows APIs (GetStdHandle, WriteFile, ExitProcess) preserve R12..R15.
+    # Pin the 6 hottest variables to Microsoft x64 non-volatile registers:
+    # R12 (12), R13 (13), R14 (14), R15 (15), RSI (6), RDI (7).
+    # All 6 are non-volatile in Win64 ABI (preserved across kernel32.dll calls).
+    WIN64_PIN_POOL = [12, 13, 14, 15, 6, 7]
     ref_counts = {}
     for ti, tk in enumerate(tokens):
         if tk.type == 'IDENT':
             ref_counts[tk.val] = ref_counts.get(tk.val, 0) + 1
-    hot_vars = [k for k, _ in sorted(ref_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]]
-    pinned = {name: 12 + idx for idx, name in enumerate(hot_vars)}
+    hot_vars = [k for k, _ in sorted(ref_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:len(WIN64_PIN_POOL)]]
+    pinned = {name: WIN64_PIN_POOL[idx] for idx, name in enumerate(hot_vars)}
 
     def gen_lbl(pfx='L'):
         lbl_id[0] += 1
@@ -698,8 +755,11 @@ def compile_windows_pe32plus(tokens):
         else:
             symbols[name] = (symbols[name][0], typ)
         if name in pinned:
-            ext = pinned[name] - 8
-            emit(bytes([0x49, 0x89, 0xC0 | ext]))  # mov r12..r15, rax
+            rn = pinned[name]
+            if rn >= 8:
+                emit(bytes([0x49, 0x89, 0xC0 | (rn - 8)]))  # mov r12..r15, rax
+            else:
+                emit(bytes([0x48, 0x89, 0xC0 | rn]))        # mov rsi/rdi, rax
         else:
             off = symbols[name][0]
             emit(b'\x48\x89\x85' + struct.pack('<i', -off))  # mov [rbp - off], rax
@@ -709,8 +769,11 @@ def compile_windows_pe32plus(tokens):
             raise NameError(f"Undefined identifier '{tok.val}' at line {tok.line}:{tok.col}")
         off, typ = symbols[tok.val]
         if tok.val in pinned:
-            ext = pinned[tok.val] - 8
-            emit(bytes([0x4C, 0x89, 0xC0 | (ext << 3) | reg_bits]))  # mov rax/rbx, r12..r15
+            rn = pinned[tok.val]
+            if rn >= 8:
+                emit(bytes([0x4C, 0x89, 0xC0 | ((rn - 8) << 3) | reg_bits]))
+            else:
+                emit(bytes([0x48, 0x89, 0xC0 | (rn << 3) | reg_bits]))
         else:
             emit(bytes([0x48, 0x8B, 0x85 | (reg_bits << 3)]) + struct.pack('<i', -off))
         return typ
@@ -778,8 +841,11 @@ def compile_windows_pe32plus(tokens):
                 emit(b'\x48\x39\xD8')
         elif tok.type == 'IDENT':
             if tok.val in pinned:
-                ext = pinned[tok.val] - 8
-                emit(bytes([0x4C, 0x39, 0xC0 | (ext << 3)]))  # cmp rax, r12..r15
+                rn = pinned[tok.val]
+                if rn >= 8:
+                    emit(bytes([0x4C, 0x39, 0xC0 | ((rn - 8) << 3)]))
+                else:
+                    emit(bytes([0x48, 0x39, 0xC0 | (rn << 3)]))
             else:
                 load_var_to(3, tok)
                 emit(b'\x48\x39\xD8')
@@ -842,21 +908,36 @@ def compile_windows_pe32plus(tokens):
                 emit(bytes([0x48, 0xC1, 0xE0, v])); stream_type[0] = 'INT'; return
             elif op == '>>' and 0 <= v <= 63:
                 emit(bytes([0x48, 0xC1, 0xF8, v])); stream_type[0] = 'INT'; return
-        # Fast direct reg-to-reg encodings for pinned R12..R15
+        # Fast direct reg-to-reg encodings for pinned R12..R15, RSI, RDI
         if tok.type == 'IDENT' and tok.val in pinned and op in ('+', '-', '*', '&', '||', '^'):
-            ext = pinned[tok.val] - 8
-            if op == '+':
-                emit(bytes([0x4C, 0x01, 0xC0 | (ext << 3)]))
-            elif op == '-':
-                emit(bytes([0x4C, 0x29, 0xC0 | (ext << 3)]))
-            elif op == '*':
-                emit(bytes([0x49, 0x0F, 0xAF, 0xC0 | ext]))
-            elif op == '&':
-                emit(bytes([0x4C, 0x21, 0xC0 | (ext << 3)]))
-            elif op == '||':
-                emit(bytes([0x4C, 0x09, 0xC0 | (ext << 3)]))
-            elif op == '^':
-                emit(bytes([0x4C, 0x31, 0xC0 | (ext << 3)]))
+            rn = pinned[tok.val]
+            if rn >= 8:
+                ext = rn - 8
+                if op == '+':
+                    emit(bytes([0x4C, 0x01, 0xC0 | (ext << 3)]))
+                elif op == '-':
+                    emit(bytes([0x4C, 0x29, 0xC0 | (ext << 3)]))
+                elif op == '*':
+                    emit(bytes([0x49, 0x0F, 0xAF, 0xC0 | ext]))
+                elif op == '&':
+                    emit(bytes([0x4C, 0x21, 0xC0 | (ext << 3)]))
+                elif op == '||':
+                    emit(bytes([0x4C, 0x09, 0xC0 | (ext << 3)]))
+                elif op == '^':
+                    emit(bytes([0x4C, 0x31, 0xC0 | (ext << 3)]))
+            else:
+                if op == '+':
+                    emit(bytes([0x48, 0x01, 0xC0 | (rn << 3)]))
+                elif op == '-':
+                    emit(bytes([0x48, 0x29, 0xC0 | (rn << 3)]))
+                elif op == '*':
+                    emit(bytes([0x48, 0x0F, 0xAF, 0xC0 | rn]))
+                elif op == '&':
+                    emit(bytes([0x48, 0x21, 0xC0 | (rn << 3)]))
+                elif op == '||':
+                    emit(bytes([0x48, 0x09, 0xC0 | (rn << 3)]))
+                elif op == '^':
+                    emit(bytes([0x48, 0x31, 0xC0 | (rn << 3)]))
             stream_type[0] = 'INT'
             return
         emit_val_rbx(tok)
@@ -894,6 +975,60 @@ def compile_windows_pe32plus(tokens):
         elif op == '--':
             emit(b'\x48\xFF\xC8')
         stream_type[0] = 'INT'
+
+    def emit_mem_read(op):
+        if op == '[1':
+            emit(b'\x48\x0F\xB6\x00')
+        elif op == '[4':
+            emit(b'\x8B\x00')
+        elif op == '[8':
+            emit(b'\x48\x8B\x00')
+        elif op == '[32':
+            emit(b'\xC5\xFE\x6F\x00')
+        stream_type[0] = 'INT'
+
+    def emit_mem_write(op, addr_tok):
+        # Use volatile rcx as write address so non-volatile rdi stays safe for pinned vars!
+        if addr_tok.type == 'IDENT':
+            load_var_to(1, addr_tok)  # rcx = reg_bits 1
+        elif addr_tok.type == 'INT':
+            v = addr_tok.val
+            if 0 <= v <= 0xFFFFFFFF:
+                emit(b'\xB9' + struct.pack('<I', v))
+            else:
+                emit(b'\x48\xB9' + struct.pack('<q', v))
+        if op == ']1':
+            emit(b'\x88\x01')
+        elif op == ']4':
+            emit(b'\x89\x01')
+        elif op == ']8':
+            emit(b'\x48\x89\x01')
+        elif op == ']32':
+            emit(b'\xC5\xFE\x7F\x01')
+
+    def emit_win_syscall():
+        # Portable lowering of Linux sys_mmap (9 | $$ (addr, len, ...)) -> Win32 VirtualAlloc!
+        consume('$$')
+        consume('(')
+        args = []
+        while peek() and peek().type != ')':
+            if peek().type == ',':
+                consume(',')
+                continue
+            args.append(consume())
+        consume(')')
+        if len(args) >= 2:
+            # VirtualAlloc(NULL, dwSize=rdx, MEM_COMMIT|MEM_RESERVE=0x3000, PAGE_READWRITE=0x04)
+            emit(b'\x31\xC9')  # xor ecx, ecx
+            sz_tok = args[1]
+            if sz_tok.type == 'INT':
+                emit(b'\x48\xBA' + struct.pack('<q', sz_tok.val))
+            elif sz_tok.type == 'IDENT':
+                load_var_to(2, sz_tok)  # rdx = reg_bits 2
+            emit(b'\x41\xB8\x00\x30\x00\x00')  # mov r8d, 0x3000
+            emit(b'\x41\xB9\x04\x00\x00\x00')  # mov r9d, 0x04
+            call_iat(IAT_VIRTUALALLOC_RVA)
+            stream_type[0] = 'INT'
 
     def emit_sink():
         if stream_type[0] == 'STRING':
@@ -1085,6 +1220,73 @@ def compile_windows_pe32plus(tokens):
                 label(lbl_skip)
                 return
 
+        # 1b. AVX2 256-Bit Auto-Vectorization for Contiguous i64 Array Sum Loops:
+        #     @ [ > 0 : ptr | [8 | + s > s | ptr | + 8 > ptr | n | - 1 > n ]
+        #     Processes 4 x 64-bit integers per clock cycle using vpaddq ymm0, ymm0, [rcx]!
+        if (
+            not has_nested
+            and cmp_tok.val == '>' and cmp_val.type == 'INT' and cmp_val.val == 0
+            and len(flat) == 16
+            and flat[0].type == 'IDENT' and flat[1].type == '[8'
+            and flat[2].type == '+' and flat[3].type == 'IDENT'
+            and flat[4].type == '>' and flat[5].type == 'IDENT' and flat[5].val == flat[3].val
+            and flat[6].type == 'IDENT' and flat[6].val == flat[0].val
+            and flat[7].type == '+' and flat[8].type == 'INT' and flat[8].val == 8
+            and flat[9].type == '>' and flat[10].type == 'IDENT' and flat[10].val == flat[0].val
+            and flat[11].type == 'IDENT' and flat[12].type == '-' and flat[13].type == 'INT' and flat[13].val == 1
+            and flat[14].type == '>' and flat[15].type == 'IDENT' and flat[15].val == flat[11].val
+            and flat[0].val in symbols and flat[3].val in symbols and flat[11].val in symbols
+        ):
+            ptr_tok, sum_tok, n_tok = flat[0], flat[3], flat[11]
+            lbl_avx_top = gen_lbl('avx_top')
+            lbl_avx_red = gen_lbl('avx_red')
+            lbl_avx_tail = gen_lbl('avx_tail')
+            lbl_avx_tcond = gen_lbl('avx_tcond')
+            # Load ptr into rcx, count is already in rax
+            load_var_to(1, ptr_tok)             # mov rcx, ptr
+            emit(b'\xC5\xFD\xEF\xC0')           # vpxor ymm0, ymm0, ymm0
+            emit(b'\x48\x83\xF8\x04')           # cmp rax, 4
+            j_cond(0x8C, lbl_avx_tcond)         # jl tail_cond
+            label(lbl_avx_top)
+            emit(b'\xC5\xFD\xD4\x01')           # vpaddq ymm0, ymm0, ymmword [rcx]
+            emit(b'\x48\x83\xC1\x20')           # add rcx, 32
+            emit(b'\x48\x83\xE8\x04')           # sub rax, 4
+            emit(b'\x48\x83\xF8\x04')           # cmp rax, 4
+            j_cond(0x8D, lbl_avx_top)           # jge avx_top
+            # Horizontal reduction of ymm0 (4 x i64) -> rbx, add to sum_tok
+            label(lbl_avx_red)
+            emit(b'\x50')                       # push rax (remaining count)
+            emit(b'\xC4\xE3\x7D\x39\xC1\x01')   # vextracti128 xmm1, ymm0, 1
+            emit(b'\xC5\xF9\xD4\xC1')           # vpaddq xmm0, xmm0, xmm1
+            emit(b'\xC5\xF9\x70\xC8\x4E')       # vpshufd xmm1, xmm0, 0x4E
+            emit(b'\xC5\xF9\xD4\xC1')           # vpaddq xmm0, xmm0, xmm1
+            emit(b'\xC4\xE1\xF9\x7E\xC0')       # vmovq rax, xmm0
+            emit(b'\xC5\xF8\x77')               # vzeroupper
+            emit_binop('+', sum_tok)
+            store_var(sum_tok.val, 'INT')
+            # Write back updated ptr (rcx) and remaining count
+            emit(b'\x48\x89\xC8')               # mov rax, rcx
+            store_var(ptr_tok.val, 'INT')
+            emit(b'\x58')                       # pop rax (remaining count)
+            store_var(n_tok.val, 'INT')
+            jmp(lbl_avx_tcond)
+            # Scalar tail for remaining 0..3 elements
+            label(lbl_avx_tail)
+            load_var_to(0, ptr_tok)
+            emit_mem_read('[8')
+            emit_binop('+', sum_tok)
+            store_var(sum_tok.val, 'INT')
+            load_var_to(0, ptr_tok)
+            emit(b'\x48\x83\xC0\x08')
+            store_var(ptr_tok.val, 'INT')
+            load_var_to(0, n_tok)
+            emit(b'\x48\xFF\xC8')
+            store_var(n_tok.val, 'INT')
+            label(lbl_avx_tcond)
+            emit(b'\x48\x85\xC0')
+            j_cond(0x8F, lbl_avx_tail)
+            return
+
         def emit_flat_body(seq):
             fi = 0
             while fi < len(seq):
@@ -1095,6 +1297,10 @@ def compile_windows_pe32plus(tokens):
                     emit_binop(bt.type, seq[fi + 1]); fi += 2
                 elif bt.type in UNARY_OPS:
                     emit_unop(bt.type); fi += 1
+                elif bt.type in MEM_READ_OPS:
+                    emit_mem_read(bt.type); fi += 1
+                elif bt.type in MEM_WRITE_OPS:
+                    emit_mem_write(bt.type, seq[fi + 1]); fi += 2
                 elif bt.type == '>':
                     store_var(seq[fi + 1].val, stream_type[0]); fi += 2
                 else:
@@ -1193,6 +1399,13 @@ def compile_windows_pe32plus(tokens):
                     emit_binop(op_t.type, consume())
                 elif nxt.type in UNARY_OPS:
                     emit_unop(consume().type)
+                elif nxt.type in MEM_READ_OPS:
+                    emit_mem_read(consume().type)
+                elif nxt.type in MEM_WRITE_OPS:
+                    op_t = consume()
+                    emit_mem_write(op_t.type, consume())
+                elif nxt.type == '$$':
+                    emit_win_syscall()
                 elif nxt.type == '?':
                     compile_branch()
                 elif nxt.type == '@':
@@ -1318,7 +1531,7 @@ def compile_windows_pe32plus(tokens):
     # DataDirectory[1] = Import Table (offset 112 + 8 = 120)
     struct.pack_into('<II', opt, 120, RDATA_RVA, 40)
     # DataDirectory[12] = IAT (offset 112 + 12*8 = 208)
-    struct.pack_into('<II', opt, 208, RDATA_RVA + IAT_OFF, 32)
+    struct.pack_into('<II', opt, 208, RDATA_RVA + IAT_OFF, 40)
 
     # Section Headers (40B each)
     sec_text = struct.pack('<8sIIIIIIHHI',

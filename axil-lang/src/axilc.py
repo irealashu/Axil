@@ -47,13 +47,15 @@ IR_NAMES = {
     IR_LOOP: 'LOOP', IR_SINK: 'SINK',
 }
 
-# Physical callee-saved registers pinned for hot variables V0..V3 (R12..R15).
-# Untouched by print_int (uses r8/r9), pow_int (uses rbx), and $$ syscalls.
+# Physical registers pinned for hot variables V0..V5 (R12..R15, plus R8..R9 when
+# no 5-6 arg $$ syscall is present; print_int saves/restores r8 & r9).
 PINNED_REGS = [
     ('r12', 12),
     ('r13', 13),
     ('r14', 14),
     ('r15', 15),
+    ('r8',  8),
+    ('r9',  9),
 ]
 BUILTIN_SYMS = {'arg1', 'arg2', 'arg3', 'argc'}
 
@@ -236,14 +238,30 @@ def analyze_program(tokens):
         if can_reach(sname, sname):
             recursive_subs.add(sname)
 
-    # Pin the top-N hottest variables (by reference count) to R12..R15.
+    # Detect whether any 5- or 6-arg $$ syscall appears (which uses r8/r9)
+    uses_6arg_sys = False
+    for idx_t, tk in enumerate(tokens):
+        if tk.type == '$$' and idx_t + 1 < n and tokens[idx_t + 1].type == '(':
+            k = idx_t + 2
+            argc_s = 0
+            while k < n and tokens[k].type != ')':
+                if tokens[k].type != ',':
+                    argc_s += 1
+                k += 1
+            if argc_s > 4:
+                uses_6arg_sys = True
+                break
+
+    reg_pool = PINNED_REGS[:4] if uses_6arg_sys else PINNED_REGS
+
+    # Pin the top-N hottest variables (by reference count) to R12..R15 (+ R8..R9).
     # Deterministic tie-breaking by first_def keeps builds reproducible.
     candidates = sorted(
         ref_count.items(),
         key=lambda kv: (-kv[1], first_def.get(kv[0], 0), kv[0]),
     )
     pinned_map = {}
-    for (var_name, _cnt), (rname, rnum) in zip(candidates, PINNED_REGS):
+    for (var_name, _cnt), (rname, rnum) in zip(candidates, reg_pool):
         pinned_map[var_name] = (rname, rnum)
 
     # Phase 2: Collect small pure leaf subroutines eligible for inlining (<24B, no control flow/syscalls/calls)
@@ -634,10 +652,103 @@ class Assembler:
         return bytes(self.code)
 
 
+def check_safety(tokens):
+    """
+    Compile-time static safety & type checker (--strict):
+      - Catches static division/modulo by literal 0
+      - Catches arithmetic/bitwise ops on STRING-typed variables
+      - Catches use-before-init variables (outside forward ::sub bodies)
+      - Warns on invariant loop conditions (potential infinite loop)
+    Returns list of error strings (empty if clean).
+    """
+    errors = []
+    defined = set(BUILTIN_SYMS)
+    var_types = {k: 'INT' for k in BUILTIN_SYMS}
+    cur_type = 'INT'
+    arith_ops = {'+', '-', '*', '/', '%', '&', '||', '^', '<<', '>>', '**'}
+    i = 0
+    n = len(tokens)
+    in_sub = 0
+    while i < n:
+        t = tokens[i]
+        tt = t.type
+        if tt == '::':
+            in_sub += 1
+            i += 3
+            continue
+        if tt == '[' and in_sub > 0:
+            in_sub += 1
+            i += 1
+            continue
+        if tt == ']' and in_sub > 0:
+            in_sub -= 1
+            i += 1
+            continue
+        if tt in ('/', '%') and i + 1 < n and tokens[i + 1].type == 'INT' and tokens[i + 1].val == 0:
+            errors.append(f"Static safety error at line {t.line}:{t.col}: division/modulo by literal zero")
+        if tt in arith_ops and i + 1 < n:
+            if cur_type == 'STRING':
+                errors.append(f"Static type error at line {t.line}:{t.col}: arithmetic '{tt}' applied to STRING stream")
+            rhs = tokens[i + 1]
+            if rhs.type == 'IDENT' and var_types.get(rhs.val) == 'STRING':
+                errors.append(f"Static type error at line {rhs.line}:{rhs.col}: arithmetic '{tt}' with STRING variable '{rhs.val}'")
+            cur_type = 'INT'
+            i += 2
+            continue
+        if tt == 'STRING':
+            cur_type = 'STRING'
+        elif tt == 'INT':
+            cur_type = 'INT'
+        elif tt == '>' and i + 1 < n and tokens[i + 1].type == 'IDENT':
+            pi = i - 1
+            while pi >= 0 and tokens[pi].type == 'NEWLINE':
+                pi -= 1
+            if not (pi >= 0 and tokens[pi].type == '['):
+                vname = tokens[i + 1].val
+                defined.add(vname)
+                var_types[vname] = cur_type
+                i += 2
+                continue
+        elif tt == 'IDENT':
+            if in_sub == 0 and t.val not in defined and t.val != '_':
+                # Allow subroutine names after '->' or '::'
+                prev = tokens[i - 1].type if i > 0 else None
+                if prev not in ('->', '::'):
+                    errors.append(f"Static safety error at line {t.line}:{t.col}: variable '{t.val}' used before initialization")
+            cur_type = var_types.get(t.val, 'INT')
+        elif tt == '@' and i + 1 < n and tokens[i + 1].type == '[':
+            # Check for invariant loop condition variable (if head var is IDENT)
+            pi = i - 1
+            while pi >= 0 and tokens[pi].type in ('|', 'NEWLINE'):
+                pi -= 1
+            if pi >= 0 and tokens[pi].type == 'IDENT':
+                loop_var = tokens[pi].val
+                j = i + 2
+                ld = 0
+                mutated = False
+                while j < n:
+                    if tokens[j].type == '[':
+                        ld += 1
+                    elif tokens[j].type == ']':
+                        if ld == 0:
+                            break
+                        ld -= 1
+                    elif tokens[j].type == '>' and j + 1 < n and tokens[j + 1].type == 'IDENT' and tokens[j + 1].val == loop_var:
+                        mutated = True
+                    elif tokens[j].type == '->':
+                        mutated = True
+                    j += 1
+                if not mutated:
+                    errors.append(f"Static safety error at line {t.line}:{t.col}: loop variable '{loop_var}' is never modified in '@' body (infinite loop)")
+        i += 1
+    return errors
+
+
 def emit_print_int_routine(asm, include_newline=True):
     prefix = 'pi' if include_newline else 'pir'
     name = 'print_int' if include_newline else 'print_int_raw'
     asm.label(name)
+    asm.emit(b'\x41\x50\x41\x51', 'push r8; push r9 ; preserve pinned regs')
     asm.emit(b'\x55', 'push rbp')
     asm.emit(b'\x48\x89\xe5', 'mov rbp, rsp')
     asm.emit(b'\x50', 'push rax ; preserve stream head')
@@ -688,6 +799,7 @@ def emit_print_int_routine(asm, include_newline=True):
     asm.emit(b'\x48\x83\xc4\x40', 'add rsp, 64')
     asm.emit(b'\x58', 'pop rax ; restore stream head')
     asm.emit(b'\x5d', 'pop rbp')
+    asm.emit(b'\x41\x59\x41\x58', 'pop r9; pop r8 ; restore pinned regs')
     asm.emit(b'\xc3', 'ret')
 
 
@@ -1931,6 +2043,7 @@ def main():
         print("  -o <binary>      Specify output binary name (default: <basename>)")
         print("  --target <t>     Target: linux-x86_64, wasm32, windows-x86_64, darwin-arm64, darwin-x86_64")
         print("  --safe           Inject compile-time hardware traps (div-by-zero, low-addr guard)")
+        print("  --strict         Run static safety & type checker (div0, type mismatch, use-before-init, infinite loop)")
         print("  --readelf        Decode and print ELF64 headers and segments")
         print("  --dump-asm       Print generated x86-64 assembly instructions")
         print("  --dump-ir        Print 32-bit Linear Stream IR, regalloc & recursion analysis")
@@ -1992,6 +2105,13 @@ def main():
         print("--- Lexical Token Stream ---")
         for tok in lex(src):
             print(f"  {tok}")
+
+    if '--strict' in flags:
+        strict_errs = check_safety(lex(src))
+        if strict_errs:
+            for e in strict_errs:
+                sys.stderr.write(f"{e}\n")
+            sys.exit(1)
 
     try:
         if target == 'linux-x86_64':
