@@ -180,6 +180,13 @@ def analyze_program(tokens):
             i += 2
             continue
         if tt == '>' and i + 1 < n and tokens[i + 1].type == 'IDENT':
+            # Distinguish store ('> ident') from comparison ('? [ > ident :' or '@ [ > ident :')
+            pi = i - 1
+            while pi >= 0 and tokens[pi].type == 'NEWLINE':
+                pi -= 1
+            if pi >= 0 and tokens[pi].type == '[':
+                i += 1
+                continue
             name = tokens[i + 1].val
             ir_idx = ir.emit(IR_STORE, dst=get_vreg(name), line=t.line)
             mark_def(name, ir_idx, cur_sub)
@@ -364,14 +371,20 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
 
     expanded = re.sub(r'::([A-Za-z_][A-Za-z0-9_]*)\s*\{([^}]*)\}', _collect_struct, expanded)
 
-    # 3. Substitute Name.field with integer literal offsets
+    # 3. Substitute Name.field with integer literal offsets (skipping string literals)
     if structs:
         def _sub_field(m):
-            sn, fn = m.group(1), m.group(2)
+            if m.group(1) is not None:
+                return m.group(1)  # double-quoted string literal: leave untouched
+            sn, fn = m.group(2), m.group(3)
             if sn in structs and fn in structs[sn]:
                 return str(structs[sn][fn])
             return m.group(0)
-        expanded = re.sub(r'\b([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\b', _sub_field, expanded)
+        expanded = re.sub(
+            r'("(?:[^"\\]|\\.)*")|\b([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\b',
+            _sub_field,
+            expanded,
+        )
 
     return expanded
 

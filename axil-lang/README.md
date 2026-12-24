@@ -32,7 +32,7 @@ bash bootstrap_test.sh
 | `bin/axilc_stage2` (compiled by `axilc_stage1`) | `28,734 B` | `d023c053761a0db72f9f487db88fc89b87391c19132df33908186fc639c3cf20` |
 | `bin/axilc_stage3` (compiled by `axilc_stage2`) | `28,734 B` | `d023c053761a0db72f9f487db88fc89b87391c19132df33908186fc639c3cf20` |
 
-`stage2 == stage3` (verified byte-for-bit identical fixed point).
+`stage2 == stage3` (verified bit-for-bit identical fixed point).
 
 ---
 

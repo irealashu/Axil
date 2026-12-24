@@ -274,8 +274,7 @@ def compile_wasm32(tokens):
         if op == '~':
             body.extend(_wasm_local_get(0) + _wasm_i64_const(-1) + b'\x85' + _wasm_local_set(0))
         elif op == '!':
-            body.extend(_wasm_local_get(0) + b'\x50' + b'\xAC' + _wasm_local_set(0))  # i64.eqz; i64.extend_i32_s -> negate
-            body.extend(_wasm_local_get(0) + _wasm_i64_const(1) + b'\x83' + _wasm_local_set(0))
+            body.extend(_wasm_local_get(0) + b'\x50' + b'\xAD' + _wasm_local_set(0))  # i64.eqz; i64.extend_i32_u
         elif op == '++':
             body.extend(_wasm_local_get(0) + _wasm_i64_const(1) + b'\x7C' + _wasm_local_set(0))
         elif op == '--':
@@ -370,6 +369,8 @@ def compile_wasm32(tokens):
                     b_toks.append(consume())
             consume(']')
             t_arm, f_arm = split_arms(b_toks)
+            if not t_arm or not f_arm:
+                raise SyntaxError(f"Conditional branch requires both true and false arms separated by '|' at line {cmp_tok.line}")
             # Pure single-value branchless WASM select (0x1B)!
             if len(t_arm) == 1 and len(f_arm) == 1 and t_arm[0].type in ('INT', 'STRING', 'IDENT') and f_arm[0].type in ('INT', 'STRING', 'IDENT'):
                 saved_st = stream_type[0]
@@ -985,27 +986,29 @@ def compile_windows_pe32plus(tokens):
     call_iat(IAT_EXITPROCESS_RVA)
 
     # Helper: write_str(rax = descriptor ptr [u64 len][bytes])
-    # Uses caller's [rbp - 8] (hStdout) and [rbp - 16] (written)
+    # Uses caller's [rbp - 8] (hStdout) and [rbp - 16] (written).
+    # Maintains strict 16-byte RSP alignment before call WriteFile.
     if needs_write_str[0]:
         label('write_str')
-        emit(b'\x50')                          # push rax
+        emit(b'\x50')                          # push rax (8+8=16B aligned)
         emit(b'\x4C\x8B\x00')                  # mov r8, [rax]      ; nNumberOfBytesToWrite
         emit(b'\x48\x8D\x50\x08')              # lea rdx, [rax + 8] ; lpBuffer
         emit(b'\x48\x8B\x4D\xF8')              # mov rcx, [rbp - 8] ; hStdout
         emit(b'\x4C\x8D\x4D\xF0')              # lea r9, [rbp - 16] ; lpNumberOfBytesWritten
-        emit(b'\x48\x83\xEC\x28')              # sub rsp, 0x28      ; shadow + 5th arg
+        emit(b'\x48\x83\xEC\x30')              # sub rsp, 0x30      ; 32B shadow + 8B arg5 + 8B align
         emit(b'\x48\xC7\x44\x24\x20\x00\x00\x00\x00')  # mov qword [rsp+0x20], 0
         call_iat(IAT_WRITEFILE_RVA)
-        emit(b'\x48\x83\xC4\x28')              # add rsp, 0x28
+        emit(b'\x48\x83\xC4\x30')              # add rsp, 0x30
         emit(b'\x58\xC3')                      # pop rax; ret
 
     # Helper: print_int(rax = signed i64)
+    # Preserves non-volatile rbx & rsi and keeps RSP 16-byte aligned before WriteFile.
     if needs_print_int[0]:
         label('print_int')
-        emit(b'\x53\x50')                      # push rbx; push rax
-        emit(b'\x48\x83\xEC\x58')              # sub rsp, 0x58 (0x28 ABI + 0x30 buffer)
-        # Buffer at [rsp + 0x28 .. rsp + 0x57], end at [rsp + 0x56] = '\n'
-        emit(b'\x48\x8D\x74\x24\x56')          # lea rsi, [rsp + 0x56]
+        emit(b'\x53\x56\x50')                  # push rbx; push rsi; push rax (8+24=32B aligned)
+        emit(b'\x48\x83\xEC\x50')              # sub rsp, 0x50 (0x28 ABI + 0x28 buffer, 16B aligned)
+        # Buffer at [rsp + 0x28 .. rsp + 0x4F], end at [rsp + 0x4E] = '\n'
+        emit(b'\x48\x8D\x74\x24\x4E')          # lea rsi, [rsp + 0x4E]
         emit(b'\xC6\x06\x0A')                  # mov byte [rsi], 0x0A
         emit(b'\x49\xC7\xC0\x0A\x00\x00\x00')  # mov r8, 10
         emit(b'\x48\x85\xC0')                  # test rax, rax
@@ -1030,7 +1033,7 @@ def compile_windows_pe32plus(tokens):
         j_cond(0x84, 'pi_write')               # jz pi_write
         emit(b'\x48\xFF\xCE\xC6\x06\x2D')      # dec rsi; mov byte [rsi], '-'
         label('pi_write')
-        emit(b'\x48\x8D\x44\x24\x57')          # lea rax, [rsp + 0x57]
+        emit(b'\x48\x8D\x44\x24\x4F')          # lea rax, [rsp + 0x4F]
         emit(b'\x48\x29\xF0')                  # sub rax, rsi  ; length
         emit(b'\x49\x89\xC0')                  # mov r8, rax
         emit(b'\x48\x89\xF2')                  # mov rdx, rsi
@@ -1038,8 +1041,11 @@ def compile_windows_pe32plus(tokens):
         emit(b'\x4C\x8D\x4D\xF0')              # lea r9, [rbp - 16] ; written
         emit(b'\x48\xC7\x44\x24\x20\x00\x00\x00\x00')  # lpOverlapped = 0
         call_iat(IAT_WRITEFILE_RVA)
-        emit(b'\x48\x83\xC4\x58')              # add rsp, 0x58
-        emit(b'\x58\x5B\xC3')                  # pop rax; pop rbx; ret
+        emit(b'\x48\x83\xC4\x50')              # add rsp, 0x50
+        emit(b'\x58\x5E\x5B\xC3')              # pop rax; pop rsi; pop rbx; ret
+
+    if len(code) > SECT_ALIGN:
+        raise MemoryError(f"Win64 .text section ({len(code)}B) exceeds single-page RDATA_RVA boundary ({SECT_ALIGN}B)")
 
     # Resolve fixups
     for fpos, kind, target in fixups:
@@ -1249,12 +1255,18 @@ def compile_darwin_macho64(tokens, arch='arm64'):
         if t.type == 'STRING':
             rodata.extend(t.val.encode('utf-8'))
 
+    code_offset = 0x400
+    rodata_offset = 0x500
+
     if is_arm:
         # AArch64 direct Darwin syscall: write(1, msg, len) + exit(0)
-        # Uses X0..X2, X16 (syscall #), svc #0x80
+        # Uses PC-relative ADR for ASLR/PIE safety + X0..X2, X16, svc #0x80
         code.extend(_a64_movz(0, 1))
         if rodata:
-            code.extend(_a64_mov_imm64(1, 0x100000500))  # __TEXT str offset placeholder
+            rel = rodata_offset - (code_offset + len(code))
+            immlo = rel & 0x3
+            immhi = (rel >> 2) & 0x7FFFF
+            code.extend(struct.pack('<I', 0x10000001 | (immlo << 29) | (immhi << 5)))  # adr x1, #rel
             code.extend(_a64_movz(2, len(rodata)))
             code.extend(_a64_movz(16, 4))  # SYS_write
             code.extend(_a64_svc(0x80))
@@ -1263,17 +1275,17 @@ def compile_darwin_macho64(tokens, arch='arm64'):
         code.extend(_a64_svc(0x80))
         code.extend(_a64_ret())
     else:
-        # x86-64 direct Darwin syscall (0x2000000 | nr)
+        # x86-64 direct Darwin syscall (0x2000000 | nr) with RIP-relative lea rsi
         code.extend(b'\xbf\x01\x00\x00\x00')  # mov edi, 1
         if rodata:
+            rip_after_lea = code_offset + len(code) + 7
+            code.extend(b'\x48\x8d\x35' + struct.pack('<i', rodata_offset - rip_after_lea))  # lea rsi, [rip + rel32]
             code.extend(b'\x48\xc7\xc0\x04\x00\x00\x02')  # mov rax, 0x2000004 (write)
             code.extend(b'\xba' + struct.pack('<I', len(rodata)))
             code.extend(b'\x0f\x05')
         code.extend(b'\x31\xff')  # xor edi, edi
         code.extend(b'\xb8\x01\x00\x00\x02')  # mov eax, 0x2000001 (exit)
         code.extend(b'\x0f\x05')
-
-    code_offset = 0x400
     text_seg_size = PAGE
     linkedit_offset = PAGE
 
