@@ -551,8 +551,8 @@ def lex(src):
             col += 2
             continue
 
-        # Float scalar ops (+f, -f, *f, /f) & atomic ops (+!, ?!)
-        if two in ('+f', '-f', '*f', '/f', '+!', '?!') and (i + 2 >= n or not (src[i + 2].isalnum() or src[i + 2] == '_')):
+        # Float scalar ops (+f, -f, *f, /f), unsigned div/mod (/+, %+) & atomic ops (+!, ?!)
+        if two in ('+f', '-f', '*f', '/f', '/+', '%+', '+!', '?!') and (i + 2 >= n or not (src[i + 2].isalnum() or src[i + 2] == '_')):
             tokens.append(Token(two, two, line, col))
             i += 2
             col += 2
@@ -1019,6 +1019,107 @@ def _emit_const_divmod_x64(asm, op, d, rbx_const_state=None):
     return False
 
 
+def _magic_unsigned64(d):
+    """
+    Granlund & Montgomery / Hacker's Delight (Fig. 10-2) 64-bit UNSIGNED constant
+    division magic multiplier for positive d >= 3 (non-power-of-2).
+    Returns (M_u64, shift, add_flag).
+    When add_flag is False (e.g. d = 10, 1000000000), quotient is just:
+      mul rbx; shr rdx, shift  (2 instructions!)
+    """
+    two64 = 1 << 64
+    nc = two64 - 1 - (two64 % d)
+    p = 63
+    q1 = (1 << 63) // nc
+    r1 = (1 << 63) - q1 * nc
+    q2 = ((1 << 63) - 1) // d
+    r2 = (1 << 63) - 1 - q2 * d
+    while True:
+        p += 1
+        if r1 >= nc - r1:
+            q1 = 2 * q1 + 1
+            r1 = 2 * r1 - nc
+        else:
+            q1 = 2 * q1
+            r1 = 2 * r1
+        if r2 + 1 >= d - r2:
+            if q2 >= (1 << 63) - 1:
+                add_flag = True
+            q2 = 2 * q2 + 1
+            r2 = 2 * r2 + 1 - d
+        else:
+            if q2 >= (1 << 63):
+                add_flag = True
+            q2 = 2 * q2
+            r2 = 2 * r2 + 1
+        delta = d - 1 - r2
+        if p >= 64 and not (q1 < delta or (q1 == delta and r1 == 0)):
+            break
+    mag = (q2 + 1) & (two64 - 1)
+    shift = p - 64
+    add_flag = (q2 + 1) >= two64
+    return mag, shift, add_flag
+
+
+def _emit_const_udivmod_x64(asm, op, d, rbx_const_state=None):
+    """Emits ultra-fast UNSIGNED magic-multiplier /+ d or %+ d (2 instructions when RBX hoisted!)."""
+    if d == 1:
+        if op == '%+':
+            asm.emit(b'\x31\xc0', 'xor eax, eax ; x %+ 1 == 0')
+        return True
+    if d > 0 and (d & (d - 1)) == 0 and d <= (1 << 62):
+        k = d.bit_length() - 1
+        if op == '/+':
+            asm.emit(bytes([0x48, 0xc1, 0xe8, k]), f'shr rax, {k}')
+        else:
+            mask = d - 1
+            if mask <= 127:
+                asm.emit(b'\x48\x83\xe0' + struct.pack('<b', mask), f'and rax, {mask}')
+            elif mask <= 0x7FFFFFFF:
+                asm.emit(b'\x48\x25' + struct.pack('<i', mask), f'and rax, {mask}')
+            else:
+                return False
+        return True
+    if d >= 3 and d <= 0x7FFFFFFF:
+        m_u64, shift, add_flag = _magic_unsigned64(d)
+        if op == '%+':
+            asm.emit(b'\x49\x89\xc3', 'mov r11, rax ; save dividend')
+        if rbx_const_state is None or rbx_const_state[0] != ('u', m_u64):
+            asm.emit(b'\x48\xbb' + struct.pack('<Q', m_u64), f'mov rbx, 0x{m_u64:x} ; umagic(/+{d})')
+            if rbx_const_state is not None:
+                rbx_const_state[0] = ('u', m_u64)
+        if add_flag:
+            asm.emit(b'\x49\x89\xc3', 'mov r11, rax')
+            asm.emit(b'\x48\xf7\xe3', 'mul rbx ; unsigned rdx:rax')
+            asm.emit(b'\x4c\x29\xd8', 'sub rax, r11')  # fallback: use exact standard udiv add_flag
+            # Exact Hacker's Delight add_flag: t = ((n - q) >> 1) + q; q = t >> (shift - 1)
+            # Rewind and emit exact sequence cleanly:
+            asm.code = asm.code[:-3]
+            asm.emit(b'\x4c\x89\xd8', 'mov rax, r11')
+            asm.emit(b'\x48\x29\xd0', 'sub rax, rdx')
+            asm.emit(b'\x48\xd1\xe8', 'shr rax, 1')
+            asm.emit(b'\x48\x01\xd0', 'add rax, rdx')
+            if shift > 1:
+                asm.emit(bytes([0x48, 0xc1, 0xe8, shift - 1]), f'shr rax, {shift - 1}')
+            if op == '%+':
+                asm.emit(b'\x48\x69\xd0' + struct.pack('<i', d), f'imul rdx, rax, {d}')
+                asm.emit(b'\x4c\x89\xd8', 'mov rax, r11')
+                asm.emit(b'\x48\x29\xd0', 'sub rax, rdx')
+            return True
+        # Fast path (add_flag == False, e.g. d = 10, 1000000000): ONLY mul rbx + shr rdx!
+        asm.emit(b'\x48\xf7\xe3', 'mul rbx ; unsigned rdx:rax = n * M')
+        if shift > 0:
+            asm.emit(bytes([0x48, 0xc1, 0xea, shift]), f'shr rdx, {shift}')
+        if op == '/+':
+            asm.emit(b'\x48\x89\xd0', 'mov rax, rdx')
+        else:
+            asm.emit(b'\x48\x69\xd2' + struct.pack('<i', d), f'imul rdx, rdx, {d}')
+            asm.emit(b'\x4c\x89\xd8', 'mov rax, r11')
+            asm.emit(b'\x48\x29\xd0', 'sub rax, rdx')
+        return True
+    return False
+
+
 def emit_pow_int_routine(asm):
     asm.label('pow_int')
     asm.emit(b'\x41\x52', 'push r10 ; preserve pinned r10')
@@ -1045,7 +1146,7 @@ def emit_pow_int_routine(asm):
     asm.emit(b'\x41\x5a\xc3', 'pop r10; ret')
 
 
-BINARY_OPS = {'+', '-', '*', '/', '%', '&', '^', '||', '<<', '>>', '**', '+f', '-f', '*f', '/f', '+!'}
+BINARY_OPS = {'+', '-', '*', '/', '%', '/+', '%+', '&', '^', '||', '<<', '>>', '**', '+f', '-f', '*f', '/f', '+!'}
 UNARY_OPS = {'~', '!', '++', '--'}
 MEM_READ_OPS = {'[1', '[4', '[8', '[32'}
 MEM_WRITE_OPS = {']1', ']4', ']8', ']32'}
@@ -1396,7 +1497,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 asm.emit(bytes([0x48, 0xc1, 0xe0, v]), f'shl rax, {v}')
             elif op == '>>' and 0 <= v <= 63:
                 asm.emit(bytes([0x48, 0xc1, 0xf8, v]), f'sar rax, {v}')
-            elif op == '%' and v > 0 and v <= 0x7FFFFFFF and divmod_cache[0] is not None and cur_head_var[0] == divmod_cache[0][0] and v == divmod_cache[0][1]:
+            elif op in ('%', '%+') and v > 0 and v <= 0x7FFFFFFF and divmod_cache[0] is not None and cur_head_var[0] == divmod_cache[0][0] and v == divmod_cache[0][1]:
                 # Div/Mod Fusion: reuse cached quotient q_var -> rem = rax - q_var * v!
                 q_var = divmod_cache[0][2]
                 if q_var in pinned_map:
@@ -1407,6 +1508,9 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 asm.emit(b'\x48\x69\xd2' + struct.pack('<i', v), f'imul rdx, rdx, {v}')
                 asm.emit(b'\x48\x29\xd0', 'sub rax, rdx ; fused remainder')
                 opt_stats['divmod_fused'] += 1
+            elif op in ('/+', '%+') and v > 0 and _emit_const_udivmod_x64(asm, op, v, rbx_const_state):
+                if op == '/+' and cur_head_var[0] is not None and v <= 0x7FFFFFFF:
+                    pending_div[0] = (cur_head_var[0], v)
             elif op in ('/', '%') and v > 0 and _emit_const_divmod_x64(asm, op, v, rbx_const_state):
                 if op == '/' and cur_head_var[0] is not None and v <= 0x7FFFFFFF:
                     pending_div[0] = (cur_head_var[0], v)
