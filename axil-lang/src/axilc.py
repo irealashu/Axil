@@ -2084,6 +2084,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
         lbl_skip = gen_label(f'sub_skip_{name_tok.val}')
         asm.jmp(lbl_skip)
         asm.label(f'sub_{name_tok.val}')
+        reset_bb_state()
         is_recursive = name_tok.val in recursive_subs
         save_vars = sorted(sub_writes.get(name_tok.val, ())) if is_recursive else []
         if is_recursive:
@@ -2099,6 +2100,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
         if not did_tco:
             asm.emit(b'\xc3', f'ret ; end ::{name_tok.val}')
         asm.label(lbl_skip)
+        reset_bb_state()
         stream_type = saved_type
 
     def compile_loop():
@@ -2152,6 +2154,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
                     asm.emit(b'\x31\xc0', 'xor eax, eax')
                     store_symbol(n_tok, 'INT')
                     asm.label(lbl_skip)
+                    reset_bb_state()
                     opt_stats['scev'] = opt_stats.get('scev', 0) + 1
                     # Advance cursor past ']'
                     while pos < pos_end:
