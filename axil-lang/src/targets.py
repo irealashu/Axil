@@ -1220,15 +1220,15 @@ def compile_windows_pe32plus(tokens):
                 label(lbl_skip)
                 return
 
-        # 1b. AVX2 256-Bit Auto-Vectorization for Contiguous i64 Array Sum Loops:
-        #     @ [ > 0 : ptr | [8 | + s > s | ptr | + 8 > ptr | n | - 1 > n ]
-        #     Processes 4 x 64-bit integers per clock cycle using vpaddq ymm0, ymm0, [rcx]!
+        # 1b. General AVX2 256-Bit Auto-Vectorization for Contiguous 64-Bit Array Reductions:
+        #     Supports +, ^, ||, &, and +f (IEEE-754 f64) at 4 x 64-bit elements per clock cycle!
+        #     Pattern: @ [ > 0 : ptr | [8 | <op> s > s | ptr | + 8 > ptr | n | - 1 > n ]
         if (
             not has_nested
             and cmp_tok.val == '>' and cmp_val.type == 'INT' and cmp_val.val == 0
             and len(flat) == 16
             and flat[0].type == 'IDENT' and flat[1].type == '[8'
-            and flat[2].type == '+' and flat[3].type == 'IDENT'
+            and flat[2].type in ('+', '^', '||', '&', '+f') and flat[3].type == 'IDENT'
             and flat[4].type == '>' and flat[5].type == 'IDENT' and flat[5].val == flat[3].val
             and flat[6].type == 'IDENT' and flat[6].val == flat[0].val
             and flat[7].type == '+' and flat[8].type == 'INT' and flat[8].val == 8
@@ -1237,34 +1237,61 @@ def compile_windows_pe32plus(tokens):
             and flat[14].type == '>' and flat[15].type == 'IDENT' and flat[15].val == flat[11].val
             and flat[0].val in symbols and flat[3].val in symbols and flat[11].val in symbols
         ):
-            ptr_tok, sum_tok, n_tok = flat[0], flat[3], flat[11]
+            ptr_tok, red_op, sum_tok, n_tok = flat[0], flat[2].type, flat[3], flat[11]
             lbl_avx_top = gen_lbl('avx_top')
             lbl_avx_red = gen_lbl('avx_red')
             lbl_avx_tail = gen_lbl('avx_tail')
             lbl_avx_tcond = gen_lbl('avx_tcond')
             # Load ptr into rcx, count is already in rax
-            load_var_to(1, ptr_tok)             # mov rcx, ptr
-            emit(b'\xC5\xFD\xEF\xC0')           # vpxor ymm0, ymm0, ymm0
+            load_var_to(1, ptr_tok)
+            if red_op == '&':
+                emit(b'\xC5\xFD\x76\xC0')       # vpcmpeqd ymm0, ymm0, ymm0 (all 1s identity)
+            elif red_op == '+f':
+                emit(b'\xC5\xFD\x57\xC0')       # vxorpd ymm0, ymm0, ymm0 (0.0)
+            else:
+                emit(b'\xC5\xFD\xEF\xC0')       # vpxor ymm0, ymm0, ymm0 (0)
             emit(b'\x48\x83\xF8\x04')           # cmp rax, 4
             j_cond(0x8C, lbl_avx_tcond)         # jl tail_cond
             label(lbl_avx_top)
-            emit(b'\xC5\xFD\xD4\x01')           # vpaddq ymm0, ymm0, ymmword [rcx]
+            vec_opc = {
+                '+':  b'\xC5\xFD\xD4\x01',      # vpaddq ymm0, ymm0, [rcx]
+                '^':  b'\xC5\xFD\xEF\x01',      # vpxor  ymm0, ymm0, [rcx]
+                '||': b'\xC5\xFD\xEB\x01',      # vpor   ymm0, ymm0, [rcx]
+                '&':  b'\xC5\xFD\xDB\x01',      # vpand  ymm0, ymm0, [rcx]
+                '+f': b'\xC5\xFD\x58\x01',      # vaddpd ymm0, ymm0, [rcx]
+            }[red_op]
+            emit(vec_opc)
             emit(b'\x48\x83\xC1\x20')           # add rcx, 32
             emit(b'\x48\x83\xE8\x04')           # sub rax, 4
             emit(b'\x48\x83\xF8\x04')           # cmp rax, 4
             j_cond(0x8D, lbl_avx_top)           # jge avx_top
-            # Horizontal reduction of ymm0 (4 x i64) -> rbx, add to sum_tok
+            # Horizontal reduction of 4 x 64-bit lanes in ymm0 -> rax
             label(lbl_avx_red)
             emit(b'\x50')                       # push rax (remaining count)
-            emit(b'\xC4\xE3\x7D\x39\xC1\x01')   # vextracti128 xmm1, ymm0, 1
-            emit(b'\xC5\xF9\xD4\xC1')           # vpaddq xmm0, xmm0, xmm1
-            emit(b'\xC5\xF9\x70\xC8\x4E')       # vpshufd xmm1, xmm0, 0x4E
-            emit(b'\xC5\xF9\xD4\xC1')           # vpaddq xmm0, xmm0, xmm1
-            emit(b'\xC4\xE1\xF9\x7E\xC0')       # vmovq rax, xmm0
-            emit(b'\xC5\xF8\x77')               # vzeroupper
-            emit_binop('+', sum_tok)
+            if red_op == '+f':
+                emit(b'\xC4\xE3\x7D\x19\xC1\x01')  # vextractf128 xmm1, ymm0, 1
+                emit(b'\xC5\xF9\x58\xC1')          # vaddpd xmm0, xmm0, xmm1
+                emit(b'\xC5\xF9\x7C\xC0')          # vhaddpd xmm0, xmm0, xmm0
+                emit(b'\xC4\xE1\xF9\x7E\xC0')      # vmovq rax, xmm0
+                emit(b'\xC5\xF8\x77')              # vzeroupper
+                # Scalar SSE2 addsd with sum_tok
+                load_var_to(3, sum_tok)
+                emit(b'\x66\x48\x0F\x6E\xC0\x66\x48\x0F\x6E\xCB\xF2\x0F\x58\xC1\x66\x48\x0F\x7E\xC0')
+            else:
+                emit(b'\xC4\xE3\x7D\x39\xC1\x01')  # vextracti128 xmm1, ymm0, 1
+                red128 = {
+                    '+':  b'\xC5\xF9\xD4\xC1',     # vpaddq xmm0, xmm0, xmm1
+                    '^':  b'\xC5\xF9\xEF\xC1',     # vpxor  xmm0, xmm0, xmm1
+                    '||': b'\xC5\xF9\xEB\xC1',     # vpor   xmm0, xmm0, xmm1
+                    '&':  b'\xC5\xF9\xDB\xC1',     # vpand  xmm0, xmm0, xmm1
+                }[red_op]
+                emit(red128)
+                emit(b'\xC5\xF9\x70\xC8\x4E')      # vpshufd xmm1, xmm0, 0x4E
+                emit(red128)
+                emit(b'\xC4\xE1\xF9\x7E\xC0')      # vmovq rax, xmm0
+                emit(b'\xC5\xF8\x77')              # vzeroupper
+                emit_binop(red_op, sum_tok)
             store_var(sum_tok.val, 'INT')
-            # Write back updated ptr (rcx) and remaining count
             emit(b'\x48\x89\xC8')               # mov rax, rcx
             store_var(ptr_tok.val, 'INT')
             emit(b'\x58')                       # pop rax (remaining count)
@@ -1274,7 +1301,11 @@ def compile_windows_pe32plus(tokens):
             label(lbl_avx_tail)
             load_var_to(0, ptr_tok)
             emit_mem_read('[8')
-            emit_binop('+', sum_tok)
+            if red_op == '+f':
+                load_var_to(3, sum_tok)
+                emit(b'\x66\x48\x0F\x6E\xC0\x66\x48\x0F\x6E\xCB\xF2\x0F\x58\xC1\x66\x48\x0F\x7E\xC0')
+            else:
+                emit_binop(red_op, sum_tok)
             store_var(sum_tok.val, 'INT')
             load_var_to(0, ptr_tok)
             emit(b'\x48\x83\xC0\x08')

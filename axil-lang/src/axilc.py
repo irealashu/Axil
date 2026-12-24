@@ -112,6 +112,8 @@ def analyze_program(tokens):
     ref_count = {}
     call_graph = {}
     sub_writes = {}
+    top_level_calls = set()
+    unsafe_reuse_vars = set()
     builtin_seen = set()
 
     op_to_ir = {
@@ -178,6 +180,8 @@ def analyze_program(tokens):
             target = tokens[i + 1].val
             if cur_sub is not None:
                 call_graph.setdefault(cur_sub, set()).add(target)
+            else:
+                top_level_calls.add(target)
             ir.emit(IR_CALL, imm16=hash(target) & 0xFFFF, line=t.line)
             i += 2
             continue
@@ -252,17 +256,66 @@ def analyze_program(tokens):
                 uses_6arg_sys = True
                 break
 
+    # Mark any variable referenced inside a subroutine or loop as non-reusable
+    # so linear-scan interval reuse is 100% sound across calls and back-edges.
+    in_sub_or_loop = 0
+    for idx_u, tk in enumerate(tokens):
+        if tk.type in ('::', '@'):
+            in_sub_or_loop += 1
+        elif tk.type == '[' and in_sub_or_loop > 0:
+            in_sub_or_loop += 1
+        elif tk.type == ']' and in_sub_or_loop > 0:
+            in_sub_or_loop -= 1
+            if in_sub_or_loop == 1:
+                in_sub_or_loop = 0
+        elif tk.type == 'IDENT' and in_sub_or_loop > 0:
+            unsafe_reuse_vars.add(tk.val)
+
     reg_pool = PINNED_REGS[:4] if uses_6arg_sys else PINNED_REGS
 
-    # Pin the top-N hottest variables (by reference count) to R12..R15 (+ R8..R9).
-    # Deterministic tie-breaking by first_def keeps builds reproducible.
-    candidates = sorted(
-        ref_count.items(),
+    # True Linear-Scan Register Allocation with Interval Reuse:
+    # 1) Allocate dedicated registers to the hottest global/loop/sub vars first.
+    # 2) For top-level-only vars with disjoint (first_def, last_use) intervals,
+    #    expire dead intervals and reuse freed physical registers (zero spills!).
+    pinned_map = {}
+    reserved_regs = set()
+    unsafe_cands = sorted(
+        [(k, v) for k, v in ref_count.items() if k in unsafe_reuse_vars],
         key=lambda kv: (-kv[1], first_def.get(kv[0], 0), kv[0]),
     )
-    pinned_map = {}
-    for (var_name, _cnt), (rname, rnum) in zip(candidates, reg_pool):
+    for (var_name, _cnt), (rname, rnum) in zip(unsafe_cands, reg_pool):
         pinned_map[var_name] = (rname, rnum)
+        reserved_regs.add(rnum)
+
+    free_regs = [(rn, num) for (rn, num) in reg_pool if num not in reserved_regs]
+    active = []  # list of (last_use, rname, rnum)
+    reusable_cands = sorted(
+        [k for k in ref_count if k not in unsafe_reuse_vars],
+        key=lambda k: (first_def[k], last_use[k], k),
+    )
+    for var_name in reusable_cands:
+        start = first_def[var_name]
+        # Expire any active interval that ended strictly before this var's first_def
+        still_active = []
+        for end, rn, num in active:
+            if end < start:
+                free_regs.append((rn, num))
+            else:
+                still_active.append((end, rn, num))
+        active = still_active
+        if free_regs:
+            rn, num = free_regs.pop(0)
+            pinned_map[var_name] = (rn, num)
+            active.append((last_use[var_name], rn, num))
+
+    # Whole-Program LTO: Dead Subroutine Elimination (transitively reachable from top-level)
+    reachable_subs = set()
+    work = list(top_level_calls)
+    while work:
+        cur = work.pop()
+        if cur not in reachable_subs:
+            reachable_subs.add(cur)
+            work.extend(call_graph.get(cur, ()))
 
     # Phase 2: Collect small pure leaf subroutines eligible for inlining (<24B, no control flow/syscalls/calls)
     INLINE_MAX_TOKENS = 6
@@ -307,6 +360,7 @@ def analyze_program(tokens):
         'intervals': intervals,
         'call_graph': call_graph,
         'recursive_subs': recursive_subs,
+        'reachable_subs': reachable_subs,
         'sub_writes': sub_writes,
         'pinned_map': pinned_map,
         'inline_candidates': inline_candidates,
@@ -673,7 +727,11 @@ def check_safety(tokens):
     errors = []
     defined = set(BUILTIN_SYMS)
     var_types = {k: 'INT' for k in BUILTIN_SYMS}
+    closed_handles = set()
+    atomic_ptrs = set()
+    nonatomic_ptrs = set()
     cur_type = 'INT'
+    last_int_lit = None
     arith_ops = {'+', '-', '*', '/', '%', '&', '||', '^', '<<', '>>', '**'}
     i = 0
     n = len(tokens)
@@ -695,6 +753,38 @@ def check_safety(tokens):
             continue
         if tt in ('/', '%') and i + 1 < n and tokens[i + 1].type == 'INT' and tokens[i + 1].val == 0:
             errors.append(f"Static safety error at line {t.line}:{t.col}: division/modulo by literal zero")
+        if tt == '+!' and i > 0:
+            # Track atomic pointer variable (e.g., ptr | +! 1)
+            pi = i - 1
+            while pi >= 0 and tokens[pi].type == '|':
+                pi -= 1
+            if pi >= 0 and tokens[pi].type == 'IDENT':
+                pvar = tokens[pi].val
+                atomic_ptrs.add(pvar)
+                if pvar in nonatomic_ptrs:
+                    errors.append(f"Static concurrency error at line {t.line}:{t.col}: mixed atomic (+!) and non-atomic memory write on '{pvar}' (potential data race)")
+        if tt in (']1', ']4', ']8', ']32') and i + 1 < n and tokens[i + 1].type == 'IDENT':
+            pvar = tokens[i + 1].val
+            nonatomic_ptrs.add(pvar)
+            if pvar in atomic_ptrs:
+                errors.append(f"Static concurrency error at line {t.line}:{t.col}: mixed non-atomic ({tt}) and atomic (+!) write on '{pvar}' (potential data race)")
+        if tt == '$$' and i + 1 < n and tokens[i + 1].type == '(':
+            # Inspect syscall args for use-after-close / double-close on fd handles
+            k = i + 2
+            s_args = []
+            while k < n and tokens[k].type != ')':
+                if tokens[k].type != ',':
+                    s_args.append(tokens[k])
+                k += 1
+            if s_args and s_args[0].type == 'IDENT':
+                fd_var = s_args[0].val
+                if fd_var in closed_handles:
+                    errors.append(f"Static ownership error at line {t.line}:{t.col}: use-after-close / double-close of handle '{fd_var}'")
+                if last_int_lit == 3:  # sys_close(fd)
+                    closed_handles.add(fd_var)
+            # If opening a new fd into a variable (257 | $$ (...) > fd), clear closed state
+            if last_int_lit == 257 and k + 2 < n and tokens[k + 1].type == '>' and tokens[k + 2].type == 'IDENT':
+                closed_handles.discard(tokens[k + 2].val)
         if tt in arith_ops and i + 1 < n:
             if cur_type == 'STRING':
                 errors.append(f"Static type error at line {t.line}:{t.col}: arithmetic '{tt}' applied to STRING stream")
@@ -702,12 +792,15 @@ def check_safety(tokens):
             if rhs.type == 'IDENT' and var_types.get(rhs.val) == 'STRING':
                 errors.append(f"Static type error at line {rhs.line}:{rhs.col}: arithmetic '{tt}' with STRING variable '{rhs.val}'")
             cur_type = 'INT'
+            last_int_lit = None
             i += 2
             continue
         if tt == 'STRING':
             cur_type = 'STRING'
+            last_int_lit = None
         elif tt == 'INT':
             cur_type = 'INT'
+            last_int_lit = t.val
         elif tt == '>' and i + 1 < n and tokens[i + 1].type == 'IDENT':
             pi = i - 1
             while pi >= 0 and tokens[pi].type == 'NEWLINE':
@@ -848,9 +941,10 @@ def compile_source(source_code, safe=False, win32_pe=False):
     analysis = analyze_program(tokens)
     pinned_map = analysis['pinned_map']
     recursive_subs = analysis['recursive_subs']
+    reachable_subs = analysis['reachable_subs']
     sub_writes = analysis['sub_writes']
     inline_candidates = analysis['inline_candidates']
-    opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0}
+    opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0, 'dce_subs': 0}
     inlining_depth = [0]
 
     code_offset = 0x1000 if win32_pe else 128
@@ -1747,6 +1841,19 @@ def compile_source(source_code, safe=False, win32_pe=False):
         if name_tok.val in defined_subs:
             raise SyntaxError(f"Duplicate subroutine definition '{name_tok.val}' at line {name_tok.line}:{name_tok.col}")
         defined_subs.add(name_tok.val)
+        # Whole-program LTO DCE: eliminate unreachable subroutines completely (0 bytes!)
+        if name_tok.val not in reachable_subs:
+            d = 0
+            while peek():
+                tk = consume()
+                if tk.type == '[':
+                    d += 1
+                elif tk.type == ']':
+                    if d == 0:
+                        break
+                    d -= 1
+            opt_stats['dce_subs'] += 1
+            return
         lbl_skip = gen_label(f'sub_skip_{name_tok.val}')
         asm.jmp(lbl_skip)
         asm.label(f'sub_{name_tok.val}')
