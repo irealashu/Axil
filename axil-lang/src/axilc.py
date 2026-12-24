@@ -973,8 +973,9 @@ def _magic_signed64(d):
     return m_signed, shift, add_flag
 
 
-def _emit_const_divmod_x64(asm, op, d):
-    """Emits branchless magic-multiplier signed / d or % d (no idiv!)."""
+def _emit_const_divmod_x64(asm, op, d, rbx_const_state=None):
+    """Emits branchless magic-multiplier signed / d or % d (no idiv!).
+    Hoists 10-byte `mov rbx, magic` across consecutive calls in the same basic block."""
     if d == 1:
         if op == '%':
             asm.emit(b'\x31\xc0', 'xor eax, eax ; x % 1 == 0')
@@ -996,7 +997,10 @@ def _emit_const_divmod_x64(asm, op, d):
     if d >= 3 and d <= 0x7FFFFFFF:
         m_s64, shift, add_flag = _magic_signed64(d)
         asm.emit(b'\x49\x89\xc3', 'mov r11, rax ; save dividend')
-        asm.emit(b'\x48\xbb' + struct.pack('<q', m_s64), f'mov rbx, {m_s64} ; magic(/{d})')
+        if rbx_const_state is None or rbx_const_state[0] != m_s64:
+            asm.emit(b'\x48\xbb' + struct.pack('<q', m_s64), f'mov rbx, {m_s64} ; magic(/{d})')
+            if rbx_const_state is not None:
+                rbx_const_state[0] = m_s64
         asm.emit(b'\x48\xf7\xeb', 'imul rbx ; rdx:rax = n * M')
         if add_flag:
             asm.emit(b'\x4c\x01\xda', 'add rdx, r11 ; magic add correction')
@@ -1055,14 +1059,22 @@ def compile_source(source_code, safe=False, win32_pe=False):
     reachable_subs = analysis['reachable_subs']
     sub_writes = analysis['sub_writes']
     inline_candidates = analysis['inline_candidates']
-    opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0, 'dce_subs': 0, 'divmod_fused': 0, 'full_unroll': 0, 'unroll_4x': 0}
+    opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0, 'dce_subs': 0, 'divmod_fused': 0, 'full_unroll': 0, 'unroll_4x': 0, 'rre': 0}
     inlining_depth = [0]
-    # Peephole state for Div/Mod fusion & constant-trip unrolling
+    # Peephole state for Div/Mod fusion, constant-trip unrolling, RRE & RBX magic hoisting
     cur_head_var = [None]       # IDENT currently in RAX (if unmodified)
     cur_head_const = [None]     # INT currently in RAX (if known constant)
     pending_div = [None]        # (src_var, const_d) if RAX = src_var / const_d
     divmod_cache = [None]       # (src_var, const_d, q_var)
     const_var_vals = {}         # var_name -> known constant INT (invalidated on mutation/branch)
+    rbx_const_state = [None]    # Currently loaded imm64 in RBX within basic block
+
+    def reset_bb_state():
+        cur_head_var[0] = None
+        cur_head_const[0] = None
+        pending_div[0] = None
+        divmod_cache[0] = None
+        rbx_const_state[0] = None
 
     code_offset = 0x1000 if win32_pe else 128
     asm = Assembler(base_vaddr=0x400000, code_offset=code_offset, win32_pe=win32_pe)
@@ -1214,6 +1226,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
         cur_head_var[0] = id_tok.val
 
     def load_operand(t):
+        rbx_const_state[0] = None
         if t.type == 'INT':
             v = t.val
             if v == 0:
@@ -1283,7 +1296,10 @@ def compile_source(source_code, safe=False, win32_pe=False):
             cur_head_const[0] = None
         elif t.type == 'IDENT':
             stk_off, sym_type = lookup_symbol(t)
-            if t.val in pinned_map:
+            if cur_head_var[0] == t.val:
+                # Redundant Reload Elimination: RAX already holds t.val!
+                opt_stats['rre'] += 1
+            elif t.val in pinned_map:
                 emit_mov_from_pinned('rax', pinned_map[t.val][1], f"; {t.val}")
             else:
                 emit_rbp_mem(0x48, 0x8b, 0, stk_off, f"mov rax, [rbp - {stk_off}] ; {t.val}")
@@ -1334,6 +1350,14 @@ def compile_source(source_code, safe=False, win32_pe=False):
                     asm.emit(b'\x31\xc0', 'xor eax, eax')
                 elif v == 2:
                     asm.emit(b'\x48\x01\xc0', 'add rax, rax')
+                elif v == 3:
+                    asm.emit(b'\x48\x8d\x04\x40', 'lea rax, [rax + rax*2] ; 1-cycle *3')
+                elif v == 5:
+                    asm.emit(b'\x48\x8d\x04\x80', 'lea rax, [rax + rax*4] ; 1-cycle *5')
+                elif v == 9:
+                    asm.emit(b'\x48\x8d\x04\xc0', 'lea rax, [rax + rax*8] ; 1-cycle *9')
+                elif v == 10:
+                    asm.emit(b'\x48\x8d\x04\x80\x48\x01\xc0', 'lea rax, [rax + rax*4]; add rax, rax ; *10')
                 elif v in (4, 8, 16, 32, 64):
                     sh = {4: 2, 8: 3, 16: 4, 32: 5, 64: 6}[v]
                     asm.emit(bytes([0x48, 0xc1, 0xe0, sh]), f'shl rax, {sh}')
@@ -1383,7 +1407,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 asm.emit(b'\x48\x69\xd2' + struct.pack('<i', v), f'imul rdx, rdx, {v}')
                 asm.emit(b'\x48\x29\xd0', 'sub rax, rdx ; fused remainder')
                 opt_stats['divmod_fused'] += 1
-            elif op in ('/', '%') and v > 0 and _emit_const_divmod_x64(asm, op, v):
+            elif op in ('/', '%') and v > 0 and _emit_const_divmod_x64(asm, op, v, rbx_const_state):
                 if op == '/' and cur_head_var[0] is not None and v <= 0x7FFFFFFF:
                     pending_div[0] = (cur_head_var[0], v)
             else:
@@ -1490,6 +1514,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
         last_string_literal = None
         cur_head_var[0] = None
         cur_head_const[0] = None
+        cur_head_var[0] = None
+        cur_head_const[0] = None
 
     def emit_exit_sink():
         asm.emit(b'\x48\x89\xc7', 'mov rdi, rax ; custom exit code')
@@ -1524,8 +1550,46 @@ def compile_source(source_code, safe=False, win32_pe=False):
         last_string_literal = None
         cur_head_var[0] = None
         cur_head_const[0] = None
+        cur_head_var[0] = None
+        cur_head_const[0] = None
 
     def emit_mem_write(op_tok, addr_tok):
+        op = op_tok.type
+        # Fast direct [pinned_reg] memory store (eliminates `mov rdi, reg`!)
+        if not safe and addr_tok.type == 'IDENT' and addr_tok.val in pinned_map and op in (']1', ']4', ']8'):
+            rname, rnum = pinned_map[addr_tok.val]
+            # Avoid RSP(4)/R12(12) SIB and RBP(5)/R13(13) disp0 special encodings by falling back only for those,
+            # or emit exact SIB/disp8! For r12: SIB=0x24, for r13: mod=01 disp8=0!
+            r3 = rnum & 7
+            rex_b = 1 if rnum >= 8 else 0
+            if op == ']8':
+                rex = 0x48 | rex_b
+                if r3 == 4:
+                    asm.emit(bytes([rex, 0x89, 0x04, 0x24]), f"mov qword [{rname}], rax")
+                elif r3 == 5:
+                    asm.emit(bytes([rex, 0x89, 0x45, 0x00]), f"mov qword [{rname}], rax")
+                else:
+                    asm.emit(bytes([rex, 0x89, r3]), f"mov qword [{rname}], rax")
+                return
+            elif op == ']4':
+                pfx = bytes([0x40 | rex_b]) if rex_b else b''
+                if r3 == 4:
+                    asm.emit(pfx + b'\x89\x04\x24', f"mov dword [{rname}], eax")
+                elif r3 == 5:
+                    asm.emit(pfx + b'\x89\x45\x00', f"mov dword [{rname}], eax")
+                else:
+                    asm.emit(pfx + bytes([0x89, r3]), f"mov dword [{rname}], eax")
+                return
+            elif op == ']1':
+                pfx = bytes([0x40 | rex_b]) if rex_b else b''
+                if r3 == 4:
+                    asm.emit(pfx + b'\x88\x04\x24', f"mov byte [{rname}], al")
+                elif r3 == 5:
+                    asm.emit(pfx + b'\x88\x45\x00', f"mov byte [{rname}], al")
+                else:
+                    asm.emit(pfx + bytes([0x88, r3]), f"mov byte [{rname}], al")
+                return
+
         if addr_tok.type == 'IDENT':
             stk_off, _ = lookup_symbol(addr_tok)
             if addr_tok.val in pinned_map:
@@ -1542,7 +1606,6 @@ def compile_source(source_code, safe=False, win32_pe=False):
             raise SyntaxError(f"Invalid memory write address '{addr_tok.val}' at line {addr_tok.line}:{addr_tok.col}")
         if safe:
             asm.emit(b'\x48\x81\xff\x00\x10\x00\x00\x73\x02\x0f\x0b', 'cmp rdi, 4096; jae +2; ud2 ; --safe null guard')
-        op = op_tok.type
         if op == ']1':
             asm.emit(b'\x88\x07', 'mov byte [rdi], al')
         elif op == ']4':
@@ -1568,6 +1631,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
             return
         called_subs.append(name_tok)
         asm.call(f'sub_{name_tok.val}')
+        reset_bb_state()
         stream_type = 'INT'
         last_string_literal = None
         cur_head_var[0] = None
@@ -1629,6 +1693,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 else:
                     raise SyntaxError(f"Invalid syscall argument '{at.val}' at line {at.line}:{at.col}")
         asm.syscall()
+        reset_bb_state()
         stream_type = 'INT'
         last_string_literal = None
         cur_head_var[0] = None
@@ -1851,11 +1916,13 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 emit_load_reg_keep_flags('rax', false_tokens[0])
                 emit_load_reg_keep_flags('rbx', true_tokens[0])
                 asm.emit(bytes([0x48, 0x0F, c_opc, 0xC3]), f"{c_mnem} rax, rbx ; branchless")
+                reset_bb_state()
                 opt_stats['cmov'] += 1
                 stream_type = 'INT'
                 last_string_literal = None
                 return
 
+            reset_bb_state()
             lbl_true = gen_label('branch_true')
             lbl_end = gen_label('branch_end')
 
@@ -1884,6 +1951,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
             true_type = stream_type
 
             asm.label(lbl_end)
+            reset_bb_state()
             stream_type = true_type or false_type
             last_string_literal = None
             return
@@ -1927,6 +1995,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
             result_type = stream_type
 
         asm.label(lbl_end)
+        reset_bb_state()
         stream_type = result_type
         last_string_literal = None
 
@@ -2116,12 +2185,14 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 pos_end = scan + 1
                 # Full unroll for small constant trip count (e.g. 9 > k; k | @ [ > 0 : ... ])
                 if not k_reads_inner and trip_k is not None and 1 <= trip_k <= 16 and cur_head_var[0] == k_tok.val:
+                    rbx_const_state[0] = None
                     for _ in range(trip_k):
                         divmod_cache[0] = None
+                        cur_head_var[0] = None
                         emit_inline_sequence(inner_body)
                     asm.emit(b'\x31\xc0', 'xor eax, eax ; unrolled trip done')
                     store_symbol(k_tok, 'INT')
-                    divmod_cache[0] = None
+                    reset_bb_state()
                     const_var_vals.clear()
                     opt_stats['full_unroll'] += 1
                     while pos < pos_end:
@@ -2129,7 +2200,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
                     return
                 # 4x countdown loop unrolling for larger flat loops (e.g. 286-limb 1000! inner loop)
                 if len(body_raw) <= 24:
-                    divmod_cache[0] = None
+                    reset_bb_state()
                     const_var_vals.clear()
                     lbl_u4_top = gen_label('u4_top')
                     lbl_u4_tail = gen_label('u4_tail')
@@ -2137,25 +2208,28 @@ def compile_source(source_code, safe=False, win32_pe=False):
                     asm.emit(b'\x48\x83\xf8\x04', 'cmp rax, 4')
                     asm.j_cond(0x8C, lbl_u4_tcond, 'jl')
                     asm.label(lbl_u4_top)
+                    rbx_const_state[0] = None
                     for _ in range(4):
                         divmod_cache[0] = None
+                        cur_head_var[0] = None
                         emit_inline_sequence(body_raw)
                     asm.emit(b'\x48\x83\xf8\x04', 'cmp rax, 4')
                     asm.j_cond(0x8D, lbl_u4_top, 'jge')
                     asm.jmp(lbl_u4_tcond)
                     asm.label(lbl_u4_tail)
-                    divmod_cache[0] = None
+                    reset_bb_state()
                     emit_inline_sequence(body_raw)
                     asm.label(lbl_u4_tcond)
+                    reset_bb_state()
                     asm.emit(b'\x48\x85\xc0', 'test rax, rax')
                     asm.j_cond(0x8F, lbl_u4_tail, 'jg')
-                    divmod_cache[0] = None
+                    reset_bb_state()
                     opt_stats['unroll_4x'] += 1
                     while pos < pos_end:
                         consume()
                     return
 
-        divmod_cache[0] = None
+        reset_bb_state()
         const_var_vals.clear()
 
         # Phase 2: Loop Inversion — jump to condition at bottom to eliminate
@@ -2177,11 +2251,14 @@ def compile_source(source_code, safe=False, win32_pe=False):
 
         asm.jmp(lbl_loop_cond)
         asm.label(lbl_loop_body)
+        reset_bb_state()
         compile_block_body()
         consume(']')
         asm.label(lbl_loop_cond)
+        reset_bb_state()
         emit_cmp_rax(cmp_val_tok)
         asm.j_cond(c_opc, lbl_loop_body, c_mnem)
+        reset_bb_state()
         opt_stats['inverted_loops'] += 1
 
     while pos < len(tokens):
