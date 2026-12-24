@@ -256,19 +256,24 @@ def analyze_program(tokens):
                 uses_6arg_sys = True
                 break
 
-    # Mark any variable referenced inside a subroutine or loop as non-reusable
-    # so linear-scan interval reuse is 100% sound across calls and back-edges.
-    in_sub_or_loop = 0
+    # Mark any variable referenced inside a subroutine, loop, or branch as non-reusable
+    # using an exact bracket-depth stack so nested blocks never leak scope.
+    block_stack = []
+    b_depth = 0
+    pending_block = False
     for idx_u, tk in enumerate(tokens):
-        if tk.type in ('::', '@'):
-            in_sub_or_loop += 1
-        elif tk.type == '[' and in_sub_or_loop > 0:
-            in_sub_or_loop += 1
-        elif tk.type == ']' and in_sub_or_loop > 0:
-            in_sub_or_loop -= 1
-            if in_sub_or_loop == 1:
-                in_sub_or_loop = 0
-        elif tk.type == 'IDENT' and in_sub_or_loop > 0:
+        if tk.type in ('::', '@', '?'):
+            pending_block = True
+        elif tk.type == '[':
+            if pending_block:
+                block_stack.append(b_depth)
+                pending_block = False
+            b_depth += 1
+        elif tk.type == ']':
+            b_depth -= 1
+            if block_stack and block_stack[-1] == b_depth:
+                block_stack.pop()
+        elif tk.type == 'IDENT' and block_stack:
             unsafe_reuse_vars.add(tk.val)
 
     reg_pool = PINNED_REGS[:4] if uses_6arg_sys else PINNED_REGS
@@ -811,7 +816,10 @@ def check_safety(tokens):
                 var_types[vname] = cur_type
                 i += 2
                 continue
+        elif tt == 'NEWLINE':
+            last_int_lit = None
         elif tt == 'IDENT':
+            last_int_lit = None
             if in_sub == 0 and t.val not in defined and t.val != '_':
                 # Allow subroutine names after '->' or '::'
                 prev = tokens[i - 1].type if i > 0 else None
@@ -1916,8 +1924,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
                     asm.j_cond(0x8E, lbl_skip, 'jle')
                     if rhs_tok.type == 'IDENT':
                         asm.emit(b'\x48\x8d\x58\x01', 'lea rbx, [rax + 1]')
-                        asm.emit(b'\x48\x0f\xaf\xc3', 'imul rax, rbx')
-                        asm.emit(b'\x48\xd1\xe8', 'shr rax, 1 ; n*(n+1)/2')
+                        asm.emit(b'\x48\xf7\xe3', 'mul rbx ; 128-bit rdx:rax = n*(n+1)')
+                        asm.emit(b'\x48\x0f\xac\xd0\x01', 'shrd rax, rdx, 1 ; exact n*(n+1)/2')
                     else:
                         emit_binary_op(Token('*', '*', rhs_tok.line, rhs_tok.col), rhs_tok)
                     emit_binary_op(Token('+', '+', acc_tok.line, acc_tok.col), acc_tok)

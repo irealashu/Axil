@@ -1200,8 +1200,8 @@ def compile_windows_pe32plus(tokens):
                 emit(b'\x48\x85\xC0')  # test rax, rax
                 j_cond(0x8E, lbl_skip)  # jle skip
                 emit(b'\x48\x8D\x58\x01')  # lea rbx, [rax + 1]
-                emit(b'\x48\x0F\xAF\xC3')  # imul rax, rbx
-                emit(b'\x48\xD1\xE8')      # shr rax, 1
+                emit(b'\x48\xF7\xE3')      # mul rbx ; 128-bit rdx:rax = n*(n+1)
+                emit(b'\x48\x0F\xAC\xD0\x01')  # shrd rax, rdx, 1 ; exact n*(n+1)/2 without 64-bit overflow
                 emit_binop('+', acc_tok)   # rax += acc
                 store_var(acc_tok.val, 'INT')
                 emit(b'\x31\xC0')          # xor eax, eax
@@ -1235,6 +1235,7 @@ def compile_windows_pe32plus(tokens):
             and flat[9].type == '>' and flat[10].type == 'IDENT' and flat[10].val == flat[0].val
             and flat[11].type == 'IDENT' and flat[12].type == '-' and flat[13].type == 'INT' and flat[13].val == 1
             and flat[14].type == '>' and flat[15].type == 'IDENT' and flat[15].val == flat[11].val
+            and len({flat[0].val, flat[3].val, flat[11].val}) == 3
             and flat[0].val in symbols and flat[3].val in symbols and flat[11].val in symbols
         ):
             ptr_tok, red_op, sum_tok, n_tok = flat[0], flat[2].type, flat[3], flat[11]
@@ -1242,7 +1243,9 @@ def compile_windows_pe32plus(tokens):
             lbl_avx_red = gen_lbl('avx_red')
             lbl_avx_tail = gen_lbl('avx_tail')
             lbl_avx_tcond = gen_lbl('avx_tcond')
-            # Load ptr into rcx, count is already in rax
+            # Check count >= 4 BEFORE touching ymm0 to avoid AVX transition penalty on tiny tails
+            emit(b'\x48\x83\xF8\x04')           # cmp rax, 4
+            j_cond(0x8C, lbl_avx_tcond)         # jl tail_cond
             load_var_to(1, ptr_tok)
             if red_op == '&':
                 emit(b'\xC5\xFD\x76\xC0')       # vpcmpeqd ymm0, ymm0, ymm0 (all 1s identity)
@@ -1250,8 +1253,6 @@ def compile_windows_pe32plus(tokens):
                 emit(b'\xC5\xFD\x57\xC0')       # vxorpd ymm0, ymm0, ymm0 (0.0)
             else:
                 emit(b'\xC5\xFD\xEF\xC0')       # vpxor ymm0, ymm0, ymm0 (0)
-            emit(b'\x48\x83\xF8\x04')           # cmp rax, 4
-            j_cond(0x8C, lbl_avx_tcond)         # jl tail_cond
             label(lbl_avx_top)
             vec_opc = {
                 '+':  b'\xC5\xFD\xD4\x01',      # vpaddq ymm0, ymm0, [rcx]

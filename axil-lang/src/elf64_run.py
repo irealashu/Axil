@@ -508,6 +508,10 @@ class ELF64CPU:
                     regs[rm] = (~val) & MASK64
                 elif sub == 3:  # neg
                     regs[rm] = (-s64(val)) & MASK64
+                elif sub == 4:  # unsigned mul rdx:rax = rax * val
+                    prod = (regs[0] & MASK64) * (val & MASK64)
+                    regs[0] = prod & MASK64
+                    regs[2] = (prod >> 64) & MASK64
                 elif sub == 6:  # unsigned div rdx:rax / val
                     dividend = ((regs[2] & MASK64) << 64) | (regs[0] & MASK64)
                     regs[0] = (dividend // val) & MASK64
@@ -576,6 +580,16 @@ class ELF64CPU:
                     v = 1 if self.cond(op2 & 0xF) else 0
                     if ea is None: regs[rm] = (regs[rm] & ~0xFF) | v
                     else: self.write_u8(ea, v)
+                elif op2 == 0xAC:  # shrd r/m64, r64, imm8
+                    modrm = mem[self.rip - base]; self.rip += 1
+                    reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
+                    ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
+                    cnt = mem[self.rip - base] & 63; self.rip += 1
+                    dst = regs[rm] if ea is None else self.read_u64(ea)
+                    src = regs[reg] & MASK64
+                    res = ((dst >> cnt) | ((src << (64 - cnt)) & MASK64)) if cnt else dst
+                    if ea is None: regs[rm] = res & MASK64
+                    else: self.write_u64(ea, res & MASK64)
                 elif op2 == 0xAF:  # imul r64, r/m64
                     modrm = mem[self.rip - base]; self.rip += 1
                     reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
