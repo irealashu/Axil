@@ -1775,3 +1775,321 @@ def compile_darwin_macho64(tokens, arch='arm64'):
         'size': len(macho_bytes),
     }
     return macho_bytes, meta
+
+
+# =============================================================================
+# Full-Featured Windows PE32+ Native Compiler Builder (for axilc.exe)
+# Wraps full Axil x86-64 machine code + 2 MB .bss arena (0x500000..0x6FFFFF)
+# with a zero-dependency Win32 kernel32.dll syscall & argv shim.
+# =============================================================================
+
+WIN32_SHIM_IMPORTS = (
+    'GetStdHandle',
+    'WriteFile',
+    'ReadFile',
+    'CreateFileA',
+    'CloseHandle',
+    'ExitProcess',
+    'GetCommandLineA',
+)
+
+
+def emit_win32_runtime_helpers(asm, iat_rva_map, base_vaddr=0x400000):
+    """
+    Emits `_win_init_args` and `_win_syscall` directly into `asm` (Assembler).
+    Uses RIP-relative indirect calls (`FF 15 rel32`) to the PE32+ IAT at RVA 0x20000.
+    """
+    def call_iat(name):
+        target_va = base_vaddr + iat_rva_map[name]
+        asm.log(f"call [{name}]")
+        asm.code.extend(b'\xFF\x15')
+        asm.fixups.append((len(asm.code), ('abs_va', target_va), 4))
+        asm.code.extend(b'\x00\x00\x00\x00')
+
+    # ------------------------------------------------------------------
+    # _win_init_args:
+    #   Parses GetCommandLineA() into scratch 0x69F000, splits argv[0..3]
+    #   handling double-quoted paths, returns:
+    #     r12 = argc, r13 = argv[1], r14 = argv[2], r15 = argv[3]
+    # ------------------------------------------------------------------
+    asm.label('_win_init_args')
+    asm.emit(b'\x55\x48\x89\xE5\x48\x83\xE4\xF0\x48\x83\xEC\x20', 'push rbp; mov rbp, rsp; and rsp, -16; sub rsp, 32')
+    call_iat('GetCommandLineA')
+    # rsi = src (GetCommandLineA result), rdi = dst (0x69F000), rbx = argv_slots (0x69FE00)
+    asm.emit(b'\x48\x89\xC6', 'mov rsi, rax')
+    asm.emit(b'\xBF\x00\xF0\x69\x00', 'mov edi, 0x69F000')
+    asm.emit(b'\xBB\x00\xFE\x69\x00', 'mov ebx, 0x69FE00')
+    asm.emit(b'\x4D\x31\xE4', 'xor r12, r12 ; argc = 0')
+    asm.emit(b'\x4D\x31\xED', 'xor r13, r13')
+    asm.emit(b'\x4D\x31\xF6', 'xor r14, r14')
+    asm.emit(b'\x4D\x31\xFF', 'xor r15, r15')
+
+    asm.label('_wia_skip_ws')
+    asm.emit(b'\x0F\xB6\x06', 'movzx eax, byte [rsi]')
+    asm.emit(b'\x84\xC0', 'test al, al')
+    asm.j_cond(0x84, '_wia_done', 'jz')
+    asm.emit(b'\x3C\x20', "cmp al, ' '")
+    asm.j_cond(0x84, '_wia_ws_inc', 'je')
+    asm.emit(b'\x3C\x09', "cmp al, '\\t'")
+    asm.j_cond(0x85, '_wia_tok_start', 'jne')
+    asm.label('_wia_ws_inc')
+    asm.emit(b'\x48\xFF\xC6', 'inc rsi')
+    asm.jmp('_wia_skip_ws')
+
+    asm.label('_wia_tok_start')
+    # Store token ptr (rdi) into argv_slots[r12] if r12 < 8
+    asm.emit(b'\x49\x83\xFC\x08', 'cmp r12, 8')
+    asm.j_cond(0x8D, '_wia_no_slot', 'jge')
+    asm.emit(b'\x4A\x89\x3C\xE3', 'mov [rbx + r12*8], rdi')
+    asm.label('_wia_no_slot')
+    asm.emit(b'\x49\xFF\xC4', 'inc r12')
+    # Check if quoted token
+    asm.emit(b'\x3C\x22', 'cmp al, 0x22')
+    asm.j_cond(0x85, '_wia_unquoted', 'jne')
+    asm.emit(b'\x48\xFF\xC6', 'inc rsi ; skip opening quote')
+    asm.label('_wia_q_loop')
+    asm.emit(b'\x0F\xB6\x06', 'movzx eax, byte [rsi]')
+    asm.emit(b'\x84\xC0', 'test al, al')
+    asm.j_cond(0x84, '_wia_tok_end', 'jz')
+    asm.emit(b'\x3C\x22', 'cmp al, 0x22')
+    asm.j_cond(0x84, '_wia_q_close', 'je')
+    asm.emit(b'\x88\x07\x48\xFF\xC7\x48\xFF\xC6', 'mov [rdi], al; inc rdi; inc rsi')
+    asm.jmp('_wia_q_loop')
+    asm.label('_wia_q_close')
+    asm.emit(b'\x48\xFF\xC6', 'inc rsi ; skip closing quote')
+    asm.jmp('_wia_tok_end')
+
+    asm.label('_wia_unquoted')
+    asm.emit(b'\x0F\xB6\x06', 'movzx eax, byte [rsi]')
+    asm.emit(b'\x84\xC0', 'test al, al')
+    asm.j_cond(0x84, '_wia_tok_end', 'jz')
+    asm.emit(b'\x3C\x20', "cmp al, ' '")
+    asm.j_cond(0x84, '_wia_tok_end', 'je')
+    asm.emit(b'\x3C\x09', "cmp al, '\\t'")
+    asm.j_cond(0x84, '_wia_tok_end', 'je')
+    asm.emit(b'\x88\x07\x48\xFF\xC7\x48\xFF\xC6', 'mov [rdi], al; inc rdi; inc rsi')
+    asm.jmp('_wia_unquoted')
+
+    asm.label('_wia_tok_end')
+    asm.emit(b'\xC6\x07\x00\x48\xFF\xC7', 'mov byte [rdi], 0; inc rdi')
+    asm.jmp('_wia_skip_ws')
+
+    asm.label('_wia_done')
+    asm.emit(b'\x49\x83\xFC\x01', 'cmp r12, 1')
+    asm.j_cond(0x8E, '_wia_ret', 'jle')
+    asm.emit(b'\x4C\x8B\x6B\x08', 'mov r13, [rbx + 8]')
+    asm.emit(b'\x49\x83\xFC\x02', 'cmp r12, 2')
+    asm.j_cond(0x8E, '_wia_ret', 'jle')
+    asm.emit(b'\x4C\x8B\x73\x10', 'mov r14, [rbx + 16]')
+    asm.emit(b'\x49\x83\xFC\x03', 'cmp r12, 3')
+    asm.j_cond(0x8E, '_wia_ret', 'jle')
+    asm.emit(b'\x4C\x8B\x7B\x18', 'mov r15, [rbx + 24]')
+    asm.label('_wia_ret')
+    asm.emit(b'\x48\x89\xEC\x5D\xC3', 'mov rsp, rbp; pop rbp; ret')
+
+    # ------------------------------------------------------------------
+    # _win_syscall:
+    #   Linux x86-64 syscall shim:
+    #     rax=num, rdi=a1, rsi=a2, rdx=a3, r10=a4
+    #   Preserves rbx, rbp, rdi, rsi, rdx, r8, r9, r10, r12..r15.
+    #   Supports: 0=read, 1=write, 3=close, 60=exit, 257=openat.
+    # ------------------------------------------------------------------
+    asm.label('_win_syscall')
+    asm.emit(b'\x53\x55\x56\x57\x52\x41\x50\x41\x51\x41\x52', 'push rbx,rbp,rsi,rdi,rdx,r8,r9,r10')
+    asm.emit(b'\x48\x89\xE5\x48\x83\xE4\xF0\x48\x83\xEC\x50', 'mov rbp, rsp; and rsp, -16; sub rsp, 0x50')
+    # Save original Linux args into [rsp+0x38..0x48]
+    # [rsp+0x38] = rdi (a1), [rsp+0x40] = rsi (a2), [rsp+0x48] = rdx (a3), [rsp+0x30] = bytes_io
+    asm.emit(b'\x48\x89\x7C\x24\x38', 'mov [rsp+0x38], rdi')
+    asm.emit(b'\x48\x89\x74\x24\x40', 'mov [rsp+0x40], rsi')
+    asm.emit(b'\x48\x89\x54\x24\x48', 'mov [rsp+0x48], rdx')
+
+    asm.emit(b'\x48\x83\xF8\x00', 'cmp rax, 0 ; sys_read')
+    asm.j_cond(0x84, '_ws_read', 'je')
+    asm.emit(b'\x48\x83\xF8\x01', 'cmp rax, 1 ; sys_write')
+    asm.j_cond(0x84, '_ws_write', 'je')
+    asm.emit(b'\x48\x83\xF8\x03', 'cmp rax, 3 ; sys_close')
+    asm.j_cond(0x84, '_ws_close', 'je')
+    asm.emit(b'\x48\x83\xF8\x3C', 'cmp rax, 60 ; sys_exit')
+    asm.j_cond(0x84, '_ws_exit', 'je')
+    asm.emit(b'\x48\x3D\x01\x01\x00\x00', 'cmp rax, 257 ; sys_openat')
+    asm.j_cond(0x84, '_ws_openat', 'je')
+    asm.emit(b'\x48\xC7\xC0\xDA\xFF\xFF\xFF', 'mov rax, -38 ; ENOSYS')
+    asm.jmp('_ws_ret')
+
+    # sys_exit(rdi)
+    asm.label('_ws_exit')
+    asm.emit(b'\x48\x8B\x4C\x24\x38', 'mov rcx, [rsp+0x38]')
+    call_iat('ExitProcess')
+
+    # sys_close(rdi)
+    asm.label('_ws_close')
+    asm.emit(b'\x48\x8B\x4C\x24\x38', 'mov rcx, [rsp+0x38]')
+    call_iat('CloseHandle')
+    asm.emit(b'\x31\xC0', 'xor eax, eax')
+    asm.jmp('_ws_ret')
+
+    # sys_read(fd=rdi, buf=rsi, count=rdx)
+    asm.label('_ws_read')
+    asm.emit(b'\xC7\x44\x24\x30\x00\x00\x00\x00', 'mov dword [rsp+0x30], 0')
+    asm.emit(b'\x48\x8B\x4C\x24\x38', 'mov rcx, [rsp+0x38] ; hFile')
+    asm.emit(b'\x48\x8B\x54\x24\x40', 'mov rdx, [rsp+0x40] ; lpBuffer')
+    asm.emit(b'\x44\x8B\x44\x24\x48', 'mov r8d, [rsp+0x48] ; nBytes')
+    asm.emit(b'\x4C\x8D\x4C\x24\x30', 'lea r9, [rsp+0x30]  ; &nRead')
+    asm.emit(b'\x48\xC7\x44\x24\x20\x00\x00\x00\x00', 'mov qword [rsp+0x20], 0')
+    call_iat('ReadFile')
+    asm.emit(b'\x8B\x44\x24\x30', 'mov eax, [rsp+0x30]')
+    asm.jmp('_ws_ret')
+
+    # sys_write(fd=rdi, buf=rsi, count=rdx)
+    asm.label('_ws_write')
+    asm.emit(b'\x48\x8B\x4C\x24\x38', 'mov rcx, [rsp+0x38]')
+    asm.emit(b'\x48\x83\xF9\x01', 'cmp rcx, 1')
+    asm.j_cond(0x85, '_ws_w_chk2', 'jne')
+    asm.emit(b'\xB9\xF5\xFF\xFF\xFF', 'mov ecx, -11 ; STD_OUTPUT_HANDLE')
+    call_iat('GetStdHandle')
+    asm.emit(b'\x48\x89\xC1', 'mov rcx, rax')
+    asm.jmp('_ws_w_go')
+    asm.label('_ws_w_chk2')
+    asm.emit(b'\x48\x83\xF9\x02', 'cmp rcx, 2')
+    asm.j_cond(0x85, '_ws_w_go', 'jne')
+    asm.emit(b'\xB9\xF4\xFF\xFF\xFF', 'mov ecx, -12 ; STD_ERROR_HANDLE')
+    call_iat('GetStdHandle')
+    asm.emit(b'\x48\x89\xC1', 'mov rcx, rax')
+    asm.label('_ws_w_go')
+    asm.emit(b'\xC7\x44\x24\x30\x00\x00\x00\x00', 'mov dword [rsp+0x30], 0')
+    asm.emit(b'\x48\x8B\x54\x24\x40', 'mov rdx, [rsp+0x40] ; lpBuffer')
+    asm.emit(b'\x44\x8B\x44\x24\x48', 'mov r8d, [rsp+0x48] ; nBytes')
+    asm.emit(b'\x4C\x8D\x4C\x24\x30', 'lea r9, [rsp+0x30]  ; &nWritten')
+    asm.emit(b'\x48\xC7\x44\x24\x20\x00\x00\x00\x00', 'mov qword [rsp+0x20], 0')
+    call_iat('WriteFile')
+    asm.emit(b'\x8B\x44\x24\x30', 'mov eax, [rsp+0x30]')
+    asm.jmp('_ws_ret')
+
+    # sys_openat(dirfd=rdi, path=rsi, flags=rdx, mode=r10)
+    asm.label('_ws_openat')
+    asm.emit(b'\x48\x8B\x4C\x24\x40', 'mov rcx, [rsp+0x40] ; lpFileName')
+    asm.emit(b'\x8B\x44\x24\x48', 'mov eax, [rsp+0x48] ; flags')
+    asm.emit(b'\x83\xE0\x03', 'and eax, 3')
+    asm.j_cond(0x85, '_ws_open_w', 'jnz')
+    # Read-only: GENERIC_READ=0x80000000, SHARE_READ=1, OPEN_EXISTING=3
+    asm.emit(b'\xBA\x00\x00\x00\x80', 'mov edx, 0x80000000')
+    asm.emit(b'\x41\xB8\x01\x00\x00\x00', 'mov r8d, 1')
+    asm.emit(b'\x45\x31\xC9', 'xor r9d, r9d')
+    asm.emit(b'\x48\xC7\x44\x24\x20\x03\x00\x00\x00', 'mov qword [rsp+0x20], 3 ; OPEN_EXISTING')
+    asm.jmp('_ws_open_call')
+    asm.label('_ws_open_w')
+    # Write/create: GENERIC_WRITE=0x40000000, SHARE=0, CREATE_ALWAYS=2
+    asm.emit(b'\xBA\x00\x00\x00\x40', 'mov edx, 0x40000000')
+    asm.emit(b'\x45\x31\xC0', 'xor r8d, r8d')
+    asm.emit(b'\x45\x31\xC9', 'xor r9d, r9d')
+    asm.emit(b'\x48\xC7\x44\x24\x20\x02\x00\x00\x00', 'mov qword [rsp+0x20], 2 ; CREATE_ALWAYS')
+    asm.label('_ws_open_call')
+    asm.emit(b'\x48\xC7\x44\x24\x28\x80\x00\x00\x00', 'mov qword [rsp+0x28], 0x80 ; FILE_ATTRIBUTE_NORMAL')
+    asm.emit(b'\x48\xC7\x44\x24\x30\x00\x00\x00\x00', 'mov qword [rsp+0x30], 0')
+    call_iat('CreateFileA')
+    asm.emit(b'\x48\x83\xF8\xFF', 'cmp rax, -1 ; INVALID_HANDLE_VALUE')
+    asm.j_cond(0x85, '_ws_ret', 'jne')
+    asm.emit(b'\x48\xC7\xC0\xFE\xFF\xFF\xFF', 'mov rax, -2 ; ENOENT')
+
+    asm.label('_ws_ret')
+    asm.emit(b'\x48\x89\xEC', 'mov rsp, rbp')
+    asm.emit(b'\x41\x5A\x41\x59\x41\x58\x5A\x5F\x5E\x5D\x5B\xC3', 'pop r10,r9,r8,rdx,rdi,rsi,rbp,rbx; ret')
+
+
+def build_win32_pe_image(code_bytes, rodata_bytes):
+    """
+    Packs full Axil x86-64 code+rodata into a fixed-base (0x400000) Windows PE32+
+    executable with contiguous virtual layout:
+      .text  RVA 0x001000 (VA 0x401000), VSize 0x01F000
+      .rdata RVA 0x020000 (VA 0x420000), VSize 0x0E0000 (kernel32.dll IAT)
+      .bss   RVA 0x100000 (VA 0x500000), VSize 0x200000 (0B on disk, 2 MB RAM!)
+    """
+    IMAGE_BASE = 0x400000
+    TEXT_RVA = 0x1000
+    TEXT_VSIZE = 0x1F000
+    RDATA_RVA = 0x20000
+    RDATA_VSIZE = 0xE0000
+    BSS_RVA = 0x100000
+    BSS_VSIZE = 0x200000
+    FILE_ALIGN = 0x200
+    SECT_ALIGN = 0x1000
+
+    n_imp = len(WIN32_SHIM_IMPORTS)
+    ILT_OFF = 0x28
+    IAT_OFF = ILT_OFF + (n_imp + 1) * 8
+    HN_START = IAT_OFF + (n_imp + 1) * 8
+
+    rdata = bytearray(HN_START)
+    hn_rvas = []
+    for name in WIN32_SHIM_IMPORTS:
+        hn_rvas.append(RDATA_RVA + len(rdata))
+        rdata.extend(struct.pack('<H', 0))
+        rdata.extend(name.encode('ascii') + b'\x00')
+        if len(rdata) & 1:
+            rdata.append(0)
+    dll_rva = RDATA_RVA + len(rdata)
+    rdata.extend(b'kernel32.dll\x00')
+
+    struct.pack_into('<IIIII', rdata, 0, RDATA_RVA + ILT_OFF, 0, 0, dll_rva, RDATA_RVA + IAT_OFF)
+    for idx, hrva in enumerate(hn_rvas):
+        struct.pack_into('<Q', rdata, ILT_OFF + idx * 8, hrva)
+        struct.pack_into('<Q', rdata, IAT_OFF + idx * 8, hrva)
+
+    text_payload = code_bytes + rodata_bytes
+    if len(text_payload) > TEXT_VSIZE:
+        raise MemoryError(f"PE .text+rodata ({len(text_payload)}B) exceeds {TEXT_VSIZE}B")
+
+    text_raw_size = _align_up(len(text_payload), FILE_ALIGN)
+    rdata_raw_size = _align_up(len(rdata), FILE_ALIGN)
+    text_file_off = FILE_ALIGN
+    rdata_file_off = text_file_off + text_raw_size
+    size_of_image = BSS_RVA + BSS_VSIZE  # 0x300000
+
+    dos = bytearray(64)
+    dos[0:2] = b'MZ'
+    struct.pack_into('<I', dos, 0x3C, 64)
+
+    pe_sig = b'PE\x00\x00'
+    coff = struct.pack('<HHIIIHH', 0x8664, 3, 0, 0, 0, 240, 0x0023)  # RELOCS_STRIPPED | EXEC | LARGE_ADDR
+
+    opt = bytearray(240)
+    struct.pack_into('<H', opt, 0, 0x020B)
+    struct.pack_into('<I', opt, 4, text_raw_size)
+    struct.pack_into('<I', opt, 16, TEXT_RVA)
+    struct.pack_into('<I', opt, 20, TEXT_RVA)
+    struct.pack_into('<Q', opt, 24, IMAGE_BASE)
+    struct.pack_into('<I', opt, 32, SECT_ALIGN)
+    struct.pack_into('<I', opt, 36, FILE_ALIGN)
+    struct.pack_into('<H', opt, 40, 6)
+    struct.pack_into('<H', opt, 48, 6)
+    struct.pack_into('<I', opt, 56, size_of_image)
+    struct.pack_into('<I', opt, 60, FILE_ALIGN)
+    struct.pack_into('<H', opt, 68, 3)            # WINDOWS_CUI
+    struct.pack_into('<H', opt, 70, 0)            # DllCharacteristics = 0 (fixed ImageBase 0x400000)
+    struct.pack_into('<Q', opt, 72, 0x100000)
+    struct.pack_into('<Q', opt, 80, 0x1000)
+    struct.pack_into('<Q', opt, 88, 0x100000)
+    struct.pack_into('<Q', opt, 96, 0x1000)
+    struct.pack_into('<I', opt, 108, 16)
+    struct.pack_into('<II', opt, 120, RDATA_RVA, 40)
+    struct.pack_into('<II', opt, 208, RDATA_RVA + IAT_OFF, (n_imp + 1) * 8)
+
+    sec_text = struct.pack('<8sIIIIIIHHI',
+        b'.text\x00\x00\x00', TEXT_VSIZE, TEXT_RVA, text_raw_size, text_file_off,
+        0, 0, 0, 0, 0xE0000020)
+    sec_rdata = struct.pack('<8sIIIIIIHHI',
+        b'.rdata\x00\x00', RDATA_VSIZE, RDATA_RVA, rdata_raw_size, rdata_file_off,
+        0, 0, 0, 0, 0x40000040)
+    sec_bss = struct.pack('<8sIIIIIIHHI',
+        b'.bss\x00\x00\x00\x00', BSS_VSIZE, BSS_RVA, 0, 0,
+        0, 0, 0, 0, 0xC0000080)  # UNINITIALIZED_DATA | READ | WRITE
+
+    headers = (bytes(dos) + pe_sig + coff + bytes(opt) + sec_text + sec_rdata + sec_bss).ljust(FILE_ALIGN, b'\x00')
+    return headers + text_payload.ljust(text_raw_size, b'\x00') + bytes(rdata).ljust(rdata_raw_size, b'\x00')
+
+
+def get_win32_shim_iat_rvas():
+    RDATA_RVA = 0x20000
+    n_imp = len(WIN32_SHIM_IMPORTS)
+    IAT_OFF = 0x28 + (n_imp + 1) * 8
+    return {name: RDATA_RVA + IAT_OFF + idx * 8 for idx, name in enumerate(WIN32_SHIM_IMPORTS)}

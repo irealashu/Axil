@@ -2813,57 +2813,57 @@
 ]
 
 ::compile_loop [
-  # @ [ cmp val : body ]
+  # @ [ cmp val : body ]  (Loop Inversion: jmp cond; body:; cond: cmp + jcc body)
   -> next_tok
   t_type | ? [ != 20 : "Error: expected '[' after @\n" | !$ | 0 ]
   -> next_tok
-  t_val > op_val
+  t_val | -> push_pstk
   -> next_tok
-  t_type > pat_typ
-  t_val > pat_val
-  t_len > s_len
+  t_type | -> push_pstk
+  t_val | -> push_pstk
+  t_len | -> push_pstk
   -> next_tok
   t_type | ? [ != 22 : "Error: expected ':' in @\n" | !$ | 0 ]
 
-  # loop_top:
-  out_ptr | -> push_pstk
-  pat_typ > t_type
-  pat_val > t_val
-  s_len > t_len
-  -> emit_cmp_rax
-  # Inverted conditional jump to loop_exit
-  0x0F | -> emit1
-  op_val | ? [
-    1 : 0x8D | -> emit1
-    2 : 0x8F | -> emit1
-    3 : 0x8E | -> emit1
-    4 : 0x8C | -> emit1
-    5 : 0x85 | -> emit1
-    6 : 0x84 | -> emit1
-    _ : "Error: bad loop cmp\n" | !$
-  ]
+  # jmp loop_cond
+  0xE9 | -> emit1
   out_ptr | -> push_pstk
   0 | -> emit4
 
+  # loop_body:
+  out_ptr | -> push_pstk
   -> compile_block_body
 
   # consume ']'
   -> next_tok
   t_type | ? [ != 21 : "Error: expected ']' after @\n" | !$ | 0 ]
 
-  # Pop loop_exit_patch and loop_top
-  -> pop_pstk > p_a
-  -> pop_pstk > tmp2
-
-  # jmp loop_top
-  0xE9 | -> emit1
-  out_ptr > tmp
-  0 | -> emit4
-  -> patch_rel32
-
-  # loop_exit: patch jcc -> here
-  p_a > tmp
+  # Pop loop_body, patch jmp_cond -> here, pop loop condition metadata, then re-push loop_body across emit_cmp_rax
+  -> pop_pstk > p_b
+  -> pop_pstk > tmp
   out_ptr > tmp2
+  -> patch_rel32
+  -> pop_pstk > t_len
+  -> pop_pstk > t_val
+  -> pop_pstk > t_type
+  -> pop_pstk > op_val
+  p_b | -> push_pstk
+
+  # loop_cond: cmp + conditional jump back to loop_body
+  -> emit_cmp_rax
+  0x0F | -> emit1
+  op_val | ? [
+    1 : 0x8C | -> emit1
+    2 : 0x8E | -> emit1
+    3 : 0x8F | -> emit1
+    4 : 0x8D | -> emit1
+    5 : 0x84 | -> emit1
+    6 : 0x85 | -> emit1
+    _ : "Error: bad loop cmp\n" | !$
+  ]
+  out_ptr > tmp
+  -> pop_pstk > tmp2
+  0 | -> emit4
   -> patch_rel32
 ]
 

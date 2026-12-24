@@ -578,13 +578,20 @@ def lex(src):
 
 
 class Assembler:
-    def __init__(self, base_vaddr=0x400000, code_offset=128):
+    def __init__(self, base_vaddr=0x400000, code_offset=128, win32_pe=False):
         self.code = bytearray()
         self.labels = {}
         self.fixups = []
         self.base_vaddr = base_vaddr
         self.code_offset = code_offset
+        self.win32_pe = win32_pe
         self.asm_log = []
+
+    def syscall(self):
+        if self.win32_pe:
+            self.call('_win_syscall')
+        else:
+            self.emit(b'\x0f\x05', 'syscall')
 
     def log(self, asm_str):
         self.asm_log.append((len(self.code), asm_str))
@@ -645,6 +652,8 @@ class Assembler:
                 target_vaddr = self.base_vaddr + self.code_offset + self.labels[val]
             elif kind == 'rodata':
                 target_vaddr = self.base_vaddr + rodata_file_offset + val
+            elif kind == 'abs_va':
+                target_vaddr = val
             else:
                 raise ValueError(f"Unknown fixup kind: {kind}")
             disp = target_vaddr - rip
@@ -795,7 +804,7 @@ def emit_print_int_routine(asm, include_newline=True):
     asm.emit(b'\x48\x89\xc2', 'mov rdx, rax ; count')
     asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; sys_write')
     asm.emit(b'\x48\xc7\xc7\x01\x00\x00\x00', 'mov rdi, 1 ; stdout')
-    asm.emit(b'\x0f\x05', 'syscall')
+    asm.syscall()
     asm.emit(b'\x48\x83\xc4\x40', 'add rsp, 64')
     asm.emit(b'\x58', 'pop rax ; restore stream head')
     asm.emit(b'\x5d', 'pop rbp')
@@ -834,7 +843,7 @@ MEM_READ_OPS = {'[1', '[4', '[8', '[32'}
 MEM_WRITE_OPS = {']1', ']4', ']8', ']32'}
 
 
-def compile_source(source_code, safe=False):
+def compile_source(source_code, safe=False, win32_pe=False):
     tokens = lex(source_code)
     analysis = analyze_program(tokens)
     pinned_map = analysis['pinned_map']
@@ -844,7 +853,8 @@ def compile_source(source_code, safe=False):
     opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0}
     inlining_depth = [0]
 
-    asm = Assembler()
+    code_offset = 0x1000 if win32_pe else 128
+    asm = Assembler(base_vaddr=0x400000, code_offset=code_offset, win32_pe=win32_pe)
     rodata = bytearray()
 
     def add_rodata_string(s_bytes):
@@ -870,20 +880,23 @@ def compile_source(source_code, safe=False):
         return f"{prefix}_{label_id[0]}"
 
     # Capture argc and argv[1..3] before modifying RSP
-    asm.emit(b'\x4c\x8b\x24\x24', 'mov r12, [rsp] ; argc')
-    asm.emit(b'\x4d\x31\xed', 'xor r13, r13 ; arg1 = 0')
-    asm.emit(b'\x4d\x31\xf6', 'xor r14, r14 ; arg2 = 0')
-    asm.emit(b'\x4d\x31\xff', 'xor r15, r15 ; arg3 = 0')
-    asm.emit(b'\x49\x83\xfc\x01', 'cmp r12, 1')
-    asm.j_cond(0x8e, '_args_done', 'jle')
-    asm.emit(b'\x4c\x8b\x6c\x24\x10', 'mov r13, [rsp + 16] ; argv[1]')
-    asm.emit(b'\x49\x83\xfc\x02', 'cmp r12, 2')
-    asm.j_cond(0x8e, '_args_done', 'jle')
-    asm.emit(b'\x4c\x8b\x74\x24\x18', 'mov r14, [rsp + 24] ; argv[2]')
-    asm.emit(b'\x49\x83\xfc\x03', 'cmp r12, 3')
-    asm.j_cond(0x8e, '_args_done', 'jle')
-    asm.emit(b'\x4c\x8b\x7c\x24\x20', 'mov r15, [rsp + 32] ; argv[3]')
-    asm.label('_args_done')
+    if win32_pe:
+        asm.call('_win_init_args')
+    else:
+        asm.emit(b'\x4c\x8b\x24\x24', 'mov r12, [rsp] ; argc')
+        asm.emit(b'\x4d\x31\xed', 'xor r13, r13 ; arg1 = 0')
+        asm.emit(b'\x4d\x31\xf6', 'xor r14, r14 ; arg2 = 0')
+        asm.emit(b'\x4d\x31\xff', 'xor r15, r15 ; arg3 = 0')
+        asm.emit(b'\x49\x83\xfc\x01', 'cmp r12, 1')
+        asm.j_cond(0x8e, '_args_done', 'jle')
+        asm.emit(b'\x4c\x8b\x6c\x24\x10', 'mov r13, [rsp + 16] ; argv[1]')
+        asm.emit(b'\x49\x83\xfc\x02', 'cmp r12, 2')
+        asm.j_cond(0x8e, '_args_done', 'jle')
+        asm.emit(b'\x4c\x8b\x74\x24\x18', 'mov r14, [rsp + 24] ; argv[2]')
+        asm.emit(b'\x49\x83\xfc\x03', 'cmp r12, 3')
+        asm.j_cond(0x8e, '_args_done', 'jle')
+        asm.emit(b'\x4c\x8b\x7c\x24\x20', 'mov r15, [rsp + 32] ; argv[3]')
+        asm.label('_args_done')
 
     asm.emit(b'\x55', 'push rbp')
     asm.emit(b'\x48\x89\xe5', 'mov rbp, rsp')
@@ -1237,7 +1250,7 @@ def compile_source(source_code, safe=False):
     def emit_exit_sink():
         asm.emit(b'\x48\x89\xc7', 'mov rdi, rax ; custom exit code')
         asm.emit(b'\xb8\x3c\x00\x00\x00', 'mov eax, 60 ; sys_exit')
-        asm.emit(b'\x0f\x05', 'syscall')
+        asm.syscall()
 
     def emit_error_sink(err_tok):
         if stream_type == 'STRING':
@@ -1245,10 +1258,10 @@ def compile_source(source_code, safe=False):
             asm.emit(b'\x48\x8d\x70\x08', 'lea rsi, [rax + 8] ; err buf')
             asm.emit(b'\x48\xc7\xc7\x02\x00\x00\x00', 'mov rdi, 2 ; stderr')
             asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; sys_write')
-            asm.emit(b'\x0f\x05', 'syscall')
+            asm.syscall()
         asm.emit(b'\x48\xc7\xc7\x01\x00\x00\x00', 'mov rdi, 1 ; exit 1')
         asm.emit(b'\x48\xc7\xc0\x3c\x00\x00\x00', 'mov rax, 60 ; sys_exit')
-        asm.emit(b'\x0f\x05', 'syscall')
+        asm.syscall()
 
     def emit_mem_read(op_tok):
         nonlocal stream_type, last_string_literal
@@ -1367,7 +1380,7 @@ def compile_source(source_code, safe=False):
                     asm.lea_rip_rodata_reg(reg_name, off + 8, f"; cstr '{at.val[:20]}'")
                 else:
                     raise SyntaxError(f"Invalid syscall argument '{at.val}' at line {at.line}:{at.col}")
-        asm.emit(b'\x0f\x05', 'syscall')
+        asm.syscall()
         stream_type = 'INT'
         last_string_literal = None
 
@@ -1392,7 +1405,7 @@ def compile_source(source_code, safe=False):
         asm.emit(b'\x48\x8d\x70\x08', 'lea rsi, [rax + 8] ; buf')
         asm.emit(b'\x48\xc7\xc7\x01\x00\x00\x00', 'mov rdi, 1 ; stdout')
         asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; sys_write')
-        asm.emit(b'\x0f\x05', 'syscall')
+        asm.syscall()
 
     def emit_sink(sink_tok):
         nonlocal needs_print_int, needs_print_int_raw
@@ -1424,7 +1437,7 @@ def compile_source(source_code, safe=False):
                             asm.emit(b'\x48\x8d\x70\x08', 'lea rsi, [rax + 8] ; buf')
                             asm.emit(b'\x48\xc7\xc7\x01\x00\x00\x00', 'mov rdi, 1 ; stdout')
                             asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; sys_write')
-                            asm.emit(b'\x0f\x05', 'syscall')
+                            asm.syscall()
                     else:
                         emit_write_rodata(seg)
                 asm.emit(b'\x58', 'pop rax ; restore string ptr')
@@ -1434,7 +1447,7 @@ def compile_source(source_code, safe=False):
                 asm.emit(b'\x48\x8d\x70\x08', 'lea rsi, [rax + 8] ; buf')
                 asm.emit(b'\x48\xc7\xc7\x01\x00\x00\x00', 'mov rdi, 1 ; stdout')
                 asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; sys_write')
-                asm.emit(b'\x0f\x05', 'syscall')
+                asm.syscall()
                 asm.emit(b'\x58', 'pop rax ; restore string ptr')
         else:
             raise TypeError(f"Cannot route unknown stream type to $ sink at line {sink_tok.line}:{sink_tok.col}")
@@ -1931,7 +1944,7 @@ def compile_source(source_code, safe=False):
 
     asm.emit(b'\xb8\x3c\x00\x00\x00', 'mov eax, 60 ; sys_exit')
     asm.emit(b'\x31\xff', 'xor edi, edi')
-    asm.emit(b'\x0f\x05', 'syscall')
+    asm.syscall()
 
     if needs_print_int:
         emit_print_int_routine(asm, include_newline=True)
@@ -1940,7 +1953,23 @@ def compile_source(source_code, safe=False):
     if needs_pow_int:
         emit_pow_int_routine(asm)
 
-    code_offset = 128
+    if win32_pe:
+        from targets import emit_win32_runtime_helpers, get_win32_shim_iat_rvas, build_win32_pe_image
+        emit_win32_runtime_helpers(asm, get_win32_shim_iat_rvas(), base_vaddr=0x400000)
+        code_bytes = asm.resolve(code_offset + len(asm.code))
+        binary_bytes = build_win32_pe_image(code_bytes, bytes(rodata))
+        meta = {
+            'target': 'windows-x86_64-native',
+            'code_bytes': code_bytes,
+            'rodata': rodata,
+            'asm_log': asm.asm_log,
+            'entry_vaddr': 0x400000 + code_offset,
+            'symbols': symbols,
+            'analysis': analysis,
+            'opt_stats': opt_stats,
+        }
+        return binary_bytes, meta
+
     code_bytes = asm.resolve(code_offset + len(asm.code))
     total_file_size = code_offset + len(code_bytes) + len(rodata)
 
@@ -2116,6 +2145,8 @@ def main():
     try:
         if target == 'linux-x86_64':
             binary_bytes, meta = compile_source(src, safe=('--safe' in flags))
+        elif target == 'windows-x86_64-native':
+            binary_bytes, meta = compile_source(src, safe=('--safe' in flags), win32_pe=True)
         elif target == 'wasm32':
             from targets import compile_wasm32
             binary_bytes, meta = compile_wasm32(lex(src))
