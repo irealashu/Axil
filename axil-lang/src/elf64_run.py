@@ -76,6 +76,7 @@ class ELF64CPU:
 
         # Registers: rax=0, rcx=1, rdx=2, rbx=3, rsp=4, rbp=5, rsi=6, rdi=7, r8..r15=8..15
         self.regs = [0] * 16
+        self.xmms = [0] * 16
         self.regs[4] = sp
         self.rip = e_entry
 
@@ -153,6 +154,43 @@ class ELF64CPU:
         self.cf = (ua < ub)
         self.of = ((sa < 0) != (sb < 0)) and ((sa < 0) != (sres < 0))
 
+    def set_flags_add64(self, a, b, cin=0):
+        ua, ub = a & MASK64, b & MASK64
+        sa, sb = s64(ua), s64(ub)
+        full = ua + ub + (1 if cin else 0)
+        res = full & MASK64
+        sres = s64(res)
+        self.zf = (res == 0)
+        self.sf = (sres < 0)
+        self.cf = (full > MASK64)
+        self.of = ((sa >= 0) == (sb >= 0)) and ((sa >= 0) != (sres >= 0))
+        return res
+
+    def set_flags_sbb64(self, a, b, bin_cf=0):
+        ua, ub = a & MASK64, b & MASK64
+        sa, sb = s64(ua), s64(ub)
+        borrow = 1 if bin_cf else 0
+        res = (ua - ub - borrow) & MASK64
+        sres = s64(res)
+        self.zf = (res == 0)
+        self.sf = (sres < 0)
+        self.cf = (ua < (ub + borrow))
+        self.of = ((sa < 0) != (sb < 0)) and ((sa < 0) != (sres < 0))
+        return res
+
+    def set_flags_incdec64(self, a, delta):
+        ua = a & MASK64
+        sa = s64(ua)
+        res = (ua + delta) & MASK64
+        sres = s64(res)
+        self.zf = (res == 0)
+        self.sf = (sres < 0)
+        if delta > 0:
+            self.of = (ua == 0x7FFFFFFFFFFFFFFF)
+        else:
+            self.of = (ua == 0x8000000000000000)
+        return res
+
     def set_flags_logic(self, val, bits=64):
         if bits == 64:
             v = val & MASK64
@@ -170,8 +208,14 @@ class ELF64CPU:
         self.cf = False
 
     def cond(self, cc):
+        if cc == 0x0: return self.of                         # o
+        if cc == 0x1: return not self.of                     # no
+        if cc == 0x2: return self.cf                         # b/c/nae
+        if cc == 0x3: return not self.cf                     # ae/nb/nc
         if cc == 0x4: return self.zf                         # e/z
         if cc == 0x5: return not self.zf                     # ne/nz
+        if cc == 0x6: return self.cf or self.zf              # be/na
+        if cc == 0x7: return (not self.cf) and (not self.zf) # a/nbe
         if cc == 0x8: return self.sf                         # s
         if cc == 0x9: return not self.sf                     # ns
         if cc == 0xC: return self.sf != self.of              # l
@@ -254,8 +298,11 @@ class ELF64CPU:
             base = (sib & 7) | (8 if rex_b else 0)
             index = ((sib >> 3) & 7) | (8 if rex_x else 0)
             scale = 1 << ((sib >> 6) & 3)
-            ea = self.regs[base]
-            if (index & 7) != 4:
+            if mod == 0 and (sib & 7) == 5:
+                ea = s32(self.read_u32(self.rip)); self.rip += 4
+            else:
+                ea = self.regs[base]
+            if index != 4:
                 ea += self.regs[index] * scale
         elif mod == 0 and (rm & 7) == 5:  # RIP-relative
             disp = s32(self.read_u32(self.rip)); self.rip += 4
@@ -342,6 +389,19 @@ class ELF64CPU:
                 disp = d - 256 if d >= 128 else d
                 if self.cond(b & 0xF):
                     self.rip = (self.rip + disp) & MASK64
+            elif b == 0xC4:  # 3-byte VEX (vmovq xmm, r64 / vmovq r64, xmm)
+                b1 = mem[self.rip - base]; b2 = mem[self.rip - base + 1]; opv = mem[self.rip - base + 2]; modrm = mem[self.rip - base + 3]
+                self.rip += 4
+                v_r = 0 if (b1 & 0x80) else 8
+                v_b = 0 if (b1 & 0x20) else 8
+                xreg = ((modrm >> 3) & 7) | v_r
+                grm = (modrm & 7) | v_b
+                if (b1 & 0x1F) == 1 and (b2 & 0x83) == 0x81 and (modrm >> 6) == 3 and opv == 0x6E:
+                    self.xmms[xreg] = regs[grm] & MASK64
+                elif (b1 & 0x1F) == 1 and (b2 & 0x83) == 0x81 and (modrm >> 6) == 3 and opv == 0x7E:
+                    regs[grm] = self.xmms[xreg] & MASK64
+                else:
+                    raise NotImplementedError(f"Unsupported VEX 0xC4 op 0x{opv:02x} at RIP=0x{ip:x}")
             elif b == 0x89:  # mov r/m, r
                 modrm = mem[self.rip - base]; self.rip += 1
                 reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
@@ -373,7 +433,7 @@ class ELF64CPU:
                 reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
                 ea, _ = self.decode_modrm_ea(modrm, rex_b, rex_x)
                 regs[reg] = ea
-            elif b in (0x01, 0x09, 0x21, 0x29, 0x31, 0x39, 0x85):  # ALU r/m, r
+            elif b in (0x01, 0x09, 0x11, 0x19, 0x21, 0x29, 0x31, 0x39, 0x85):  # ALU r/m, r
                 modrm = mem[self.rip - base]; self.rip += 1
                 reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
                 ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
@@ -381,7 +441,9 @@ class ELF64CPU:
                 src = regs[reg]
                 if not rex_w:
                     dst &= MASK32; src &= MASK32
-                if b == 0x01:   res = dst + src
+                if b == 0x01:   res = self.set_flags_add64(dst, src, 0)
+                elif b == 0x11: res = self.set_flags_add64(dst, src, self.cf)
+                elif b == 0x19: res = self.set_flags_sbb64(dst, src, self.cf)
                 elif b == 0x09: res = dst | src; self.set_flags_logic(res, 64 if rex_w else 32)
                 elif b == 0x21: res = dst & src; self.set_flags_logic(res, 64 if rex_w else 32)
                 elif b == 0x29: self.set_flags_cmp64(dst, src); res = dst - src
@@ -393,7 +455,7 @@ class ELF64CPU:
                 else:
                     if rex_w: self.write_u64(ea, res)
                     else: self.write_u32(ea, res)
-            elif b in (0x03, 0x0B, 0x23, 0x2B, 0x33, 0x3B):  # ALU r, r/m
+            elif b in (0x03, 0x0B, 0x13, 0x1B, 0x23, 0x2B, 0x33, 0x3B):  # ALU r, r/m
                 modrm = mem[self.rip - base]; self.rip += 1
                 reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
                 ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
@@ -401,7 +463,9 @@ class ELF64CPU:
                 dst = regs[reg]
                 if not rex_w:
                     dst &= MASK32; src &= MASK32
-                if b == 0x03:   res = dst + src
+                if b == 0x03:   res = self.set_flags_add64(dst, src, 0)
+                elif b == 0x13: res = self.set_flags_add64(dst, src, self.cf)
+                elif b == 0x1B: res = self.set_flags_sbb64(dst, src, self.cf)
                 elif b == 0x0B: res = dst | src; self.set_flags_logic(res, 64 if rex_w else 32)
                 elif b == 0x23: res = dst & src; self.set_flags_logic(res, 64 if rex_w else 32)
                 elif b == 0x2B: self.set_flags_cmp64(dst, src); res = dst - src
@@ -411,7 +475,7 @@ class ELF64CPU:
             elif b in (0x05, 0x0D, 0x25, 0x2D, 0x35, 0x3D):  # ALU rax, imm32 (sign-ext)
                 imm = s32(self.read_u32(self.rip)); self.rip += 4
                 dst = regs[0] if rex_w else (regs[0] & MASK32)
-                if b == 0x05:   res = dst + imm
+                if b == 0x05:   res = self.set_flags_add64(dst, imm, 0)
                 elif b == 0x0D: res = dst | (imm & MASK64); self.set_flags_logic(res, 64 if rex_w else 32)
                 elif b == 0x25: res = dst & (imm & MASK64); self.set_flags_logic(res, 64 if rex_w else 32)
                 elif b == 0x2D: self.set_flags_cmp64(dst, imm); res = dst - imm
@@ -451,10 +515,12 @@ class ELF64CPU:
                     d = mem[self.rip - base]; self.rip += 1
                     imm = d - 256 if d >= 128 else d
                 dst = regs[rm] if ea is None else self.read_u64(ea)
-                if sub == 0: res = (dst + imm) & MASK64
+                if sub == 0: res = self.set_flags_add64(dst, imm, 0)
                 elif sub == 1: res = (dst | (imm & MASK64)) & MASK64; self.set_flags_logic(res, 64)
+                elif sub == 2: res = self.set_flags_add64(dst, imm, self.cf)
+                elif sub == 3: res = self.set_flags_sbb64(dst, imm, self.cf)
                 elif sub == 4: res = (dst & (imm & MASK64)) & MASK64; self.set_flags_logic(res, 64)
-                elif sub == 5: res = (dst - imm) & MASK64
+                elif sub == 5: self.set_flags_cmp64(dst, imm); res = (dst - imm) & MASK64
                 elif sub == 6: res = (dst ^ (imm & MASK64)) & MASK64; self.set_flags_logic(res, 64)
                 elif sub == 7: self.set_flags_cmp64(dst, imm); continue
                 else: raise NotImplementedError(f"0x{b:x} /{sub}")
@@ -539,9 +605,9 @@ class ELF64CPU:
                 sub = (modrm >> 3) & 7
                 ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
                 if sub == 0 and ea is None:
-                    regs[rm] = (regs[rm] + 1) & MASK64
+                    regs[rm] = self.set_flags_incdec64(regs[rm], 1)
                 elif sub == 1 and ea is None:
-                    regs[rm] = (regs[rm] - 1) & MASK64
+                    regs[rm] = self.set_flags_incdec64(regs[rm], -1)
                 elif sub == 6:  # push r/m64
                     val = regs[rm] if ea is None else self.read_u64(ea)
                     regs[4] = (regs[4] - 8) & MASK64
