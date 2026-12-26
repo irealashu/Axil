@@ -437,9 +437,24 @@ def analyze_program(tokens, win32_pe_hint=False):
         k: (first_def[k], last_use[k], ref_count[k])
         for k in ref_count
     }
+    # Build Chaitin-style interference graph over live intervals
+    interference = {v: set() for v in intervals}
+    all_vars = list(intervals.keys())
+    for ia in range(len(all_vars)):
+        va = all_vars[ia]
+        sa, ea, _ = intervals[va]
+        for ib in range(ia + 1, len(all_vars)):
+            vb = all_vars[ib]
+            sb, eb, _ = intervals[vb]
+            if not (ea < sb or eb < sa):
+                interference[va].add(vb)
+                interference[vb].add(va)
+
     return {
         'ir': ir,
         'intervals': intervals,
+        'interference': interference,
+        'spill_count': max(0, len(intervals) - len(pinned_map)),
         'call_graph': call_graph,
         'recursive_subs': recursive_subs,
         'reachable_subs': reachable_subs,
@@ -505,25 +520,65 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
     if not _is_root:
         return expanded
 
-    # 2. Extract and strip ::Name { field:off, ... } struct definitions
+    # 2. Extract and strip ::Name { field:off|type, ... } struct definitions
+    TYPE_SIZES = {'i64': 8, 'u64': 8, 'f64': 8, 'ptr': 8, 'str': 8, 'i32': 4, 'u32': 4, 'f32': 4, 'i16': 2, 'u16': 2, 'i8': 1, 'u8': 1, 'bool': 1}
     structs = {}
 
     def _collect_struct(m):
         sname = m.group(1)
         body = m.group(2)
         fields = {}
+        cur_off = 0
+        has_typed = False
         for pair in re.split(r'[,\n;]+', body):
             pair = pair.split('#', 1)[0].strip()
             if not pair:
                 continue
             if ':' not in pair:
                 raise SyntaxError(f"Invalid struct field '{pair}' in ::{sname}")
-            fname, foff = pair.split(':', 1)
-            fields[fname.strip()] = int(foff.strip(), 0)
+            fname, fspec = pair.split(':', 1)
+            fname = fname.strip()
+            fspec = fspec.strip()
+            if fspec in TYPE_SIZES:
+                has_typed = True
+                sz = TYPE_SIZES[fspec]
+                cur_off = (cur_off + sz - 1) & ~(sz - 1)
+                fields[fname] = cur_off
+                cur_off += sz
+            else:
+                fields[fname] = int(fspec, 0)
+        if has_typed and 'size' not in fields:
+            fields['size'] = (cur_off + 7) & ~7
         structs[sname] = fields
         return ''
 
     expanded = re.sub(r'::([A-Za-z_][A-Za-z0-9_]*)\s*\{([^}]*)\}', _collect_struct, expanded)
+
+    # 2b. Desugar multi-argument subroutines `::fn(a, b, c) [ ... ]` and calls `-> fn(x, y, z)`
+    multi_arg_subs = {}
+
+    def _collect_multi_sub(m):
+        fn_name = m.group(1)
+        params = [p.strip() for p in m.group(2).split(',') if p.strip()]
+        multi_arg_subs[fn_name] = params
+        decls = ' ; '.join(f'0 > {p}' for p in params)
+        return f'{decls}\n::{fn_name} ['
+
+    expanded = re.sub(r'::([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]+)\)\s*\[', _collect_multi_sub, expanded)
+
+    if multi_arg_subs:
+        def _expand_multi_call(m):
+            fn_name = m.group(1)
+            if fn_name not in multi_arg_subs:
+                return m.group(0)
+            params = multi_arg_subs[fn_name]
+            args_raw = [a.strip() for a in m.group(2).split(',') if a.strip()]
+            if len(args_raw) != len(params):
+                raise SyntaxError(f"Subroutine '::{fn_name}' expects {len(params)} arguments, got {len(args_raw)}")
+            assigns = ' ; '.join(f'{arg} > {param}' for arg, param in zip(args_raw, params))
+            return f'{assigns} ; -> {fn_name}'
+
+        expanded = re.sub(r'->\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]+)\)', _expand_multi_call, expanded)
 
     # 3. Substitute Name.field with integer literal offsets (skipping string literals)
     if structs:
@@ -822,6 +877,7 @@ def check_safety(tokens, disallow_syscalls=False):
     defined = set(BUILTIN_SYMS)
     var_types = {k: 'INT' for k in BUILTIN_SYMS}
     closed_handles = set()
+    freed_ptrs = set()
     atomic_ptrs = set()
     nonatomic_ptrs = set()
     cur_type = 'INT'
@@ -857,9 +913,20 @@ def check_safety(tokens, disallow_syscalls=False):
                 atomic_ptrs.add(pvar)
                 if pvar in nonatomic_ptrs:
                     errors.append(f"Static concurrency error at line {t.line}:{t.col}: mixed atomic (+!) and non-atomic memory write on '{pvar}' (potential data race)")
+        if tt == '->' and i + 1 < n and tokens[i + 1].type == 'IDENT' and tokens[i + 1].val == 'heap_free':
+            pi = i - 1
+            while pi >= 0 and tokens[pi].type == '|':
+                pi -= 1
+            if pi >= 0 and tokens[pi].type == 'IDENT':
+                fvar = tokens[pi].val
+                if fvar in freed_ptrs:
+                    errors.append(f"Static ownership error at line {t.line}:{t.col}: double-free of pointer '{fvar}'")
+                freed_ptrs.add(fvar)
         if tt in (']1', ']4', ']8', ']32') and i + 1 < n:
             if tokens[i + 1].type == 'IDENT':
                 pvar = tokens[i + 1].val
+                if pvar in freed_ptrs:
+                    errors.append(f"Static ownership error at line {t.line}:{t.col}: use-after-free write on pointer '{pvar}'")
                 nonatomic_ptrs.add(pvar)
                 if pvar in atomic_ptrs:
                     errors.append(f"Static concurrency error at line {t.line}:{t.col}: mixed non-atomic ({tt}) and atomic (+!) write on '{pvar}' (potential data race)")
@@ -867,8 +934,13 @@ def check_safety(tokens, disallow_syscalls=False):
                 addr_v = tokens[i + 1].val
                 if not (0x500000 <= addr_v < 0x700000):
                     errors.append(f"Static arena error at line {t.line}:{t.col}: literal write address 0x{addr_v:x} outside 2 MB .bss arena (0x500000..0x6FFFFF)")
-        if tt in ('[1', '[4', '[8', '[32') and last_int_lit is not None:
-            if not (0x500000 <= last_int_lit < 0x700000):
+        if tt in ('[1', '[4', '[8', '[32'):
+            pi = i - 1
+            while pi >= 0 and tokens[pi].type == '|':
+                pi -= 1
+            if pi >= 0 and tokens[pi].type == 'IDENT' and tokens[pi].val in freed_ptrs:
+                errors.append(f"Static ownership error at line {t.line}:{t.col}: use-after-free read on pointer '{tokens[pi].val}'")
+            if last_int_lit is not None and not (0x500000 <= last_int_lit < 0x700000):
                 errors.append(f"Static arena error at line {t.line}:{t.col}: literal read address 0x{last_int_lit:x} outside 2 MB .bss arena (0x500000..0x6FFFFF)")
         if tt == '$$' and i + 1 < n and tokens[i + 1].type == '(':
             # Inspect syscall args for use-after-close / double-close on fd handles
@@ -910,6 +982,7 @@ def check_safety(tokens, disallow_syscalls=False):
             if not (pi >= 0 and tokens[pi].type == '['):
                 vname = tokens[i + 1].val
                 defined.add(vname)
+                freed_ptrs.discard(vname)
                 var_types[vname] = cur_type
                 i += 2
                 continue
@@ -3891,6 +3964,7 @@ def main():
         print("  -o <binary>      Specify output binary name (default: <basename>)")
         print("  --target <t>     Target: linux-x86_64, wasm32, windows-x86_64, darwin-arm64, darwin-x86_64")
         print("  -O0, -O2         Optimization level (-O0: unoptimized baseline, -O2: full optimizations, default)")
+        print("  --debug          Emit companion <output>.axildbg.json source-line & symbol debug map")
         print("  --verify-ir      Run IR verifier and print verification status")
         print("  --safe           Inject compile-time hardware traps (div-by-zero, low-addr guard)")
         print("  --strict         Run static safety & type checker (div0, type mismatch, use-before-init, infinite loop)")
@@ -4023,6 +4097,19 @@ def main():
         with open(output_file, 'wb') as f:
             f.write(binary_bytes)
         os.chmod(output_file, 0o755)
+        if '--debug' in flags:
+            import json
+            dbg_path = output_file + '.axildbg.json'
+            dbg_data = {
+                'version': VERSION,
+                'source': os.path.abspath(input_file),
+                'target': target,
+                'entry_vaddr': meta.get('entry_vaddr', 0),
+                'symbols': {k: {'stack_offset': v[0], 'type': v[1]} for k, v in (meta.get('symbols') or {}).items()},
+                'asm_lines': [{'offset': off, 'asm': line} for off, line in (meta.get('asm_log') or [])],
+            }
+            with open(dbg_path, 'w', encoding='utf-8') as df:
+                json.dump(dbg_data, df, indent=2)
         print(f"Successfully compiled {input_file} -> {output_file} ({len(binary_bytes)} bytes)")
     except Exception as e:
         sys.stderr.write(f"Compilation error: {e}\n")

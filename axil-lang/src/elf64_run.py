@@ -337,6 +337,9 @@ class ELF64CPU:
             ip = self.rip
             b = mem[ip - base]
             self.rip = ip + 1
+            if b == 0xF0:  # LOCK prefix (atomic operations)
+                b = mem[self.rip - base]
+                self.rip += 1
 
             rex_w = rex_r = rex_x = rex_b = 0
             if 0x40 <= b <= 0x4F:
@@ -679,6 +682,15 @@ class ELF64CPU:
                     ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
                     val = (regs[rm] & 0xFF) if ea is None else self.read_u8(ea)
                     regs[reg] = val
+                elif op2 == 0xC1:  # xadd r/m64, r64 (atomic fetch-add)
+                    modrm = mem[self.rip - base]; self.rip += 1
+                    reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
+                    ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
+                    old_v = regs[rm] if ea is None else self.read_u64(ea)
+                    new_v = self.set_flags_add64(old_v, regs[reg], 0)
+                    regs[reg] = old_v
+                    if ea is None: regs[rm] = new_v
+                    else: self.write_u64(ea, new_v)
                 else:
                     raise NotImplementedError(f"Unsupported 0F {op2:02x} at RIP=0x{ip:x}")
             else:

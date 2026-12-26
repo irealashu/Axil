@@ -15,7 +15,7 @@
 #   0x690000 : STR_SCRATCH ( 64 KB) Built-in identifier names (arg1..argc)
 
 # ---- Global state initialization (hottest vars first -> 4-byte disp8!) ----
-0x540080 > out_ptr
+0x5400C0 > out_ptr
 0 > tmp
 0 > tmp2
 0 > tmp3
@@ -1231,7 +1231,7 @@
 ]
 
 ::emit_print_int [
-  out_ptr | - 0x540080 > print_int_off
+  out_ptr | - 0x5400C0 > print_int_off
   # push rbp; mov rbp, rsp; push rax; sub rsp, 64
   0x55 | -> emit1
   0x48 | -> emit1
@@ -2884,7 +2884,7 @@
 
   # Record sub code offset and defined=1
   found_idx | * 32 | + 0x610010 > e_addr
-  out_ptr | - 0x540080 | ]8 e_addr
+  out_ptr | - 0x5400C0 | ]8 e_addr
   e_addr | + 8 > e_addr
   1 | ]8 e_addr
 
@@ -2948,8 +2948,8 @@
 # ============================================================================
 
 ::resolve_fixups [
-  # text_len = out_ptr - 0x540080
-  out_ptr | - 0x540080 > p_a
+  # text_len = out_ptr - 0x5400C0
+  out_ptr | - 0x5400C0 > p_a
   0 > k
   k | @ [ < fix_cnt :
     k | * 24 | + 0x620000 > e_addr
@@ -2968,17 +2968,17 @@
 
 ::res_sub [
   tmp3 | * 32 | + 0x610018 | [8 | ? [ == 0 : "Error: undefined sub\n" | !$ | 0 ]
-  tmp3 | * 32 | + 0x610010 | [8 | + 0x540080 > tmp2
+  tmp3 | * 32 | + 0x610010 | [8 | + 0x5400C0 > tmp2
   -> patch_rel32
 ]
 
 ::res_rodata [
-  p_a | + tmp3 | + 0x540080 > tmp2
+  p_a | + tmp3 | + 0x5400C0 > tmp2
   -> patch_rel32
 ]
 
 ::res_print_int [
-  print_int_off | + 0x540080 > tmp2
+  print_int_off | + 0x5400C0 > tmp2
   -> patch_rel32
 ]
 
@@ -3006,45 +3006,53 @@
   # e_version=1 at +20
   0x540014 > e_addr
   1 | ]4 e_addr
-  # e_entry = 0x400080 at +24
+  # e_entry = 0x4000C0 at +24
   0x540018 > e_addr
-  0x400080 | ]8 e_addr
+  0x4000C0 | ]8 e_addr
   # e_phoff = 64 at +32
   0x540020 > e_addr
   64 | ]8 e_addr
   # e_ehsize=64, e_phentsize=56 at +52
   0x540034 > e_addr
   0x00380040 | ]4 e_addr
-  # e_phnum=1 at +56
+  # e_phnum=2 (strict W^X: R-X code + RW- .bss) at +56
   0x540038 > e_addr
-  1 | ]4 e_addr
+  2 | ]4 e_addr
 
-  # PT_LOAD Program Header (56 bytes at 0x540040)
-  # p_type=1 (PT_LOAD), p_flags=7 (RWX)
+  # PT_LOAD[0] Program Header (56 bytes at 0x540040): R-X (p_flags=5, NO write!)
   0x540040 > e_addr
   1 | ]4 e_addr
   0x540044 > e_addr
-  7 | ]4 e_addr
-  # p_offset = 0 at +72 (0x540048)
+  5 | ]4 e_addr
   0x540048 > e_addr
   0 | ]8 e_addr
-  # p_vaddr = 0x400000 at +80 (0x540050)
   0x540050 > e_addr
   0x400000 | ]8 e_addr
-  # p_paddr = 0x400000 at +88 (0x540058)
   0x540058 > e_addr
   0x400000 | ]8 e_addr
-  # p_filesz = total_file_size at +96 (0x540060)
   0x540060 > e_addr
   s_len | ]8 e_addr
-  # p_memsz = max(0x300000, s_len + 0x200000) at +104 (0x540068)
-  0x300000 > tmp
-  s_len | + 0x200000 > tmp2
-  tmp2 | ? [ > tmp : tmp2 > tmp | 0 ]
   0x540068 > e_addr
-  tmp | ]8 e_addr
-  # p_align = 0x1000 at +112 (0x540070)
+  s_len | ]8 e_addr
   0x540070 > e_addr
+  0x1000 | ]8 e_addr
+
+  # PT_LOAD[1] Program Header (56 bytes at 0x540078): RW- (p_flags=6, 2 MB .bss, NO execute!)
+  0x540078 > e_addr
+  1 | ]4 e_addr
+  0x54007C > e_addr
+  6 | ]4 e_addr
+  0x540080 > e_addr
+  0 | ]8 e_addr
+  0x540088 > e_addr
+  0x500000 | ]8 e_addr
+  0x540090 > e_addr
+  0x500000 | ]8 e_addr
+  0x540098 > e_addr
+  0 | ]8 e_addr
+  0x5400A0 > e_addr
+  0x200000 | ]8 e_addr
+  0x5400A8 > e_addr
   0x1000 | ]8 e_addr
 ]
 

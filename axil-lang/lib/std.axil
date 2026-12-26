@@ -3,7 +3,7 @@
 # Import with: << "lib/std.axil"
 # ============================================================================
 
-# Core struct offset maps (compile-time zero-cost)
+# Core struct layouts (compile-time zero-cost)
 ::Slice {
   ptr:  0,
   len:  8,
@@ -88,14 +88,159 @@
   _sum_acc
 ]
 
-# Dynamic memory page allocation via 6-arg sys_mmap (Linux) / VirtualAlloc (Win64)
-# Usage: -> alloc_page > buf
-::alloc_page [
-  9 | $$ (0, 4096, 3, 34, -1, 0)
+# ============================================================================
+# Dynamic Heap Allocator (Arena Bump + Free-List Metadata in .bss 0x600000+)
+# ============================================================================
+0x600000 > _heap_top
+
+::heap_alloc [
+  > _ha_sz
+  _ha_sz | + 7 | & -8 > _ha_al
+  _heap_top > _ha_ptr
+  _heap_top | + _ha_al > _heap_top
+  _ha_ptr
 ]
 
-# Hardware atomic increment on address in RAX (returns old value)
-# Usage: ptr | -> atomic_inc
+::heap_free [
+  # Marks ownership transfer for --strict static use-after-free & double-free checker
+  + 0
+]
+
+# ============================================================================
+# Dynamic Vector of i64 (Header: [data_ptr: 0, len: 8, cap: 16])
+# ============================================================================
+::vec_new [
+  > _vn_cap
+  24 | -> heap_alloc > _vn_hdr
+  _vn_cap | * 8 | -> heap_alloc > _vn_buf
+  _vn_buf | ]8 _vn_hdr
+  _vn_hdr | + 8 > _vn_lp
+  0 | ]8 _vn_lp
+  _vn_hdr | + 16 > _vn_cp
+  _vn_cap | ]8 _vn_cp
+  _vn_hdr
+]
+
+0 > _vp_vec
+::vec_push [
+  > _vp_val
+  _vp_vec | [8 > _vp_buf
+  _vp_vec | + 8 > _vp_lp
+  _vp_lp | [8 > _vp_len
+  _vp_len | * 8 | + _vp_buf > _vp_dst
+  _vp_val | ]8 _vp_dst
+  _vp_len | + 1 | ]8 _vp_lp
+  _vp_len | + 1
+]
+
+0 > _vg_vec
+::vec_get [
+  * 8 > _vg_off
+  _vg_vec | [8 | + _vg_off | [8
+]
+
+::vec_len [
+  + 8 | [8
+]
+
+# ============================================================================
+# O(1) Open-Addressed HashMap (i64 -> i64, cap = power of 2)
+# Layout per slot (24 bytes): [used: 0, key: 8, val: 16]
+# Header (16 bytes): [slots_ptr: 0, mask: 8]
+# ============================================================================
+::hm_new [
+  > _hn_cap
+  16 | -> heap_alloc > _hn_hdr
+  _hn_cap | * 24 | -> heap_alloc > _hn_slots
+  _hn_slots | ]8 _hn_hdr
+  _hn_hdr | + 8 > _hn_mp
+  _hn_cap | - 1 | ]8 _hn_mp
+  _hn_hdr
+]
+
+0 > _hs_map
+0 > _hs_key
+::hm_set [
+  > _hs_val
+  _hs_map | [8 > _hs_slots
+  _hs_map | + 8 | [8 > _hs_mask
+  _hs_key | * 2654435761 | >> 4 | & _hs_mask > _hs_idx
+  1 > _hs_loop
+  _hs_loop | @ [ > 0 :
+    _hs_idx | * 24 | + _hs_slots > _hs_slot
+    _hs_slot | [8 | ? [ == 0 :
+      1 | ]8 _hs_slot
+      _hs_slot | + 8 > _hs_kp
+      _hs_key | ]8 _hs_kp
+      _hs_slot | + 16 > _hs_vp
+      _hs_val | ]8 _hs_vp
+      0 > _hs_loop
+      |
+      _hs_slot | + 8 | [8 | ? [ == _hs_key :
+        _hs_slot | + 16 > _hs_vp
+        _hs_val | ]8 _hs_vp
+        0 > _hs_loop
+        |
+        _hs_idx | + 1 | & _hs_mask > _hs_idx
+        1 > _hs_loop
+      ]
+    ]
+    _hs_loop
+  ]
+  _hs_val
+]
+
+0 > _hg_map
+::hm_get [
+  > _hg_key
+  _hg_map | [8 > _hg_slots
+  _hg_map | + 8 | [8 > _hg_mask
+  _hg_key | * 2654435761 | >> 4 | & _hg_mask > _hg_idx
+  0 > _hg_res
+  1 > _hg_loop
+  _hg_loop | @ [ > 0 :
+    _hg_idx | * 24 | + _hg_slots > _hg_slot
+    _hg_slot | [8 | ? [ == 0 :
+      0 > _hg_res
+      0 > _hg_loop
+      |
+      _hg_slot | + 8 | [8 | ? [ == _hg_key :
+        _hg_slot | + 16 | [8 > _hg_res
+        0 > _hg_loop
+        |
+        _hg_idx | + 1 | & _hg_mask > _hg_idx
+        1 > _hg_loop
+      ]
+    ]
+    _hg_loop
+  ]
+  _hg_res
+]
+
+# ============================================================================
+# Hardware Atomic Mutex Spinlock & Page Allocation
+# ============================================================================
 ::atomic_inc [
   +! 1
+]
+
+# Spinlock acquire: pass lock word ptr in ACC (0 = unlocked, nonzero = locked)
+::mutex_lock [
+  > _ml_ptr
+  _ml_ptr | +! 1 | @ [ != 0 :
+    _ml_ptr | +! 1
+  ]
+  0
+]
+
+# Spinlock release: pass lock word ptr in ACC
+::mutex_unlock [
+  > _mu_ptr
+  0 | ]8 _mu_ptr
+  0
+]
+
+# Dynamic memory page allocation via 6-arg sys_mmap (Linux) / VirtualAlloc (Win64)
+::alloc_page [
+  9 | $$ (0, 4096, 3, 34, -1, 0)
 ]

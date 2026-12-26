@@ -2519,6 +2519,8 @@ WIN32_SHIM_IMPORTS = (
     'GetCommandLineA',
     'CreateThread',
     'WaitForSingleObject',
+    'LoadLibraryA',
+    'GetProcAddress',
 )
 
 
@@ -2624,12 +2626,14 @@ def emit_win32_runtime_helpers(asm, iat_rva_map, base_vaddr=0x400000):
     # ------------------------------------------------------------------
     asm.label('_win_syscall')
     asm.emit(b'\x53\x55\x56\x57\x52\x41\x50\x41\x51\x41\x52', 'push rbx,rbp,rsi,rdi,rdx,r8,r9,r10')
-    asm.emit(b'\x48\x89\xE5\x48\x83\xE4\xF0\x48\x83\xEC\x50', 'mov rbp, rsp; and rsp, -16; sub rsp, 0x50')
-    # Save original Linux args into [rsp+0x38..0x48]
-    # [rsp+0x38] = rdi (a1), [rsp+0x40] = rsi (a2), [rsp+0x48] = rdx (a3), [rsp+0x30] = bytes_io
+    asm.emit(b'\x48\x89\xE5\x48\x83\xE4\xF0\x48\x83\xEC\x60', 'mov rbp, rsp; and rsp, -16; sub rsp, 0x60')
+    # Save original Linux args into [rsp+0x38..0x58]
+    # [rsp+0x38] = rdi (a1), [rsp+0x40] = rsi (a2), [rsp+0x48] = rdx (a3), [rsp+0x50] = r10 (a4), [rsp+0x58] = r8 (a5)
     asm.emit(b'\x48\x89\x7C\x24\x38', 'mov [rsp+0x38], rdi')
     asm.emit(b'\x48\x89\x74\x24\x40', 'mov [rsp+0x40], rsi')
     asm.emit(b'\x48\x89\x54\x24\x48', 'mov [rsp+0x48], rdx')
+    asm.emit(b'\x4C\x89\x54\x24\x50', 'mov [rsp+0x50], r10')
+    asm.emit(b'\x4C\x89\x44\x24\x58', 'mov [rsp+0x58], r8')
 
     asm.emit(b'\x48\x83\xF8\x00', 'cmp rax, 0 ; sys_read')
     asm.j_cond(0x84, '_ws_read', 'je')
@@ -2645,6 +2649,12 @@ def emit_win32_runtime_helpers(asm, iat_rva_map, base_vaddr=0x400000):
     asm.j_cond(0x84, '_ws_exit', 'je')
     asm.emit(b'\x48\x3D\x01\x01\x00\x00', 'cmp rax, 257 ; sys_openat')
     asm.j_cond(0x84, '_ws_openat', 'je')
+    asm.emit(b'\x48\x3D\x2C\x01\x00\x00', 'cmp rax, 300 ; ffi_open (LoadLibraryA)')
+    asm.j_cond(0x84, '_ws_ffi_open', 'je')
+    asm.emit(b'\x48\x3D\x2D\x01\x00\x00', 'cmp rax, 301 ; ffi_sym (GetProcAddress)')
+    asm.j_cond(0x84, '_ws_ffi_sym', 'je')
+    asm.emit(b'\x48\x3D\x2E\x01\x00\x00', 'cmp rax, 302 ; ffi_call (extern C ABI)')
+    asm.j_cond(0x84, '_ws_ffi_call', 'je')
     asm.emit(b'\x48\xC7\xC0\xDA\xFF\xFF\xFF', 'mov rax, -38 ; ENOSYS')
     asm.jmp('_ws_ret')
 
@@ -2679,6 +2689,29 @@ def emit_win32_runtime_helpers(asm, iat_rva_map, base_vaddr=0x400000):
     asm.emit(b'\x48\x8B\x4C\x24\x38', 'mov rcx, [rsp+0x38] ; hHandle')
     call_iat('CloseHandle')
     asm.emit(b'\x31\xC0', 'xor eax, eax')
+    asm.jmp('_ws_ret')
+
+    # ffi_open(dll_cstr=rdi) -> HMODULE in rax
+    asm.label('_ws_ffi_open')
+    asm.emit(b'\x48\x8B\x4C\x24\x38', 'mov rcx, [rsp+0x38] ; lpLibFileName')
+    call_iat('LoadLibraryA')
+    asm.jmp('_ws_ret')
+
+    # ffi_sym(hModule=rdi, sym_cstr=rsi) -> FARPROC in rax
+    asm.label('_ws_ffi_sym')
+    asm.emit(b'\x48\x8B\x4C\x24\x38', 'mov rcx, [rsp+0x38] ; hModule')
+    asm.emit(b'\x48\x8B\x54\x24\x40', 'mov rdx, [rsp+0x40] ; lpProcName')
+    call_iat('GetProcAddress')
+    asm.jmp('_ws_ret')
+
+    # ffi_call(fn_ptr=rdi, a1=rsi, a2=rdx, a3=r10, a4=r8) -> Win64 C ABI call -> ret in rax
+    asm.label('_ws_ffi_call')
+    asm.emit(b'\x48\x8B\x44\x24\x38', 'mov rax, [rsp+0x38] ; fn_ptr')
+    asm.emit(b'\x48\x8B\x4C\x24\x40', 'mov rcx, [rsp+0x40] ; arg1')
+    asm.emit(b'\x48\x8B\x54\x24\x48', 'mov rdx, [rsp+0x48] ; arg2')
+    asm.emit(b'\x4C\x8B\x44\x24\x50', 'mov r8,  [rsp+0x50] ; arg3')
+    asm.emit(b'\x4C\x8B\x4C\x24\x58', 'mov r9,  [rsp+0x58] ; arg4')
+    asm.emit(b'\xFF\xD0', 'call rax ; extern "C" call')
     asm.jmp('_ws_ret')
 
     # sys_read(fd=rdi, buf=rsi, count=rdx)

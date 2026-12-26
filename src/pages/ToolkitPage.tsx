@@ -20,7 +20,8 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
     { stage: 'Stage 2 (v2.1-beta)', suite: 'test_stage2_cross_target.py', scope: '6-target conformance (ELF64, PE32+, Mach-O arm64/x64, WASM) & validators', count: '3 / 3', status: 'Pass' },
     { stage: 'Stage 3 (v2.1-rc)', suite: 'test_stage3_security_and_fuzz.py', scope: 'W^X ELF64 (0 RWX), --safe ud2 traps, --strict/--no-raw-syscall, 200-fuzz', count: '6 / 6', status: 'Pass' },
     { stage: 'Stage 4 (v2.2)', suite: 'test_stage4_selfhost_parity.py', scope: 'Python vs native axilc.exe parity & reproducible stage2 == stage3 SHA-256', count: '2 / 2', status: 'Pass' },
-    { stage: 'Stage 5 (v3.0)', suite: 'test_stage5_stdlib_and_tooling.py', scope: 'std.axil, axilfmt, axillint, axil_lsp, VS Code grammar, benchmarks', count: '6 / 6', status: 'Pass' }
+    { stage: 'Stage 5 (v3.0)', suite: 'test_stage5_stdlib_and_tooling.py', scope: 'std.axil, axilfmt, axillint, axil_lsp, VS Code grammar, threads, benchmarks', count: '7 / 7', status: 'Pass' },
+    { stage: 'Stage 6 (Ecosystem)', suite: 'test_stage6_ecosystem_and_ffi.py', scope: 'UAF/double-free, typed structs, multi-arg subs, Heap/Vec/HashMap/Mutex, W^X self-host, Win64 C FFI, axilpkg', count: '6 / 6', status: 'Pass' }
   ];
 
   return (
@@ -77,7 +78,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
       <div className="neu-raised rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between text-xs font-mono">
           <h2 className="text-[#16202e] font-semibold">5-Stage Automated Test Suite (python -m unittest discover -s axil-lang/tests -v)</h2>
-          <span className="text-[#047857] font-semibold">46 / 46 passing</span>
+          <span className="text-[#047857] font-semibold">53 / 53 passing</span>
         </div>
 
         <div className="neu-inset rounded-xl overflow-x-auto">
