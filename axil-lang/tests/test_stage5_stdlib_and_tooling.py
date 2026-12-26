@@ -88,6 +88,28 @@ class TestStdlibAndTooling(unittest.TestCase):
         for r in res:
             self.assertGreater(r['size_bytes'], 100)
 
+    @unittest.skipUnless(sys.platform == 'win32', "Native Win64 CreateThread/WaitForSingleObject test")
+    def test_native_os_multithreading_and_inplace_alu(self):
+        from helpers import compile_and_run_win
+        src = """
+        ::t_worker [
+          > tid
+          tid | + 1 | * 100 > res
+          tid | * 8 | + 0x510000 > slot
+          res | ]8 slot
+        ]
+        56 | $$ (&t_worker, 0) > h0
+        56 | $$ (&t_worker, 1) > h1
+        61 | $$ (h0)
+        61 | $$ (h1)
+        0x510000 | [8 > s
+        0x510008 | [8 | + s > s
+        s | $
+        """
+        rc, out, _, _ = compile_and_run_win(src, opt_level=2)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.replace('\r\n', '\n'), "300\n")
+
 
 if __name__ == '__main__':
     unittest.main()

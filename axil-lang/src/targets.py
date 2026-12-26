@@ -2517,6 +2517,8 @@ WIN32_SHIM_IMPORTS = (
     'CloseHandle',
     'ExitProcess',
     'GetCommandLineA',
+    'CreateThread',
+    'WaitForSingleObject',
 )
 
 
@@ -2635,6 +2637,10 @@ def emit_win32_runtime_helpers(asm, iat_rva_map, base_vaddr=0x400000):
     asm.j_cond(0x84, '_ws_write', 'je')
     asm.emit(b'\x48\x83\xF8\x03', 'cmp rax, 3 ; sys_close')
     asm.j_cond(0x84, '_ws_close', 'je')
+    asm.emit(b'\x48\x83\xF8\x38', 'cmp rax, 56 ; sys_clone / CreateThread')
+    asm.j_cond(0x84, '_ws_thread_spawn', 'je')
+    asm.emit(b'\x48\x83\xF8\x3D', 'cmp rax, 61 ; sys_wait4 / WaitForSingleObject')
+    asm.j_cond(0x84, '_ws_thread_join', 'je')
     asm.emit(b'\x48\x83\xF8\x3C', 'cmp rax, 60 ; sys_exit')
     asm.j_cond(0x84, '_ws_exit', 'je')
     asm.emit(b'\x48\x3D\x01\x01\x00\x00', 'cmp rax, 257 ; sys_openat')
@@ -2650,6 +2656,27 @@ def emit_win32_runtime_helpers(asm, iat_rva_map, base_vaddr=0x400000):
     # sys_close(rdi)
     asm.label('_ws_close')
     asm.emit(b'\x48\x8B\x4C\x24\x38', 'mov rcx, [rsp+0x38]')
+    call_iat('CloseHandle')
+    asm.emit(b'\x31\xC0', 'xor eax, eax')
+    asm.jmp('_ws_ret')
+
+    # sys_clone / CreateThread(fn_ptr=rdi, arg_val=rsi) -> HANDLE in rax
+    asm.label('_ws_thread_spawn')
+    asm.emit(b'\x31\xC9', 'xor ecx, ecx ; lpThreadAttributes = NULL')
+    asm.emit(b'\x31\xD2', 'xor edx, edx ; dwStackSize = 0')
+    asm.emit(b'\x4C\x8B\x44\x24\x38', 'mov r8, [rsp+0x38] ; lpStartAddress')
+    asm.emit(b'\x4C\x8B\x4C\x24\x40', 'mov r9, [rsp+0x40] ; lpParameter')
+    asm.emit(b'\x48\xC7\x44\x24\x20\x00\x00\x00\x00', 'mov qword [rsp+0x20], 0 ; flags = 0')
+    asm.emit(b'\x48\xC7\x44\x24\x28\x00\x00\x00\x00', 'mov qword [rsp+0x28], 0 ; lpThreadId = NULL')
+    call_iat('CreateThread')
+    asm.jmp('_ws_ret')
+
+    # sys_wait4 / thread join(handle=rdi) -> WaitForSingleObject(h, INFINITE); CloseHandle(h)
+    asm.label('_ws_thread_join')
+    asm.emit(b'\x48\x8B\x4C\x24\x38', 'mov rcx, [rsp+0x38] ; hHandle')
+    asm.emit(b'\xBA\xFF\xFF\xFF\xFF', 'mov edx, 0xFFFFFFFF ; INFINITE')
+    call_iat('WaitForSingleObject')
+    asm.emit(b'\x48\x8B\x4C\x24\x38', 'mov rcx, [rsp+0x38] ; hHandle')
     call_iat('CloseHandle')
     asm.emit(b'\x31\xC0', 'xor eax, eax')
     asm.jmp('_ws_ret')

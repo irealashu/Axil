@@ -47,10 +47,12 @@ IR_NAMES = {
     IR_LOOP: 'LOOP', IR_SINK: 'SINK',
 }
 
-# Physical registers pinned for hot variables V0..V7:
+# Physical registers pinned for hot variables V0..V10 (up to 11 pinned GPRs + RAX = 12 live vars!):
 #   - R12..R15 (always safe)
-#   - R8..R9   (safe when no 5-6 arg $$ syscall; saved by print_int)
-#   - R10, RSI (safe when no $$ syscall; saved by print_int & pow_int)
+#   - R8..R9   (safe when no 5-6 arg Linux $$ syscall; preserved by print_int & _win_syscall)
+#   - R10, RSI (safe when no Linux $$ syscall; preserved by print_int & _win_syscall)
+#   - RDI      (9th pinned GPR when no Linux $$ syscall & no mem writes)
+#   - RCX, R11 (10th & 11th pinned GPRs when no div/mod/shift/mem-write/syscall)
 PINNED_REGS = [
     ('r12', 12),
     ('r13', 13),
@@ -60,6 +62,9 @@ PINNED_REGS = [
     ('r9',  9),
     ('r10', 10),
     ('rsi', 6),
+    ('rdi', 7),
+    ('rcx', 1),
+    ('r11', 11),
 ]
 BUILTIN_SYMS = {'arg1', 'arg2', 'arg3', 'argc'}
 
@@ -133,7 +138,7 @@ def verify_ir(analysis):
     return True
 
 
-def analyze_program(tokens):
+def analyze_program(tokens, win32_pe_hint=False):
     """
     Single linear pass over tokens building:
       - compact 32-bit IRStream
@@ -295,21 +300,31 @@ def analyze_program(tokens):
         if can_reach(sname, sname):
             recursive_subs.add(sname)
 
-    # Detect whether any $$ syscall (or 5-6 arg $$ syscall) appears
+    # Detect whether any $$ syscall, memory write, or div/mod/shift appears
     uses_any_sys = False
     uses_6arg_sys = False
+    uses_mem_write = False
+    uses_rcx_r11 = False
     for idx_t, tk in enumerate(tokens):
+        if tk.type in (']1', ']4', ']8', ']32'):
+            uses_mem_write = True
+        if tk.type in ('/', '%', '/+', '%+', '<<', '>>', '**'):
+            uses_rcx_r11 = True
         if tk.type == '$$' and idx_t + 1 < n and tokens[idx_t + 1].type == '(':
             uses_any_sys = True
             k = idx_t + 2
             argc_s = 0
             while k < n and tokens[k].type != ')':
+                if tokens[k].type == '&' and k + 1 < n and tokens[k + 1].type == 'IDENT':
+                    top_level_calls.add(tokens[k + 1].val)
+                    k += 2
+                    argc_s += 1
+                    continue
                 if tokens[k].type != ',':
                     argc_s += 1
                 k += 1
             if argc_s > 4:
                 uses_6arg_sys = True
-                break
 
     # Mark any variable referenced inside a subroutine, loop, or branch as non-reusable
     # using an exact bracket-depth stack so nested blocks never leak scope.
@@ -335,8 +350,10 @@ def analyze_program(tokens):
         reg_pool = PINNED_REGS[:4]
     elif uses_any_sys:
         reg_pool = PINNED_REGS[:6]
+    elif uses_mem_write or uses_rcx_r11:
+        reg_pool = PINNED_REGS[:8]
     else:
-        reg_pool = PINNED_REGS
+        reg_pool = PINNED_REGS  # All 11 GPRs including RDI, RCX, R11!
 
     # True Linear-Scan Register Allocation with Interval Reuse:
     # 1) Allocate dedicated registers to the hottest global/loop/sub vars first.
@@ -382,9 +399,9 @@ def analyze_program(tokens):
             reachable_subs.add(cur)
             work.extend(call_graph.get(cur, ()))
 
-    # Phase 2: Collect small pure leaf subroutines eligible for inlining (<24B, no control flow/syscalls/calls)
-    INLINE_MAX_TOKENS = 6
-    INLINE_ALLOWED = {'INT', 'IDENT', '+', '-', '*', '/', '%', '&', '||', '^', '<<', '>>', '**', '~', '!', '++', '--', '[1', '[4', '[8', ']1', ']4', ']8', '>', '|'}
+    # Phase 2/LTO: Collect pure leaf subroutines eligible for inlining (up to 16 tokens)
+    INLINE_MAX_TOKENS = 16
+    INLINE_ALLOWED = {'INT', 'IDENT', '+', '-', '*', '/', '%', '/+', '%+', '+f', '-f', '*f', '/f', '&', '||', '^', '<<', '>>', '**', '~', '!', '++', '--', '[1', '[4', '[8', ']1', ']4', ']8', '>', '|'}
     inline_candidates = {}
     i = 0
     while i < n:
@@ -938,7 +955,7 @@ def emit_print_int_routine(asm, include_newline=True):
     prefix = 'pi' if include_newline else 'pir'
     name = 'print_int' if include_newline else 'print_int_raw'
     asm.label(name)
-    asm.emit(b'\x56\x41\x50\x41\x51', 'push rsi; push r8; push r9 ; preserve pinned regs')
+    asm.emit(b'\x51\x41\x53\x57\x56\x41\x50\x41\x51', 'push rcx; push r11; push rdi; push rsi; push r8; push r9 ; preserve pinned regs')
     asm.emit(b'\x55', 'push rbp')
     asm.emit(b'\x48\x89\xe5', 'mov rbp, rsp')
     asm.emit(b'\x50', 'push rax ; preserve stream head')
@@ -989,7 +1006,7 @@ def emit_print_int_routine(asm, include_newline=True):
     asm.emit(b'\x48\x83\xc4\x40', 'add rsp, 64')
     asm.emit(b'\x58', 'pop rax ; restore stream head')
     asm.emit(b'\x5d', 'pop rbp')
-    asm.emit(b'\x41\x59\x41\x58\x5e', 'pop r9; pop r8; pop rsi ; restore pinned regs')
+    asm.emit(b'\x41\x59\x41\x58\x5e\x5f\x41\x5b\x59', 'pop r9; pop r8; pop rsi; pop rdi; pop r11; pop rcx ; restore pinned regs')
     asm.emit(b'\xc3', 'ret')
 
 
@@ -1238,11 +1255,11 @@ MEM_READ_OPS = {'[1', '[4', '[8', '[32'}
 MEM_WRITE_OPS = {']1', ']4', ']8', ']32'}
 
 
-def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
+def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_profile=None):
     tokens = lex(source_code)
     if len(tokens) > MAX_TOKENS:
         raise ValueError(f"Token count ({len(tokens)}) exceeds compiler limit ({MAX_TOKENS})")
-    analysis = analyze_program(tokens)
+    analysis = analyze_program(tokens, win32_pe_hint=win32_pe)
     verify_ir(analysis)
     pinned_map = analysis['pinned_map'] if opt_level > 0 else {}
     recursive_subs = analysis['recursive_subs']
@@ -1250,6 +1267,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
     sub_writes = analysis['sub_writes']
     inline_candidates = analysis['inline_candidates'] if opt_level > 0 else {}
     opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0, 'dce_subs': 0, 'divmod_fused': 0, 'full_unroll': 0, 'unroll_4x': 0, 'rre': 0}
+    threaded_subs = set()
+    pgo_profile = pgo_profile or {}
     inlining_depth = [0]
     # Peephole state for Div/Mod fusion, constant-trip unrolling, RRE & RBX magic hoisting
     cur_head_var = [None]       # IDENT currently in RAX (if unmodified)
@@ -1992,6 +2011,14 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                 elif at.type == 'STRING':
                     off = add_rodata_string(at.val.encode('utf-8'))
                     asm.lea_rip_rodata_reg(reg_name, off + 8, f"; cstr '{at.val[:20]}'")
+                elif at.type == 'SUB_ADDR':
+                    threaded_subs.add(at.val)
+                    called_subs.append(Token('IDENT', at.val, at.line, at.col))
+                    lea_op = {'rdi': b'\x48\x8d\x3d', 'rsi': b'\x48\x8d\x35', 'rdx': b'\x48\x8d\x15', 'r10': b'\x4c\x8d\x15', 'r8': b'\x4c\x8d\x05', 'r9': b'\x4c\x8d\x0d'}[reg_name]
+                    asm.log(f"lea {reg_name}, [rip + thr_{at.val}]")
+                    asm.code.extend(lea_op)
+                    asm.fixups.append((len(asm.code), ('label', f'thr_{at.val}'), 4))
+                    asm.code.extend(b'\x00\x00\x00\x00')
                 else:
                     raise SyntaxError(f"Invalid syscall argument '{at.val}' at line {at.line}:{at.col}")
         asm.syscall()
@@ -2009,6 +2036,11 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
             if peek().type == ',':
                 consume(',')
                 continue
+            if peek().type == '&' and peek(1) and peek(1).type == 'IDENT':
+                amp = consume('&')
+                nm = consume('IDENT')
+                arg_tokens.append(Token('SUB_ADDR', nm.val, amp.line, amp.col))
+                continue
             arg_tokens.append(consume())
         consume(')')
         emit_syscall_args(arg_tokens, sys_tok)
@@ -2017,14 +2049,14 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
         if not s_text:
             return
         off = add_rodata_string(s_text.encode('utf-8'))
-        asm.emit(b'\x56', 'push rsi ; preserve pinned rsi')
+        asm.emit(b'\x57\x56', 'push rdi; push rsi ; preserve pinned rdi & rsi')
         asm.lea_rip_rodata(off, f"; '{s_text.replace(chr(10), '\\\\n')[:20]}'")
         asm.emit(b'\x48\x8b\x10', 'mov rdx, [rax] ; len')
         asm.emit(b'\x48\x8d\x70\x08', 'lea rsi, [rax + 8] ; buf')
         asm.emit(b'\x48\xc7\xc7\x01\x00\x00\x00', 'mov rdi, 1 ; stdout')
         asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; sys_write')
         asm.syscall()
-        asm.emit(b'\x5e', 'pop rsi ; restore pinned rsi')
+        asm.emit(b'\x5e\x5f', 'pop rsi; pop rdi ; restore pinned rdi & rsi')
 
     def emit_sink(sink_tok):
         nonlocal needs_print_int, needs_print_int_raw
@@ -2034,7 +2066,7 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
         elif stream_type == 'STRING':
             # Compile-time string interpolation when placeholders like {var} exist
             if last_string_literal and re.search(r'\{[a-zA-Z_][a-zA-Z0-9_]*\}', last_string_literal):
-                asm.emit(b'\x50\x56', 'push rax; push rsi ; preserve string ptr & rsi')
+                asm.emit(b'\x50\x57\x56', 'push rax; push rdi; push rsi ; preserve string ptr, rdi & rsi')
                 parts = re.split(r'(\{[a-zA-Z_][a-zA-Z0-9_]*\})', last_string_literal)
                 for seg in parts:
                     if not seg:
@@ -2059,15 +2091,15 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                             asm.syscall()
                     else:
                         emit_write_rodata(seg)
-                asm.emit(b'\x5e\x58', 'pop rsi; pop rax ; restore rsi & string ptr')
+                asm.emit(b'\x5e\x5f\x58', 'pop rsi; pop rdi; pop rax ; restore rsi, rdi & string ptr')
             else:
-                asm.emit(b'\x50\x56', 'push rax; push rsi ; preserve string ptr & rsi')
+                asm.emit(b'\x50\x57\x56', 'push rax; push rdi; push rsi ; preserve string ptr, rdi & rsi')
                 asm.emit(b'\x48\x8b\x10', 'mov rdx, [rax] ; len')
                 asm.emit(b'\x48\x8d\x70\x08', 'lea rsi, [rax + 8] ; buf')
                 asm.emit(b'\x48\xc7\xc7\x01\x00\x00\x00', 'mov rdi, 1 ; stdout')
                 asm.emit(b'\x48\xc7\xc0\x01\x00\x00\x00', 'mov rax, 1 ; sys_write')
                 asm.syscall()
-                asm.emit(b'\x5e\x58', 'pop rsi; pop rax ; restore rsi & string ptr')
+                asm.emit(b'\x5e\x5f\x58', 'pop rsi; pop rdi; pop rax ; restore rsi, rdi & string ptr')
         else:
             raise TypeError(f"Cannot route unknown stream type to $ sink at line {sink_tok.line}:{sink_tok.col}")
 
@@ -2461,8 +2493,34 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                 '==': (0x84, 'je'),
                 '!=': (0x85, 'jne')
             }
+            inv_cond = {'<': '>=', '<=': '>', '>': '<=', '>=': '<', '==': '!=', '!=': '=='}
             if cmp_tok.val not in cond_opcodes:
                 raise SyntaxError(f"Unsupported comparison operator '{cmp_tok.val}' at line {cmp_tok.line}")
+
+            # PGO & static cold-branch layout: place hot true_tokens as fall-through when
+            # false_tokens is a cold error/exit path or PGO profile indicates true_bias > 0.5
+            false_is_cold = any(ft.type in ('!$', '!!') for ft in false_tokens)
+            pgo_hot_true = (pgo_profile.get(str(cmp_tok.line), 0.0) > 0.5)
+            if opt_level > 0 and (false_is_cold or pgo_hot_true):
+                lbl_false = gen_label('branch_cold_false')
+                opc, mnem = cond_opcodes[inv_cond[cmp_tok.val]]
+                asm.j_cond(opc, lbl_false, mnem + ' ; PGO/cold-false layout')
+                saved_type = stream_type
+                reset_bb_state()
+                emit_inline_sequence(true_tokens)
+                true_type = stream_type
+                asm.jmp(lbl_end)
+                asm.label(lbl_false)
+                reset_bb_state()
+                stream_type = saved_type
+                emit_inline_sequence(false_tokens)
+                false_type = stream_type
+                asm.label(lbl_end)
+                reset_bb_state()
+                stream_type = true_type or false_type
+                last_string_literal = None
+                opt_stats['pgo_layout'] = opt_stats.get('pgo_layout', 0) + 1
+                return
 
             opc, mnem = cond_opcodes[cmp_tok.val]
             asm.j_cond(opc, lbl_true, mnem)
@@ -2627,6 +2685,70 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                         cur_head_const[0] = None
                         pending_div[0] = None
                         continue
+                # General 2-Address In-Place Pinned-Register ALU Peephole:
+                #   `v [|] op1 rhs1 [[|] op2 rhs2 ...] > v` followed by dead-RAX token (or stop_pos)
+                # Eliminates `mov rax, r_v` and `mov r_v, rax` completely (2x fewer uops on irregular code!)
+                if opt_level > 0 and bt.type == 'IDENT' and bt.val in pinned_map and bt.val in symbols:
+                    v_nm = bt.val
+                    la = 1
+                    alu_steps = []
+                    ip_ok = True
+                    while True:
+                        if peek(la) and peek(la).type == '|':
+                            la += 1
+                        op_p = peek(la)
+                        rhs_p = peek(la + 1)
+                        if (
+                            op_p and op_p.type in ('+', '-', '^', '||', '&')
+                            and rhs_p and (
+                                (rhs_p.type == 'IDENT' and rhs_p.val in pinned_map and rhs_p.val in symbols and rhs_p.val != v_nm)
+                                or (rhs_p.type == 'INT' and -0x80000000 <= rhs_p.val <= 0x7FFFFFFF)
+                            )
+                        ):
+                            alu_steps.append((op_p.type, rhs_p))
+                            la += 2
+                        else:
+                            break
+                    if (
+                        alu_steps
+                        and peek(la) and peek(la).type == '>'
+                        and peek(la + 1) and peek(la + 1).type == 'IDENT' and peek(la + 1).val == v_nm
+                    ):
+                        nxt_la = la + 2
+                        while peek(nxt_la) and peek(nxt_la).type == 'NEWLINE':
+                            nxt_la += 1
+                        nxt_tk = peek(nxt_la)
+                        at_stop = (stop_pos is not None and (pos + nxt_la) >= stop_pos)
+                        if at_stop or (nxt_tk and nxt_tk.type in ('IDENT', 'INT', 'STRING')):
+                            dst_rname, dst_rnum = pinned_map[v_nm]
+                            d3 = dst_rnum & 7
+                            reg_alu_opc = {'+': 0x01, '-': 0x29, '^': 0x31, '||': 0x09, '&': 0x21}
+                            imm_alu_ext = {'+': 0, '-': 5, '^': 6, '||': 1, '&': 4}
+                            for a_op, a_rhs in alu_steps:
+                                if a_rhs.type == 'IDENT':
+                                    srname, srnum = pinned_map[a_rhs.val]
+                                    rex_a = 0x48 | (4 if srnum >= 8 else 0) | (1 if dst_rnum >= 8 else 0)
+                                    asm.emit(bytes([rex_a, reg_alu_opc[a_op], 0xC0 | ((srnum & 7) << 3) | d3]), f'{a_op} {dst_rname}, {srname} ; in-place')
+                                else:
+                                    iv = a_rhs.val
+                                    rex_a = 0x49 if dst_rnum >= 8 else 0x48
+                                    ext = imm_alu_ext[a_op]
+                                    if -128 <= iv <= 127:
+                                        asm.emit(bytes([rex_a, 0x83, 0xC0 | (ext << 3) | d3]) + struct.pack('<b', iv), f'{a_op} {dst_rname}, {iv} ; in-place')
+                                    else:
+                                        asm.emit(bytes([rex_a, 0x81, 0xC0 | (ext << 3) | d3]) + struct.pack('<i', iv), f'{a_op} {dst_rname}, {iv} ; in-place')
+                            for _ in range(la + 2):
+                                consume()
+                            if divmod_cache[0] is not None and v_nm in (divmod_cache[0][0], divmod_cache[0][2]):
+                                divmod_cache[0] = None
+                            const_var_vals.pop(v_nm, None)
+                            cur_head_var[0] = None
+                            cur_head_const[0] = None
+                            pending_div[0] = None
+                            stream_type = 'INT'
+                            last_string_literal = None
+                            opt_stats['inplace_alu'] = opt_stats.get('inplace_alu', 0) + len(alu_steps)
+                            continue
                 emit_load_head(consume())
             elif bt.type in BINARY_OPS:
                 op_t = consume()
@@ -2863,15 +2985,15 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                     while pos < pos_end:
                         consume()
                     return
-                # 8x-unrolled 256-bit AVX2 Auto-Vectorization (32 x i64 = 256 B/iter across ymm0..ymm7!)
-                # Matches: `p [8 (+|^|||) acc > acc  p + 8 > p  k - 1 > k` on native Win64 hardware
+                # 8x-unrolled 256-bit AVX2 Auto-Vectorization (32 x i64/f64 = 256 B/iter across ymm0..ymm7!)
+                # Matches: `p [8 (+|^||||&|+f) acc > acc  p + 8 > p  k - 1 > k` on native Win64 hardware
                 if (
                     win32_pe and not safe and stride_info is not None
                     and not k_reads_inner and k_tok.val in pinned_map and cur_head_var[0] == k_tok.val
                     and stride_info[2] == 8 and len(stride_info[0]) == 6
                     and stride_info[0][0].type == 'IDENT' and stride_info[0][0].val == stride_info[1]
                     and stride_info[0][1].type == '[8'
-                    and stride_info[0][2].type in ('+', '^', '||')
+                    and stride_info[0][2].type in ('+', '^', '||', '&', '+f')
                     and stride_info[0][3].type == 'IDENT' and stride_info[0][3].val in pinned_map
                     and stride_info[0][4].type == '>' and stride_info[0][5].type == 'IDENT'
                     and stride_info[0][5].val == stride_info[0][3].val
@@ -2880,7 +3002,7 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                     p_nm = stride_info[1]
                     acc_nm = stride_info[0][3].val
                     vop = stride_info[0][2].type
-                    vopc = {'+': 0xD4, '^': 0xEF, '||': 0xEB}[vop]  # vpaddq, vpxor, vpor
+                    vopc = {'+': 0xD4, '^': 0xEF, '||': 0xEB, '&': 0xDB, '+f': 0x58}[vop]  # vpaddq/vpxor/vpor/vpand/vaddpd
                     prname, prnum = pinned_map[p_nm]
                     arname, arnum = pinned_map[acc_nm]
                     krname, krnum = pinned_map[k_tok.val]
@@ -2893,10 +3015,14 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                     asm.emit(b'\x48\x83\xf8\x20', 'cmp rax, 32')
                     asm.j_cond(0x8C, lbl_v32_tcond, 'jl')
                     emit_mov_from_pinned('rcx', prnum, f'; {p_nm}')
-                    # Zero ymm0..ymm7 (8 independent 256-bit vector accumulators)
+                    # Initialize ymm0..ymm7 (all-ones for '&', zero for '+', '^', '||', '+f')
                     for r_y in range(8):
                         vv = ((~r_y) & 0xF) << 3
-                        asm.emit(bytes([0xC5, 0x80 | vv | 0x05, 0xEF, 0xC0 | (r_y << 3) | r_y]), f'vpxor ymm{r_y}, ymm{r_y}, ymm{r_y}')
+                        if vop == '&':
+                            # vpcmpeqd ymm_i, ymm_i, ymm_i -> all 1s
+                            asm.emit(bytes([0xC5, 0x80 | vv | 0x05, 0x76, 0xC0 | (r_y << 3) | r_y]), f'vpcmpeqd ymm{r_y}, ymm{r_y}, ymm{r_y}')
+                        else:
+                            asm.emit(bytes([0xC5, 0x80 | vv | 0x05, 0xEF, 0xC0 | (r_y << 3) | r_y]), f'vpxor ymm{r_y}, ymm{r_y}, ymm{r_y}')
                     # Pre-subtract 32 from k so inner loop uses macro-fused `sub r_k, 32; jge`!
                     asm.emit(bytes([krex, 0x83, 0xE8 | k3, 32]), f'sub {krname}, 32 ; pre-bias')
                     while ((asm.code_offset + len(asm.code)) & 15) != 0:
@@ -2931,10 +3057,16 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                     asm.emit(b'\xc4\xe1\xf9\x7e\xc0', 'vmovq rax, xmm0')
                     asm.emit(b'\xc5\xf8\x77', 'vzeroupper')
                     # Fold rax into pinned acc_nm and write rcx back to p_nm
-                    arex = 0x49 if arnum >= 8 else 0x48
-                    a3 = arnum & 7
-                    fold_op = {'+': 0x01, '^': 0x31, '||': 0x09}[vop]
-                    asm.emit(bytes([arex, fold_op, 0xC0 | a3]), f'{vop} {arname}, rax')
+                    if vop == '+f':
+                        emit_mov_from_pinned('rbx', arnum, f'; {acc_nm}')
+                        asm.emit(b'\x66\x48\x0f\x6e\xc0\x66\x48\x0f\x6e\xcb\xf2\x0f\x58\xc1\x66\x48\x0f\x7e\xc0', 'addsd xmm0, xmm1')
+                        arex_m = 0x49 if arnum >= 8 else 0x48
+                        asm.emit(bytes([arex_m, 0x89, 0xC0 | (arnum & 7)]), f'mov {arname}, rax')
+                    else:
+                        arex = 0x49 if arnum >= 8 else 0x48
+                        a3 = arnum & 7
+                        fold_op = {'+': 0x01, '^': 0x31, '||': 0x09, '&': 0x21}[vop]
+                        asm.emit(bytes([arex, fold_op, 0xC0 | a3]), f'{vop} {arname}, rax')
                     prex = 0x49 if prnum >= 8 else 0x48
                     asm.emit(bytes([prex, 0x89, 0xC8 | (prnum & 7)]), f'mov {prname}, rcx')
                     emit_mov_from_pinned('rax', krnum, f'; {k_tok.val}')
@@ -3454,6 +3586,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                 opt_stats['full_unroll'] += 1
                 return
 
+            while ((asm.code_offset + len(asm.code)) & 15) != 0:
+                asm.emit(b'\x90', 'nop ; align16')
             asm.label(lbl_mc_body)
             reset_bb_state()
             compile_block_body(stop_pos=tail_start_idx)
@@ -3609,6 +3743,17 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
         emit_print_int_routine(asm, include_newline=False)
     if needs_pow_int:
         emit_pow_int_routine(asm)
+
+    # Emit Win64/POSIX thread-safe trampolines for any `&sub` passed to sys_clone (56)
+    for tsub in sorted(threaded_subs):
+        asm.label(f'thr_{tsub}')
+        asm.emit(b'\x53\x55\x56\x57\x41\x54\x41\x55\x41\x56\x41\x57', 'push callee-saved regs')
+        asm.emit(b'\x48\x89\xe5\x48\x81\xec\x00\x04\x00\x00', 'mov rbp, rsp; sub rsp, 1024 ; private thread stack')
+        asm.emit(b'\x48\x89\xc8', 'mov rax, rcx ; Win64 lpParam -> Axil ACC')
+        asm.call(f'sub_{tsub}')
+        asm.emit(b'\x48\x89\xec', 'mov rsp, rbp')
+        asm.emit(b'\x41\x5f\x41\x5e\x41\x5d\x41\x5c\x5f\x5e\x5d\x5b', 'pop callee-saved regs')
+        asm.emit(b'\x31\xc0\xc3', 'xor eax, eax; ret ; thread exit 0')
 
     if win32_pe:
         from targets import emit_win32_runtime_helpers, get_win32_shim_iat_rvas, build_win32_pe_image

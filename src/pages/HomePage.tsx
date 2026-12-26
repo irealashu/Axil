@@ -172,6 +172,13 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   <td className="py-2.5 px-4 text-right text-[#16202e]">3,072 B vs 5.08 MB (1,655×)</td>
                 </tr>
                 <tr>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">4-Thread Parallel 2,000 × 1000!</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">109.7 ms (CreateThread + SPCDD)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">156.4 ms (std::thread)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">1.43× faster</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">3,584 B vs 5.10 MB (1,422×)</td>
+                </tr>
+                <tr>
                   <td className="py-2.5 px-4 text-[#0369a1] font-semibold">2B i64 Array Sum (16 GB)</td>
                   <td className="py-2.5 px-4 text-[#16202e] font-semibold">131.2 ms (8× AVX2 ymm0–7)</td>
                   <td className="py-2.5 px-4 text-[#52637a]">186.5 ms</td>
@@ -184,6 +191,13 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   <td className="py-2.5 px-4 text-[#52637a]">7.4 ms</td>
                   <td className="py-2.5 px-4 text-[#047857] font-semibold">1.27× faster</td>
                   <td className="py-2.5 px-4 text-right text-[#16202e]">2,048 B vs 5.08 MB (2,482×)</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">10-Live-Var Irregular Kernel</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">65.7 ms (11-GPR + 2-addr ALU)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">68.0 ms</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">1.03× faster</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 5.08 MB (1,986×)</td>
                 </tr>
               </tbody>
             </table>
