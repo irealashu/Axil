@@ -89,21 +89,144 @@
 ]
 
 # ============================================================================
-# Dynamic Heap Allocator (Arena Bump + Free-List Metadata in .bss 0x600000+)
+# UTF-8 C-String Utilities (cstr_len, cstr_cmp, cstr_cpy)
+# ============================================================================
+# Compare two NUL-terminated strings: _sc_a vs ACC -> 0 if equal, nonzero diff
+0 > _sc_a
+::cstr_cmp [
+  > _sc_b
+  0 > _sc_diff
+  1 > _sc_go
+  _sc_go | @ [ > 0 :
+    _sc_a | [1 > _sc_ca
+    _sc_b | [1 > _sc_cb
+    _sc_ca | - _sc_cb > _sc_diff
+    _sc_diff | ? [ != 0 :
+      0 > _sc_go
+      |
+      _sc_ca | ? [ == 0 :
+        0 > _sc_go
+        |
+        _sc_a | + 1 > _sc_a
+        _sc_b | + 1 > _sc_b
+        1 > _sc_go
+      ]
+    ]
+    _sc_go
+  ]
+  _sc_diff
+]
+
+# Copy NUL-terminated string from _scp_src to dst (in ACC) -> returns dst
+0 > _scp_src
+::cstr_cpy [
+  > _scp_dst
+  _scp_dst > _scp_cur
+  _scp_src | [1 > _scp_ch
+  _scp_ch | @ [ != 0 :
+    _scp_ch | ]1 _scp_cur
+    _scp_src | + 1 > _scp_src
+    _scp_cur | + 1 > _scp_cur
+    _scp_src | [1 > _scp_ch
+    _scp_ch
+  ]
+  0 | ]1 _scp_cur
+  _scp_dst
+]
+
+# ============================================================================
+# Tagged Result / Option Helpers (16-byte struct: [tag: 0 (0=Ok,1=Err), val: 8])
+# ============================================================================
+::result_ok [
+  > _ro_v
+  16 | -> heap_alloc > _ro_p
+  0 | ]8 _ro_p
+  _ro_p | + 8 > _ro_vp
+  _ro_v | ]8 _ro_vp
+  _ro_p
+]
+
+::result_err [
+  > _re_e
+  16 | -> heap_alloc > _re_p
+  1 | ]8 _re_p
+  _re_p | + 8 > _re_vp
+  _re_e | ]8 _re_vp
+  _re_p
+]
+
+::result_is_ok [
+  [8 | ? [ == 0 : 1 | 0 ]
+]
+
+0 > _ru_res
+::result_unwrap_or [
+  > _ru_def
+  _ru_res | [8 | ? [ == 0 : _ru_res | + 8 | [8 | _ru_def ]
+]
+
+# ============================================================================
+# Reclaiming Free-List Dynamic Heap Allocator (.bss 0x600000+)
+# Block Header (16 bytes before payload): [size: -16, next_free: -8]
 # ============================================================================
 0x600000 > _heap_top
+0 > _heap_freelist
 
 ::heap_alloc [
   > _ha_sz
   _ha_sz | + 7 | & -8 > _ha_al
-  _heap_top > _ha_ptr
-  _heap_top | + _ha_al > _heap_top
-  _ha_ptr
+  # First-fit scan over _heap_freelist to reclaim & reuse freed blocks
+  0 > _ha_prev
+  _heap_freelist > _ha_cur
+  0 > _ha_found
+  _ha_cur | @ [ != 0 :
+    _ha_cur | - 16 | [8 > _ha_bsz
+    _ha_bsz | ? [ >= _ha_al :
+      _ha_cur | - 8 | [8 > _ha_nxt
+      _ha_prev | ? [ == 0 :
+        _ha_nxt > _heap_freelist
+        |
+        _ha_prev | - 8 > _ha_pp
+        _ha_nxt | ]8 _ha_pp
+      ]
+      _ha_cur > _ha_found
+      0 > _ha_cur
+      |
+      _ha_cur > _ha_prev
+      _ha_cur | - 8 | [8 > _ha_cur
+    ]
+    _ha_cur
+  ]
+  _ha_found | ? [ != 0 :
+    _ha_found
+    |
+    # Bump-allocate new block with 16-byte header
+    _ha_al | ]8 _heap_top
+    _heap_top | + 8 > _ha_np
+    0 | ]8 _ha_np
+    _heap_top | + 16 > _ha_ptr
+    _heap_top | + 16 | + _ha_al > _heap_top
+    _ha_ptr
+  ]
 ]
 
 ::heap_free [
-  # Marks ownership transfer for --strict static use-after-free & double-free checker
-  + 0
+  > _hf_ptr
+  _hf_ptr | - 8 > _hf_np
+  _heap_freelist | ]8 _hf_np
+  _hf_ptr > _heap_freelist
+  0
+]
+
+# ============================================================================
+# Portable Win64 Networking Helpers via C ABI FFI (ws2_32.dll)
+# ============================================================================
+::net_init_winsock [
+  300 | $$ ("ws2_32.dll") > _ws_dll
+  301 | $$ (_ws_dll, "WSAStartup") > _ws_startup
+  512 | -> heap_alloc > _ws_data
+  302 | $$ (_ws_startup, 514, _ws_data)
+  _ws_dll
 ]
 
 # ============================================================================

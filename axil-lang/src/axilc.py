@@ -520,7 +520,7 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
     if not _is_root:
         return expanded
 
-    # 2. Extract and strip ::Name { field:off|type, ... } struct definitions
+    # 2. Extract and strip ::Name { field:off|type, ... } struct & tagged enum definitions
     TYPE_SIZES = {'i64': 8, 'u64': 8, 'f64': 8, 'ptr': 8, 'str': 8, 'i32': 4, 'u32': 4, 'f32': 4, 'i16': 2, 'u16': 2, 'i8': 1, 'u8': 1, 'bool': 1}
     structs = {}
 
@@ -529,30 +529,94 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
         body = m.group(2)
         fields = {}
         cur_off = 0
+        enum_val = 0
         has_typed = False
+        is_enum = False
         for pair in re.split(r'[,\n;]+', body):
             pair = pair.split('#', 1)[0].strip()
             if not pair:
                 continue
-            if ':' not in pair:
-                raise SyntaxError(f"Invalid struct field '{pair}' in ::{sname}")
-            fname, fspec = pair.split(':', 1)
-            fname = fname.strip()
-            fspec = fspec.strip()
-            if fspec in TYPE_SIZES:
-                has_typed = True
-                sz = TYPE_SIZES[fspec]
-                cur_off = (cur_off + sz - 1) & ~(sz - 1)
-                fields[fname] = cur_off
-                cur_off += sz
+            if '=' in pair and ':' not in pair:
+                # Tagged enum variant with explicit discriminant: `OK = 0`
+                is_enum = True
+                ename, eval_s = pair.split('=', 1)
+                ev = int(eval_s.strip(), 0)
+                fields[ename.strip()] = ev
+                enum_val = ev + 1
+            elif ':' not in pair:
+                # Tagged enum variant with auto-increment discriminant: `RED, GREEN, BLUE`
+                is_enum = True
+                fields[pair.strip()] = enum_val
+                enum_val += 1
             else:
-                fields[fname] = int(fspec, 0)
-        if has_typed and 'size' not in fields:
+                fname, fspec = pair.split(':', 1)
+                fname = fname.strip()
+                fspec = fspec.strip()
+                if fspec in TYPE_SIZES:
+                    has_typed = True
+                    sz = TYPE_SIZES[fspec]
+                    cur_off = (cur_off + sz - 1) & ~(sz - 1)
+                    fields[fname] = cur_off
+                    cur_off += sz
+                else:
+                    fields[fname] = int(fspec, 0)
+        if has_typed and not is_enum and 'size' not in fields:
             fields['size'] = (cur_off + 7) & ~7
         structs[sname] = fields
         return ''
 
     expanded = re.sub(r'::([A-Za-z_][A-Za-z0-9_]*)\s*\{([^}]*)\}', _collect_struct, expanded)
+
+    # 2a. Monomorphize generic subroutines `::fn<T>(a, b) [ ... ]` and calls `-> fn<i64>(x, y)`
+    generic_subs = {}  # name -> (tparam, params_str, body_str)
+
+    def _extract_generics(text):
+        out = []
+        idx = 0
+        n_txt = len(text)
+        pat = re.compile(r'::([A-Za-z_][A-Za-z0-9_]*)<([A-Za-z_][A-Za-z0-9_]*)>\s*(\([^)]*\))?\s*\[')
+        while idx < n_txt:
+            m = pat.search(text, idx)
+            if not m:
+                out.append(text[idx:])
+                break
+            out.append(text[idx:m.start()])
+            gname, tparam, pgroup = m.group(1), m.group(2), m.group(3) or ''
+            j = m.end()
+            dep = 1
+            while j < n_txt and dep > 0:
+                if text[j] == '[': dep += 1
+                elif text[j] == ']': dep -= 1
+                j += 1
+            generic_subs[gname] = (tparam, pgroup, text[m.end():j - 1])
+            idx = j
+        return ''.join(out)
+
+    expanded = _extract_generics(expanded)
+    if generic_subs:
+        instantiated = {}
+        mono_defs = []
+
+        def _mono_call(m):
+            gname, targ, call_args = m.group(1), m.group(2), m.group(3) or ''
+            if gname not in generic_subs:
+                return m.group(0)
+            spec_name = f"{gname}__{targ}"
+            if spec_name not in instantiated:
+                tparam, pgroup, gbody = generic_subs[gname]
+                # Replace type param T with concrete type targ inside body
+                spec_body = re.sub(rf'\b{re.escape(tparam)}\b', targ, gbody)
+                instantiated[spec_name] = True
+                mono_defs.append(f"::{spec_name}{pgroup} [{spec_body}]\n")
+            return f"-> {spec_name}{call_args}"
+
+        expanded = re.sub(
+            r'->\s*([A-Za-z_][A-Za-z0-9_]*)<([A-Za-z_][A-Za-z0-9_]*)>(\([^)]*\))?',
+            _mono_call,
+            expanded,
+        )
+        if mono_defs:
+            expanded = ''.join(mono_defs) + expanded
 
     # 2b. Desugar multi-argument subroutines `::fn(a, b, c) [ ... ]` and calls `-> fn(x, y, z)`
     multi_arg_subs = {}
@@ -878,6 +942,8 @@ def check_safety(tokens, disallow_syscalls=False):
     var_types = {k: 'INT' for k in BUILTIN_SYMS}
     closed_handles = set()
     freed_ptrs = set()
+    shared_borrows = set()
+    mut_borrows = set()
     atomic_ptrs = set()
     nonatomic_ptrs = set()
     cur_type = 'INT'
@@ -913,12 +979,29 @@ def check_safety(tokens, disallow_syscalls=False):
                 atomic_ptrs.add(pvar)
                 if pvar in nonatomic_ptrs:
                     errors.append(f"Static concurrency error at line {t.line}:{t.col}: mixed atomic (+!) and non-atomic memory write on '{pvar}' (potential data race)")
+        # Static Borrow Checker: track shared (&var) and exclusive mutable (&!var) borrows
+        if tt == '&' and i + 1 < n and tokens[i + 1].type == '!' and i + 2 < n and tokens[i + 2].type == 'IDENT':
+            bvar = tokens[i + 2].val
+            if bvar in mut_borrows or bvar in shared_borrows:
+                errors.append(f"Static borrow error at line {t.line}:{t.col}: cannot take exclusive mutable borrow '&!{bvar}' while already borrowed")
+            mut_borrows.add(bvar)
+            i += 3
+            continue
+        if tt == '&' and i + 1 < n and tokens[i + 1].type == 'IDENT' and (i == 0 or tokens[i - 1].type in ('NEWLINE', '(', ',', '[')):
+            bvar = tokens[i + 1].val
+            if bvar in mut_borrows:
+                errors.append(f"Static borrow error at line {t.line}:{t.col}: cannot take shared borrow '&{bvar}' while mutably borrowed")
+            shared_borrows.add(bvar)
+            i += 2
+            continue
         if tt == '->' and i + 1 < n and tokens[i + 1].type == 'IDENT' and tokens[i + 1].val == 'heap_free':
             pi = i - 1
             while pi >= 0 and tokens[pi].type == '|':
                 pi -= 1
             if pi >= 0 and tokens[pi].type == 'IDENT':
                 fvar = tokens[pi].val
+                if fvar in shared_borrows or fvar in mut_borrows:
+                    errors.append(f"Static borrow error at line {t.line}:{t.col}: cannot free borrowed pointer '{fvar}'")
                 if fvar in freed_ptrs:
                     errors.append(f"Static ownership error at line {t.line}:{t.col}: double-free of pointer '{fvar}'")
                 freed_ptrs.add(fvar)
@@ -981,6 +1064,8 @@ def check_safety(tokens, disallow_syscalls=False):
                 pi -= 1
             if not (pi >= 0 and tokens[pi].type == '['):
                 vname = tokens[i + 1].val
+                if vname in shared_borrows:
+                    errors.append(f"Static borrow error at line {t.line}:{t.col}: cannot mutate '{vname}' while immutably borrowed")
                 defined.add(vname)
                 freed_ptrs.discard(vname)
                 var_types[vname] = cur_type
@@ -1328,10 +1413,81 @@ MEM_READ_OPS = {'[1', '[4', '[8', '[32'}
 MEM_WRITE_OPS = {']1', ']4', ']8', ']32'}
 
 
+def fold_constant_tokens(tokens):
+    """
+    Target-independent middle-end pass:
+      1. Constant folding of `INT | op INT` chains (iterated to fixed point)
+      2. Algebraic identity elimination (`+ 0`, `- 0`, `* 1`, `^ 0`, `|| 0`, `<< 0`, `>> 0`)
+    """
+    FOLD_OPS = {'+', '-', '*', '&', '||', '^', '<<', '>>'}
+    ID_OPS = {('+', 0), ('-', 0), ('*', 1), ('^', 0), ('||', 0), ('<<', 0), ('>>', 0)}
+    MASK64 = 0xFFFFFFFFFFFFFFFF
+    SIGN64 = 0x8000000000000000
+
+    def _s64(x):
+        x &= MASK64
+        return x - (1 << 64) if (x & SIGN64) else x
+
+    cur = list(tokens)
+    changed = True
+    while changed:
+        changed = False
+        out = []
+        brace_stack = []
+        i = 0
+        n = len(cur)
+        while i < n:
+            tok = cur[i]
+            in_branch = bool(brace_stack and brace_stack[-1] == '?')
+            # Algebraic identity: `| op 0/1` (never eat branch separator `|` inside `? [ ... ]`)
+            if (
+                not in_branch
+                and i + 2 < n and tok.type == '|' and cur[i + 1].type in FOLD_OPS
+                and cur[i + 2].type == 'INT' and (cur[i + 1].type, cur[i + 2].val) in ID_OPS
+            ):
+                # Only fold if previous token is not a branch separator ':' or '['
+                if out and out[-1].type not in (':', '[', '?', '@', 'NEWLINE'):
+                    changed = True
+                    i += 3
+                    continue
+            # Constant fold: `INT | op INT` (only when INT is a stream head and not spanning a `?` branch `|`)
+            if (
+                not in_branch
+                and i + 3 < n and tok.type == 'INT' and cur[i + 1].type == '|'
+                and cur[i + 2].type in FOLD_OPS and cur[i + 3].type == 'INT'
+                and (not out or out[-1].type in ('NEWLINE', '[', ':', '|'))
+            ):
+                a, op, b = tok.val, cur[i + 2].type, cur[i + 3].val
+                res = None
+                if op == '+': res = _s64(a + b)
+                elif op == '-': res = _s64(a - b)
+                elif op == '*': res = _s64(a * b)
+                elif op == '&': res = _s64(a & b)
+                elif op == '||': res = _s64(a | b)
+                elif op == '^': res = _s64(a ^ b)
+                elif op == '<<' and 0 <= b <= 63: res = _s64(a << b)
+                elif op == '>>' and 0 <= b <= 63: res = _s64(_s64(a) >> b)
+                if res is not None:
+                    out.append(Token('INT', res, tok.line, tok.col))
+                    changed = True
+                    i += 4
+                    continue
+            if tok.type == '[':
+                brace_stack.append('?' if (out and out[-1].type == '?') else '[')
+            elif tok.type == ']' and brace_stack:
+                brace_stack.pop()
+            out.append(tok)
+            i += 1
+        cur = out
+    return cur
+
+
 def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_profile=None):
     tokens = lex(source_code)
     if len(tokens) > MAX_TOKENS:
         raise ValueError(f"Token count ({len(tokens)}) exceeds compiler limit ({MAX_TOKENS})")
+    if opt_level >= 2:
+        tokens = fold_constant_tokens(tokens)
     analysis = analyze_program(tokens, win32_pe_hint=win32_pe)
     verify_ir(analysis)
     pinned_map = analysis['pinned_map'] if opt_level > 0 else {}

@@ -1,11 +1,41 @@
 #!/usr/bin/env python3
-"""axilpkg — Zero-dependency package manager and build tool for Axil projects."""
+"""axilpkg — Zero-dependency package manager, app scaffolder, builder & runner for Axil."""
 import os
 import sys
 import subprocess
 
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 AXILC_PY = os.path.join(ROOT_DIR, 'src', 'axilc.py')
+ELF_RUN = os.path.join(ROOT_DIR, 'src', 'elf64_run.py')
+
+TEMPLATES = {
+    'cli': (
+        '# {name} — Axil CLI Application\n'
+        '10 | + 32 > ans\n'
+        '"Hello from {name}! Answer = {{ans}}\\n" | $\n'
+    ),
+    'mt': (
+        '# {name} — Multi-Threaded Axil Application\n'
+        '::worker [\n'
+        '  > tid\n'
+        '  tid | + 1 | * 10 > v\n'
+        '  tid | * 8 | + 0x510000 > slot\n'
+        '  v | ]8 slot\n'
+        ']\n'
+        '56 | $$ (&worker, 0) > h0\n'
+        '56 | $$ (&worker, 1) > h1\n'
+        '61 | $$ (h0)\n'
+        '61 | $$ (h1)\n'
+        '0x510000 | [8 > s\n'
+        '0x510008 | [8 | + s | $\n'
+    ),
+    'ffi': (
+        '# {name} — Native Win64 C ABI FFI Application\n'
+        '300 | $$ ("msvcrt.dll") > h_crt\n'
+        '301 | $$ (h_crt, "abs") > fn_abs\n'
+        '302 | $$ (fn_abs, -42) | $\n'
+    ),
+}
 
 
 def parse_manifest(path):
@@ -31,19 +61,21 @@ def parse_manifest(path):
     return cfg
 
 
-def cmd_init(project_dir, name=None):
+def cmd_init(project_dir, name=None, template='cli', target=None):
     os.makedirs(os.path.join(project_dir, 'src'), exist_ok=True)
     proj_name = name or os.path.basename(os.path.abspath(project_dir))
+    default_tgt = target or ('windows-x86_64-native' if sys.platform == 'win32' else 'linux-x86_64')
     manifest = (
         f'[package]\nname = "{proj_name}"\nversion = "0.1.0"\n'
-        f'entry = "src/main.axil"\ntarget = "linux-x86_64"\n\n[dependencies]\n'
+        f'entry = "src/main.axil"\ntarget = "{default_tgt}"\n\n[dependencies]\n'
     )
     with open(os.path.join(project_dir, 'axil.toml'), 'w', encoding='utf-8') as f:
         f.write(manifest)
     main_axil = os.path.join(project_dir, 'src', 'main.axil')
     if not os.path.exists(main_axil):
+        body = TEMPLATES.get(template, TEMPLATES['cli']).format(name=proj_name)
         with open(main_axil, 'w', encoding='utf-8') as f:
-            f.write(f'"Hello from {proj_name}!\\n" | $\n')
+            f.write(body)
     return os.path.join(project_dir, 'axil.toml')
 
 
@@ -65,28 +97,57 @@ def cmd_build(project_dir, target_override=None, extra_flags=None):
     return out_bin
 
 
+def cmd_run(project_dir, target_override=None, extra_flags=None):
+    out_bin = cmd_build(project_dir, target_override=target_override, extra_flags=extra_flags)
+    if out_bin.endswith('.exe'):
+        proc = subprocess.run([out_bin], capture_output=True, text=True, timeout=30)
+    elif out_bin.endswith('.wasm'):
+        js = (
+            "const fs=require('fs'),{WASI}=require('wasi');"
+            "const w=new WASI({version:'preview1'});"
+            "const m=new WebAssembly.Module(fs.readFileSync(process.argv[1]));"
+            "const i=new WebAssembly.Instance(m,{wasi_snapshot_preview1:w.wasiImport});"
+            "w.start(i);"
+        )
+        proc = subprocess.run(['node', '--no-warnings', '-e', js, out_bin], capture_output=True, text=True, timeout=30)
+    else:
+        proc = subprocess.run([sys.executable, ELF_RUN, out_bin], capture_output=True, text=True, timeout=30)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] in ('-h', '--help'):
-        print("axilpkg — Axil Package Manager & Build Tool")
-        print("Usage: python axilpkg.py <init [dir]|build [dir] [--target t]>")
+        print("axilpkg — Axil Package Manager, App Scaffolder & Runner")
+        print("Usage: python axilpkg.py <init|new|build|run|test> [dir] [--template cli|mt|ffi] [--target t]")
         sys.exit(0)
     sub = args[0]
-    if sub == 'init':
-        pdir = args[1] if len(args) > 1 else '.'
-        mpath = cmd_init(pdir)
-        print(f"Initialized Axil package at {mpath}")
+    pdir = '.'
+    tgt = None
+    tmpl = 'cli'
+    i = 1
+    while i < len(args):
+        if args[i] == '--target' and i + 1 < len(args):
+            tgt = args[i + 1]; i += 2
+        elif args[i] == '--template' and i + 1 < len(args):
+            tmpl = args[i + 1]; i += 2
+        else:
+            pdir = args[i]; i += 1
+
+    if sub in ('init', 'new'):
+        mpath = cmd_init(pdir, template=tmpl, target=tgt)
+        print(f"Initialized Axil package ({tmpl}) at {mpath}")
     elif sub == 'build':
-        pdir = '.'
-        tgt = None
-        i = 1
-        while i < len(args):
-            if args[i] == '--target' and i + 1 < len(args):
-                tgt = args[i + 1]; i += 2
-            else:
-                pdir = args[i]; i += 1
         out_bin = cmd_build(pdir, target_override=tgt)
         print(f"Built {out_bin}")
+    elif sub == 'run':
+        rc, out, err = cmd_run(pdir, target_override=tgt)
+        if out: sys.stdout.write(out)
+        if err: sys.stderr.write(err)
+        sys.exit(rc)
+    elif sub == 'test':
+        res = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', os.path.join(ROOT_DIR, 'tests'), '-v'])
+        sys.exit(res.returncode)
     else:
         sys.stderr.write(f"Unknown command: {sub}\n")
         sys.exit(2)

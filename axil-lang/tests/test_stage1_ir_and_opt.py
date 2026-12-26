@@ -68,7 +68,7 @@ class TestIRVerificationAndOptimizer(unittest.TestCase):
         src = """
         ::unused_dead [ 9999 | $ ]
         ::add_one [ + 1 ]
-        ::big_target [ + 1 | + 2 | + 3 | + 4 | + 5 | + 6 | + 7 | + 0 | + 0 ]
+        ::big_target [ + 1 | + 2 | + 3 | + 4 | + 5 | + 6 | + 7 | + 8 | + 9 ]
         ::tail_wrap [ + 5 | -> big_target ]
         ::fact [
           > n
@@ -78,7 +78,7 @@ class TestIRVerificationAndOptimizer(unittest.TestCase):
         10 | -> tail_wrap | $
         6 | -> fact | $
         """
-        _, meta2 = run_differential_o0_o2(self, src, "11\n43\n720\n")
+        _, meta2 = run_differential_o0_o2(self, src, "11\n60\n720\n")
         self.assertEqual(meta2['opt_stats']['dce_subs'], 1)
         self.assertGreaterEqual(meta2['opt_stats']['inlined'], 1)
         self.assertGreaterEqual(meta2['opt_stats']['tco'], 1)

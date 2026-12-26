@@ -1733,8 +1733,11 @@
     1 : 0
     0 : -> emit_li_zero
     2 : -> emit_mul2
+    3 : -> emit_mul3
     4 : -> emit_shl2
+    5 : -> emit_mul5
     8 : -> emit_shl3
+    9 : -> emit_mul9
     16 : -> emit_shl4
     32 : -> emit_shl5
     64 : -> emit_shl6
@@ -1745,6 +1748,27 @@
 ::emit_mul2 [
   0x48 | -> emit1
   0x01 | -> emit1
+  0xC0 | -> emit1
+]
+
+::emit_mul3 [
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x04 | -> emit1
+  0x40 | -> emit1
+]
+
+::emit_mul5 [
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x04 | -> emit1
+  0x80 | -> emit1
+]
+
+::emit_mul9 [
+  0x48 | -> emit1
+  0x8D | -> emit1
+  0x04 | -> emit1
   0xC0 | -> emit1
 ]
 
