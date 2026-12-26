@@ -41,7 +41,7 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
         >
           <AxilLogo className="w-6 h-6 object-contain" />
           <span className="font-bold text-base tracking-tight text-[#16202e] font-mono">Axil</span>
-          <span className="text-[11px] font-mono text-[#52637a]">2.0</span>
+          <span className="text-[11px] font-mono text-[#52637a]">3.0</span>
         </a>
 
         <nav aria-label="Primary" className="hidden md:flex items-center gap-1.5 text-xs font-medium ml-auto">

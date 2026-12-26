@@ -3,6 +3,18 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '3.0',
+      title: '5-Stage Roadmap Complete: SPCDD, W^X Security, General-Purpose Mach-O, Parity & Tooling',
+      items: [
+        'Performance vs. Rust 1.101.0 (rustc -O): Added Speculative Parallel Carry-Decoupled Division (SPCDD) with 2-cycle add+adc carry propagation, 16-byte-aligned Pure-GPR SROA, 8-GPR loop-weighted register pinning, outer-loop LICM, and 1-uop peepholes — running 2,000 × 1000! in 367.6 ms (3,072 B) vs Rust 585.7 ms (5.08 MB, 1.60× faster & 1,655× smaller) and 500,000 × 9^81 in 341.0 ms median (2,560 B) vs Rust 346.4 ms median.',
+        'Stage 1 (v2.1-alpha Correctness): Added verify_ir() structural/liveness IR verification pass, -O0 unoptimized baseline for -O0 vs -O2 differential testing, formal v2.1 SPECIFICATION.md, and fixed recursive parameter capture (::sub [ > param), nested ? in inline branches, and variable-divisor unsigned /+ and %+.',
+        'Stage 2 (v2.1-beta Multi-Target): Replaced macOS stubs with general-purpose darwin-arm64 (AArch64) and darwin-x86_64 Mach-O 64-bit backends (variables, arithmetic, branches, loops, subroutines, print_int, R-X __TEXT, multi-page SHA-256 LC_CODE_SIGNATURE), plus TARGET_REGISTRY and independent ELF64/PE32+/Mach-O/WASM format validators.',
+        'Stage 3 (v2.1-rc Security & Hardening): Eliminated RWX ELF64 segments in favor of separate R-X (.text+.rodata) and RW- (2 MB .bss) PT_LOAD segments with runtime W^X enforcement in elf64_run.py; added --unsafe, --no-raw-syscall, compiler capacity limits, and 200-input fuzzing.',
+        'Stage 4 (v2.2 Self-Hosting): Built standalone 29,696 B native Windows axilc.exe (--target windows-x86_64-native, zero Python at runtime), automated Python-vs-Native semantic parity tests, and verified reproducible 3-stage SHA-256 bootstrap (stage2 == stage3, 28,748 B, SHA-256 F7F2C5678DC2CBAD433E2425B7FC904B7EFEF0586BC5B56F4DB79D109844B80B).',
+        'Stage 5 (v3.0 Production Ecosystem): Expanded axil-lang/lib/std.axil (square, cube, pow2, sign, gcd, cstr_len, sum8), shipped axilfmt formatter, axillint static linter, axil_lsp JSON-RPC 2.0 LSP server, VS Code TextMate grammar, reproducible benchmark runner, GitHub Actions CI, and 46/46 passing automated tests.'
+      ]
+    },
+    {
       version: '2.0',
       title: 'Multi-Target Direct Emitters, Linear Stream IR & Optimizing Codegen',
       items: [

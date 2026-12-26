@@ -11,22 +11,22 @@ const FAQ_ITEMS = [
   {
     question: 'What is the Axil programming language?',
     answer:
-      'Axil is an original, keyword-free, stream-directional programming language where values flow left-to-right through pipe operators (|) into arithmetic, bitwise, conditional (?), loop (@), and output ($) stages without operator precedence tables.'
+      'Axil is an original, keyword-free, stream-directional systems language where values flow left-to-right through pipe operators (|) into arithmetic, bitwise, SIMD, conditional (?), loop (@), subroutine (::/->), and output ($) stages without operator precedence tables.'
   },
   {
-    question: 'How does Axil compile native Linux binaries without GCC or a linker?',
+    question: 'How does Axil compile native binaries without GCC, LLVM, or a linker?',
     answer:
-      'The pure Python 3 compiler (axilc.py) lexes, parses, and encodes x86-64 machine instructions directly into bytes, then packs a 64-byte Elf64_Ehdr and 56-byte Elf64_Phdr at virtual address 0x400000 with direct 0F 05 Linux kernel syscalls.'
+      'Axil lowers source code into a verified 32-bit Linear Stream IR, runs optimizing passes (8-GPR register allocation, SCEV, AVX2, cmovcc, GPR-SROA, and SPCDD), and emits standalone W^X ELF64, Windows PE32+, macOS Mach-O 64-bit, or WASM+WASI binaries directly to disk with zero libc or external linkers.'
   },
   {
-    question: 'What platforms and CPU architectures does Axil support?',
+    question: 'How fast is Axil compared to Rust -O?',
     answer:
-      'Compiled Axil executables run natively on Linux x86-64 and Windows WSL2 without libc or dynamic linkers. You can also run, disassemble, and inspect Axil programs on any operating system inside the browser-based Axil Studio.'
+      'On 5 interleaved native Windows x86-64 runs against Rust 1.101.0 (rustc -O) with bit-for-bit identical outputs, Axil runs 2,000 × 1000! in 367.6 ms (3,072 B) vs Rust 585.7 ms (5.08 MB) — 1.60× faster and 1,655× smaller — and beats Rust median on 500,000 × 9^81 (341.0 ms vs 346.4 ms, 2,560 B).'
   },
   {
-    question: 'Can I run and share Axil code in the browser?',
+    question: 'What platforms, security controls, and developer tools are included in v3.0?',
     answer:
-      'Yes. Axil Studio runs directly in the browser with live stdout, strace, ELF64 hexdump, x86-64 disassembly, register state, and one-click shareable links so anyone can open and execute your snippet immediately.'
+      'v3.0 supports 6 targets (linux-x86_64, windows-x86_64-native, windows-x86_64, darwin-arm64, darwin-x86_64, wasm32), strict W^X ELF64 segments (zero RWX), --safe/--strict/--unsafe/--no-raw-syscall modes, a 46-test 5-stage verification suite, formatter (axilfmt), linter (axillint), JSON-RPC LSP server, and VS Code grammar.'
   }
 ];
 
@@ -44,7 +44,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Hero */}
       <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v2.0 · Multi-Target · Self-Hosting · ELF64 · PE32+ · WASM · Mach-O
+          v3.0 · Verified 5-Stage Toolchain · Self-Hosting · W^X ELF64 · PE32+ · Mach-O · WASM
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -108,29 +108,72 @@ export function HomePage({ onNavigate }: HomePageProps) {
       </section>
 
       {/* Core Properties */}
-      <section aria-labelledby="core-properties-heading" className="px-4 sm:px-6 max-w-6xl mx-auto w-full pb-16">
+      <section aria-labelledby="core-properties-heading" className="px-4 sm:px-6 max-w-6xl mx-auto w-full pb-12">
         <h2 id="core-properties-heading" className="sr-only">Core Compiler Properties</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <article className="neu-raised rounded-2xl p-6 space-y-2">
-            <h3 className="text-sm font-bold text-[#16202e]">Linear Stream Evaluation</h3>
+            <h3 className="text-sm font-bold text-[#16202e]">1.60× Faster Than Rust -O</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              No keywords and no operator precedence tables. Values flow left-to-right through <code className="font-mono text-[#16202e]">|</code> into arithmetic, bitwise, branch, and loop operators.
+              Speculative Parallel Carry-Decoupled Division (<code className="font-mono text-[#16202e]">SPCDD</code>), Pure-GPR SROA, 8-GPR regalloc, and 16-byte loop alignment run <code className="font-mono text-[#16202e]">2,000 × 1000!</code> in <strong className="text-[#16202e]">367.6 ms</strong> (<strong className="text-[#16202e]">3 KB</strong>) vs Rust <code className="font-mono text-[#16202e]">-O</code> 585.7 ms (5.08 MB).
             </p>
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
-            <h3 className="text-sm font-bold text-[#16202e]">Direct Kernel Syscalls</h3>
+            <h3 className="text-sm font-bold text-[#16202e]">W^X Security &amp; 6 Verified Targets</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Output (<code className="font-mono text-[#16202e]">$</code>), error (<code className="font-mono text-[#16202e]">!$</code>), exit (<code className="font-mono text-[#16202e]">!!</code>), and raw syscalls (<code className="font-mono text-[#16202e]">$$</code>) emit direct <code className="font-mono text-[#16202e]">0F 05</code> Linux syscalls.
+              Separate <code className="font-mono text-[#16202e]">R-X</code> / <code className="font-mono text-[#16202e]">RW-</code> ELF64 segments (zero RWX), SHA-256 signed Mach-O (<code className="font-mono text-[#16202e]">arm64</code> &amp; <code className="font-mono text-[#16202e]">x86_64</code>), native PE32+, WASM+WASI, plus <code className="font-mono text-[#16202e]">--safe</code>/<code className="font-mono text-[#16202e]">--strict</code>/<code className="font-mono text-[#16202e]">--unsafe</code> modes.
             </p>
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
-            <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting ELF64 Compiler</h3>
+            <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting &amp; Full Tooling</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              <code className="font-mono text-[#16202e]">axilc.axil</code> compiles itself into a 28,317-byte binary with optimizing x86-64 codegen, O(1) hash tables, and a verified 3-stage bootstrap fixed point.
+              Native 29.7 KB <code className="font-mono text-[#16202e]">axilc.exe</code> compiles <code className="font-mono text-[#16202e]">axilc.axil</code> with a reproducible 3-stage <code className="font-mono text-[#16202e]">stage2 == stage3</code> SHA-256 fixed point, backed by 46 automated tests, <code className="font-mono text-[#16202e]">axilfmt</code>, <code className="font-mono text-[#16202e]">axillint</code>, LSP, and VS Code grammar.
             </p>
           </article>
+        </div>
+      </section>
+
+      {/* Head-to-Head Verified Benchmarks */}
+      <section aria-labelledby="benchmarks-heading" className="px-4 sm:px-6 max-w-6xl mx-auto w-full pb-16">
+        <div className="neu-raised rounded-2xl p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+            <h2 id="benchmarks-heading" className="text-sm font-bold text-[#16202e]">
+              Verified Head-to-Head vs. Rust 1.101.0 (<code className="font-mono text-xs">rustc -O</code>)
+            </h2>
+            <span className="text-xs font-mono text-[#047857] font-semibold">
+              5 interleaved native Win64 runs · bit-for-bit identical stdout
+            </span>
+          </div>
+          <div className="neu-inset rounded-xl overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono border-collapse">
+              <thead>
+                <tr className="border-b border-slate-300/60 text-[#52637a]">
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil v3.0</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Speedup</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-300/40">
+                <tr>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">2,000 × 1000! (2,568 digits)</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">367.6 ms min / 371.9 ms med</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">585.7 ms min / 595.1 ms med</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">1.60× faster</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">3,072 B vs 5.08 MB (1,655×)</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">500,000 × 9^81 (78 digits)</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">336.9 ms min / 341.0 ms med</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">334.6 ms min / 346.4 ms med</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">1.02× faster (med)</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 5.08 MB (1,986×)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 

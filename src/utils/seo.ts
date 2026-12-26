@@ -24,23 +24,23 @@ export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
     hashPath: '#/studio'
   },
   docs: {
-    title: 'Axil Documentation — Specification, Examples & Operators',
+    title: 'Axil Documentation — v3.0 Specification, Examples & Operators',
     description:
-      'Learn Axil v2.0 syntax with worked examples, the complete language specification, and operator reference for streams, memory apertures, subroutines, and syscalls.',
+      'Learn Axil v3.0 syntax with worked examples, the complete formal language specification, W^X memory model, and operator reference for streams, SIMD, subroutines, and syscalls.',
     breadcrumbName: 'Documentation',
     hashPath: '#/docs'
   },
   toolkit: {
-    title: 'Axil Toolkit — Zero-Dependency Linux ELF64 Compiler Setup',
+    title: 'Axil Toolkit — Zero-Dependency v3.0 Multi-Target Compiler & Tooling',
     description:
-      'Install the pure Python 3 axilc compiler in one command, inspect CLI flags, and run the 5/5 native Linux x86-64 ELF64 binary test suite locally.',
+      'Install axilc v3.0, inspect CLI modes (--safe, --strict, --unsafe, -O0/-O2), run the 46-test 5-stage verification suite, and use axilfmt, axillint, LSP, and VS Code grammar.',
     breadcrumbName: 'Toolkit',
     hashPath: '#/toolkit'
   },
   'whats-new': {
-    title: 'Axil Changelog — v2.0, v1.3, v1.2, v1.1 & v1.0 Release History',
+    title: 'Axil Changelog — v3.0, v2.0, v1.3, v1.2, v1.1 & v1.0 Release History',
     description:
-      'Explore Axil compiler milestones across v2.0 (multi-target emitters, IR, cmovcc & 6-arg syscalls), v1.3 (self-hosting & 3-stage bootstrap), v1.2, v1.1, and v1.0.',
+      'Explore Axil compiler milestones across v3.0 (5-stage roadmap, SPCDD 1.60x faster than Rust -O, W^X ELF64, general-purpose Mach-O, LSP & tooling), v2.0, v1.3, v1.2, v1.1, and v1.0.',
     breadcrumbName: 'Changelog',
     hashPath: '#/whats-new'
   }

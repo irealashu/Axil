@@ -2,27 +2,25 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v2.0](https://img.shields.io/badge/Version-v2.0%20Multi--Target-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Version: v3.0](https://img.shields.io/badge/Version-v3.0%205--Stage%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
 [![Targets: ELF64 | PE32+ | Mach-O | WASM](https://img.shields.io/badge/Targets-ELF64%20%7C%20PE32%2B%20%7C%20Mach--O%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
 [![Syscalls: Direct 0F 05](https://img.shields.io/badge/Syscalls-Direct%200F%2005-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
 
 **Axil** is a self-hosting, keyword-free, stream-directional systems programming language and toolchain that compiles directly into standalone Linux x86-64 ELF64 executables with zero external dependencies — no GCC, no Clang, no LLVM, and no libc.
 
-As of **v2.0**, Axil compiles directly to **Linux x86-64 (ELF64)**, **Windows x86-64 (PE32+ `.exe`)**, **macOS (`darwin-arm64` / `darwin-x86_64` Mach-O 64-bit with embedded SHA-256 ad-hoc `LC_CODE_SIGNATURE`)**, and **WebAssembly (`wasm32` + WASI)** with zero linkers or libc — while its self-hosted compiler ([`axilc.axil`](axil-lang/src/axilc.axil)) preserves a byte-for-byte **3-stage bootstrap fixed point** (`stage2 == stage3`).
+As of **v3.0**, Axil completes its full 5-Stage Development Roadmap (`v2.1-alpha` through `v3.0`): compiling directly to **Linux x86-64 (W^X ELF64)**, **Windows x86-64 (`windows-x86_64-native` & `windows-x86_64` PE32+ `.exe`)**, **macOS (`darwin-arm64` AArch64 & `darwin-x86_64` general-purpose Mach-O 64-bit with multi-page SHA-256 `LC_CODE_SIGNATURE`)**, and **WebAssembly (`wasm32` + WASI)** — backed by **46/46 automated tests**, a reproducible **3-stage bootstrap fixed point** (`stage2 == stage3`), developer tooling (`axilfmt`, `axillint`, `axil_lsp`, VS Code grammar), and verified **1.60× speedup over Rust 1.101.0 (`rustc -O`)** on `2,000 × 1000!` (`367.6 ms` / `3,072 B` vs `585.7 ms` / `5.08 MB`).
 
 ---
 
-## Key Highlights
+## Key Highlights (v3.0)
 
-- **Self-Hosting Compiler (`axilc.axil`)**: Compiles Axil source code into standalone x86-64 ELF64 binaries using a flat 2 MB zero-initialized `.bss` arena (`0x500000`–`0x6FFFFF`), O(1) open-addressed djb2a hash tables, and 6-argument `$$` syscalls (`RDI, RSI, RDX, R10, R8, R9`).
-- **Multi-Target Direct Emitters (`axil-lang/src/targets.py`)**: Emits standalone ELF64, Windows PE32+ (`.exe`, 1,536 B), WASM+WASI (`<410 B`), and macOS Mach-O 64-bit with real SHA-256 `CodeDirectory` signatures.
-- **32-Bit Linear Stream IR & Optimizing Codegen**: Compacts pipelines into `[opcode:8][dst_vreg:4][src_vreg:4][imm16:16]` IR (`--dump-ir`), pins hot variables to `R12–R15`, emits branchless `cmovcc` / WASM `select`, inverts loops, inlines small leaf subroutines, applies TCO, and supports on-demand recursive stack frames.
-- **Safety, Modules & Extended Ops**: Optional `--safe` mode (`ud2` traps), cycle-guarded `<< "file.axil"` imports, struct offset maps (`::Node { ... }`), AVX2 `[32`/`]32` SIMD apertures, SSE2 float ops (`+f/-f/*f//f`), and atomic fetch-and-add (`+!`).
-- **Keyword-Free Syntax**: Eliminates boilerplate keywords (`if`, `else`, `while`, `for`, `let`, `var`, `return`, `print`) in favor of strict left-to-right stream operators.
-- **Direct Linux ELF64 & Syscalls**: Emits `ET_EXEC` binaries mapped at `0x400000` invoking Linux syscalls (`openat`, `read`, `write`, `close`, `exit`) directly via raw `0F 05` opcodes.
-- **Pure Python 3 Bootstrap Compiler**: `axil-lang/src/axilc.py` bootstraps Stage 1 using only Python's standard library.
-- **Interactive Developer Studio**: Tactile neumorphic web workspace with live syntax-highlighted editor, real-time disassembly, stdout/strace/hexdump console, and register & stack frame inspector.
+- **1.60× Faster Than Rust `-O` on Big-Integer Factorial**: Speculative Parallel Carry-Decoupled Division (`SPCDD`), 16-byte-aligned Pure-GPR SROA, 8-GPR loop-weighted register pinning, outer-loop LICM, and 1-uop peepholes run `2,000 × 1000!` in **`367.6 ms`** (`3,072 B`) vs Rust `1.101.0 -O` `585.7 ms` (`5.08 MB`) and `500,000 × 9^81` in **`341.0 ms` median** (`2,560 B`) vs Rust `346.4 ms` median — with bit-for-bit identical outputs.
+- **Stage 1 Correctness & IR Verification**: `verify_ir()` structural/liveness IR checker, `-O0` vs `-O2` differential test suite, formal v2.1/v3.0 specification (`axil-lang/docs/SPECIFICATION.md`), and 29 Stage 1 tests.
+- **Stage 2 Multi-Target Direct Emitters (`axil-lang/src/targets.py`)**: General-purpose emitters for `linux-x86_64`, `windows-x86_64-native`, `windows-x86_64`, `darwin-arm64`, `darwin-x86_64`, and `wasm32`, plus `TARGET_REGISTRY` and independent ELF64/PE32+/Mach-O/WASM format validators.
+- **Stage 3 W^X Security & Hardening**: Separate `R-X` (code/rodata) and `RW-` (2 MB `.bss`) ELF64 `PT_LOAD` segments (zero `RWX`), `--safe` (`ud2` traps), `--strict`, `--unsafe`, `--no-raw-syscall`, compiler capacity guards, and 200-input fuzzing.
+- **Stage 4 Native Self-Hosting (`axilc.exe` & `axilc.axil`)**: Standalone `29,696 B` Windows native self-hosted compiler (zero Python at runtime), Python-vs-Native parity suite, and reproducible `stage2 == stage3` SHA-256 bootstrap (`F7F2C5678DC2CBAD433E2425B7FC904B7EFEF0586BC5B56F4DB79D109844B80B`).
+- **Stage 5 Production Ecosystem**: Expanded portable `axil-lang/lib/std.axil`, `axilfmt.py` formatter, `axillint.py` static linter, `axil_lsp.py` JSON-RPC 2.0 LSP server, VS Code TextMate grammar (`axil-lang/editors/vscode/`), reproducible benchmark runner, and GitHub Actions CI.
 
 ---
 

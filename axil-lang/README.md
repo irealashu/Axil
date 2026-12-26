@@ -1,4 +1,4 @@
-# Axil Programming Language (v2.0 — Multi-Target & Self-Hosting)
+# Axil Programming Language (v3.0 — 5-Stage Verified, Multi-Target & Self-Hosting)
 
 > **Self-Hosting, Zero-Dependency, Keyword-Free, Stream-Directional Language**  
 > Native Linux x86-64 ELF64 Compilers (`src/axilc.axil` & `src/axilc.py`)
@@ -67,7 +67,7 @@ axil-lang/
 │   ├── axilc_stage2        # Stage 2 native compiler (from axilc_stage1)
 │   └── axilc_stage3        # Stage 3 fixed-point binary (== stage2)
 └── src/
-    ├── axilc.axil          # Self-hosted Axil v2.0 native ELF64 compiler
+    ├── axilc.axil          # Self-hosted Axil native ELF64 compiler
     ├── axilc.py            # Multi-target Python 3 bootstrap compiler
     ├── targets.py          # Direct PE32+, WASM+WASI & Mach-O 64-bit emitters
     └── elf64_run.py        # x86-64 ELF64 Linux-syscall test executor
