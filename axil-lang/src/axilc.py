@@ -2863,6 +2863,95 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                     while pos < pos_end:
                         consume()
                     return
+                # 8x-unrolled 256-bit AVX2 Auto-Vectorization (32 x i64 = 256 B/iter across ymm0..ymm7!)
+                # Matches: `p [8 (+|^|||) acc > acc  p + 8 > p  k - 1 > k` on native Win64 hardware
+                if (
+                    win32_pe and not safe and stride_info is not None
+                    and not k_reads_inner and k_tok.val in pinned_map and cur_head_var[0] == k_tok.val
+                    and stride_info[2] == 8 and len(stride_info[0]) == 6
+                    and stride_info[0][0].type == 'IDENT' and stride_info[0][0].val == stride_info[1]
+                    and stride_info[0][1].type == '[8'
+                    and stride_info[0][2].type in ('+', '^', '||')
+                    and stride_info[0][3].type == 'IDENT' and stride_info[0][3].val in pinned_map
+                    and stride_info[0][4].type == '>' and stride_info[0][5].type == 'IDENT'
+                    and stride_info[0][5].val == stride_info[0][3].val
+                    and stride_info[0][3].val not in (stride_info[1], k_tok.val)
+                ):
+                    p_nm = stride_info[1]
+                    acc_nm = stride_info[0][3].val
+                    vop = stride_info[0][2].type
+                    vopc = {'+': 0xD4, '^': 0xEF, '||': 0xEB}[vop]  # vpaddq, vpxor, vpor
+                    prname, prnum = pinned_map[p_nm]
+                    arname, arnum = pinned_map[acc_nm]
+                    krname, krnum = pinned_map[k_tok.val]
+                    krex = 0x49 if krnum >= 8 else 0x48
+                    k3 = krnum & 7
+                    lbl_v32_top = gen_label('avx32_top')
+                    lbl_v32_tail = gen_label('avx32_tail')
+                    lbl_v32_tcond = gen_label('avx32_tcond')
+                    reset_bb_state()
+                    asm.emit(b'\x48\x83\xf8\x20', 'cmp rax, 32')
+                    asm.j_cond(0x8C, lbl_v32_tcond, 'jl')
+                    emit_mov_from_pinned('rcx', prnum, f'; {p_nm}')
+                    # Zero ymm0..ymm7 (8 independent 256-bit vector accumulators)
+                    for r_y in range(8):
+                        vv = ((~r_y) & 0xF) << 3
+                        asm.emit(bytes([0xC5, 0x80 | vv | 0x05, 0xEF, 0xC0 | (r_y << 3) | r_y]), f'vpxor ymm{r_y}, ymm{r_y}, ymm{r_y}')
+                    # Pre-subtract 32 from k so inner loop uses macro-fused `sub r_k, 32; jge`!
+                    asm.emit(bytes([krex, 0x83, 0xE8 | k3, 32]), f'sub {krname}, 32 ; pre-bias')
+                    while ((asm.code_offset + len(asm.code)) & 15) != 0:
+                        asm.emit(b'\x90', 'nop ; align16')
+                    asm.label(lbl_v32_top)
+                    # 8 x 32B = 256 bytes (4 full cache lines!) per iteration
+                    for r_y in range(8):
+                        vv = ((~r_y) & 0xF) << 3
+                        disp_y = r_y * 32
+                        if disp_y == 0:
+                            asm.emit(bytes([0xC5, 0x80 | vv | 0x05, vopc, (r_y << 3) | 1]), f'v{vop}q ymm{r_y}, [rcx]')
+                        elif disp_y <= 127:
+                            asm.emit(bytes([0xC5, 0x80 | vv | 0x05, vopc, 0x40 | (r_y << 3) | 1, disp_y]), f'v{vop}q ymm{r_y}, [rcx + {disp_y}]')
+                        else:
+                            asm.emit(bytes([0xC5, 0x80 | vv | 0x05, vopc, 0x80 | (r_y << 3) | 1]) + struct.pack('<i', disp_y), f'v{vop}q ymm{r_y}, [rcx + {disp_y}]')
+                    asm.emit(b'\x48\x81\xc1\x00\x01\x00\x00', 'add rcx, 256')
+                    asm.emit(bytes([krex, 0x83, 0xE8 | k3, 32]), f'sub {krname}, 32 ; macro-fused')
+                    asm.j_cond(0x8D, lbl_v32_top, 'jge')
+                    asm.emit(bytes([krex, 0x83, 0xC0 | k3, 32]), f'add {krname}, 32 ; restore remainder')
+                    # Tree horizontal reduction: ymm0..ymm7 -> rax
+                    asm.emit(bytes([0xC5, 0xFD, vopc, 0xC4]), 'vfold ymm0, ymm4')
+                    asm.emit(bytes([0xC5, 0xF5, vopc, 0xCD]), 'vfold ymm1, ymm5')
+                    asm.emit(bytes([0xC5, 0xED, vopc, 0xD6]), 'vfold ymm2, ymm6')
+                    asm.emit(bytes([0xC5, 0xE5, vopc, 0xDF]), 'vfold ymm3, ymm7')
+                    asm.emit(bytes([0xC5, 0xFD, vopc, 0xC1]), 'vfold ymm0, ymm1')
+                    asm.emit(bytes([0xC5, 0xED, vopc, 0xD3]), 'vfold ymm2, ymm3')
+                    asm.emit(bytes([0xC5, 0xFD, vopc, 0xC2]), 'vfold ymm0, ymm2')
+                    asm.emit(b'\xc4\xe3\x7d\x39\xc1\x01', 'vextracti128 xmm1, ymm0, 1')
+                    asm.emit(bytes([0xC5, 0xF9, vopc, 0xC1]), 'vfold xmm0, xmm1')
+                    asm.emit(b'\xc5\xf9\x70\xc8\xee', 'vpshufd xmm1, xmm0, 0xEE')
+                    asm.emit(bytes([0xC5, 0xF9, vopc, 0xC1]), 'vfold xmm0, xmm1')
+                    asm.emit(b'\xc4\xe1\xf9\x7e\xc0', 'vmovq rax, xmm0')
+                    asm.emit(b'\xc5\xf8\x77', 'vzeroupper')
+                    # Fold rax into pinned acc_nm and write rcx back to p_nm
+                    arex = 0x49 if arnum >= 8 else 0x48
+                    a3 = arnum & 7
+                    fold_op = {'+': 0x01, '^': 0x31, '||': 0x09}[vop]
+                    asm.emit(bytes([arex, fold_op, 0xC0 | a3]), f'{vop} {arname}, rax')
+                    prex = 0x49 if prnum >= 8 else 0x48
+                    asm.emit(bytes([prex, 0x89, 0xC8 | (prnum & 7)]), f'mov {prname}, rcx')
+                    emit_mov_from_pinned('rax', krnum, f'; {k_tok.val}')
+                    asm.jmp(lbl_v32_tcond)
+                    asm.label(lbl_v32_tail)
+                    reset_bb_state()
+                    emit_inline_sequence(body_raw)
+                    asm.label(lbl_v32_tcond)
+                    reset_bb_state()
+                    asm.emit(b'\x48\x85\xc0', 'test rax, rax')
+                    asm.j_cond(0x8F, lbl_v32_tail, 'jg')
+                    reset_bb_state()
+                    opt_stats['avx2_vec'] = opt_stats.get('avx2_vec', 0) + 1
+                    while pos < pos_end:
+                        consume()
+                    return
+
                 # 4x countdown loop unrolling for larger flat loops (e.g. 286-limb 1000! inner loop)
                 if len(body_raw) <= 32:
                     can_fold_k4 = (not k_reads_inner and k_tok.val in pinned_map and cur_head_var[0] == k_tok.val)
@@ -3220,33 +3309,82 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
                             irex = 0x4D if g >= 8 else 0x48
                             asm.emit(bytes([irex, 0x69, 0xC0 | (g3 << 3) | g3]) + struct.pack('<i', m_val), f'imul {_GPR_NAMES[g]}, {_GPR_NAMES[g]}, {m_val}')
 
-                    while ((asm.code_offset + len(asm.code)) & 15) != 0:
-                        asm.emit(b'\x90', 'nop ; align16')
-                    asm.label(lbl_mc_body)
-                    reset_bb_state()
-                    # Ultra-tight 7/8-instruction register-carry loop (rdx carries directly across all limbs, 0 movs!)
-                    if c_init_v != 0:
-                        asm.emit(b'\xba' + struct.pack('<I', c_init_v), f'mov edx, {c_init_v}')
-                    for u_i, g in enumerate(limb_gprs):
-                        g3 = g & 7
-                        _emit_mul_gpr_const(g, mv)
-                        if not (u_i == 0 and c_init_v == 0):
-                            # add g, rdx (carry from previous limb lives directly in rdx!)
-                            asm.emit(bytes([0x49 if g >= 8 else 0x48, 0x01, 0xD0 | g3]), f'add {_GPR_NAMES[g]}, rdx')
-                        # mov rax, g
-                        asm.emit(bytes([0x4C if g >= 8 else 0x48, 0x89, 0xC0 | (g3 << 3)]), f'mov rax, {_GPR_NAMES[g]}')
-                        asm.emit(bytes([0x48, 0xC1, 0xE8, tz_s]), f'shr rax, {tz_s}')
-                        asm.emit(b'\x48\xF7\xE3', 'mul rbx ; SROA-carry')
-                        if ssh_s > 0:
-                            asm.emit(bytes([0x48, 0xC1, 0xEA, ssh_s]), f'shr rdx, {ssh_s}')
-                        asm.emit(b'\x48\x69\xC2' + struct.pack('<i', d_v), f'imul rax, rdx, {d_v}')
-                        asm.emit(bytes([0x49 if g >= 8 else 0x48, 0x29, 0xC0 | g3]), f'sub {_GPR_NAMES[g]}, rax')
+                    def _emit_limb_pass(m_val, init_c):
+                        if init_c != 0:
+                            asm.emit(b'\xba' + struct.pack('<I', init_c), f'mov edx, {init_c}')
+                        for u_i, g in enumerate(limb_gprs):
+                            g3 = g & 7
+                            _emit_mul_gpr_const(g, m_val)
+                            if not (u_i == 0 and init_c == 0):
+                                asm.emit(bytes([0x49 if g >= 8 else 0x48, 0x01, 0xD0 | g3]), f'add {_GPR_NAMES[g]}, rdx')
+                            asm.emit(bytes([0x4C if g >= 8 else 0x48, 0x89, 0xC0 | (g3 << 3)]), f'mov rax, {_GPR_NAMES[g]}')
+                            asm.emit(bytes([0x48, 0xC1, 0xE8, tz_s]), f'shr rax, {tz_s}')
+                            asm.emit(b'\x48\xF7\xE3', 'mul rbx ; SROA-carry')
+                            if ssh_s > 0:
+                                asm.emit(bytes([0x48, 0xC1, 0xEA, ssh_s]), f'shr rdx, {ssh_s}')
+                            asm.emit(b'\x48\x69\xC2' + struct.pack('<i', d_v), f'imul rax, rdx, {d_v}')
+                            asm.emit(bytes([0x49 if g >= 8 else 0x48, 0x29, 0xC0 | g3]), f'sub {_GPR_NAMES[g]}, rax')
+
+                    # Outer-Loop Radix-Power Batching:
+                    # Fuse `r` outer scaling iterations of `* M (mod B^K)` into `* (M^r) (mod B^K)`
+                    # whenever M^r <= 2^31-1 and B * M^r < 2^63 (100% mathematically exact!).
+                    batch_r = 1
+                    batch_m = mv
+                    if c_init_v == 0 and mv >= 2:
+                        while batch_r < 127:
+                            nxt_m = batch_m * mv
+                            if nxt_m <= 0x7FFFFFFF and d_v * nxt_m < (1 << 63):
+                                batch_r += 1
+                                batch_m = nxt_m
+                            else:
+                                break
+
                     d_rex = 0x49 if lrnum >= 8 else 0x48
-                    asm.emit(bytes([d_rex, 0xFF, 0xC8 | lr3]), f'dec {lrname} ; macro-fused countdown')
-                    asm.j_cond(0x8F, lbl_mc_body, 'jg')
-                    # Store final carry from rdx into carry register ONCE after outer loop exits
                     mcrex_c = 0x49 if crnum >= 8 else 0x48
-                    asm.emit(bytes([mcrex_c, 0x89, 0xD0 | (crnum & 7)]), f'mov {crname}, rdx ; final {c_nm}')
+                    carry_live_after = any(tokens[ti].type == 'IDENT' and tokens[ti].val == c_nm for ti in range(close_idx + 1, len(tokens)))
+
+                    if batch_r >= 2:
+                        lbl_batch = gen_label('sroa_batch')
+                        lbl_tail_chk = gen_label('sroa_tchk')
+                        lbl_sroa_done = gen_label('sroa_done')
+                        # Guard: all preloaded limbs < d_v (once before outer loop)
+                        for g in limb_gprs:
+                            crex_g = 0x49 if g >= 8 else 0x48
+                            asm.emit(bytes([crex_g, 0x81, 0xF8 | (g & 7)]) + struct.pack('<i', d_v), f'cmp {_GPR_NAMES[g]}, {d_v}')
+                            asm.j_cond(0x83, lbl_tail_chk, 'jae')
+                        # If carry is live after loop, stop batching at e > batch_r so 1x tail computes exact final carry
+                        asm.emit(bytes([d_rex, 0x83, 0xF8 | lr3, batch_r]), f'cmp {lrname}, {batch_r}')
+                        asm.j_cond(0x8E if carry_live_after else 0x8C, lbl_tail_chk, 'jle' if carry_live_after else 'jl')
+                        while ((asm.code_offset + len(asm.code)) & 15) != 0:
+                            asm.emit(b'\x90', 'nop ; align16')
+                        asm.label(lbl_batch)
+                        reset_bb_state()
+                        _emit_limb_pass(batch_m, 0)
+                        asm.emit(bytes([d_rex, 0x83, 0xE8 | lr3, batch_r]), f'sub {lrname}, {batch_r} ; radix-power batch')
+                        asm.emit(bytes([d_rex, 0x83, 0xF8 | lr3, batch_r]), f'cmp {lrname}, {batch_r}')
+                        asm.j_cond(0x8F if carry_live_after else 0x8D, lbl_batch, 'jg' if carry_live_after else 'jge')
+                        asm.label(lbl_tail_chk)
+                        asm.emit(bytes([0x4D if lrnum >= 8 else 0x48, 0x85, 0xC0 | (lr3 << 3) | lr3]), f'test {lrname}, {lrname}')
+                        asm.j_cond(0x8E, lbl_sroa_done, 'jle')
+                        while ((asm.code_offset + len(asm.code)) & 15) != 0:
+                            asm.emit(b'\x90', 'nop ; align16')
+                        asm.label(lbl_mc_body)
+                        reset_bb_state()
+                        _emit_limb_pass(mv, c_init_v)
+                        asm.emit(bytes([d_rex, 0xFF, 0xC8 | lr3]), f'dec {lrname} ; 1x tail')
+                        asm.j_cond(0x8F, lbl_mc_body, 'jg')
+                        asm.label(lbl_sroa_done)
+                        asm.emit(bytes([mcrex_c, 0x89, 0xD0 | (crnum & 7)]), f'mov {crname}, rdx ; final {c_nm}')
+                        opt_stats['radix_batch'] = opt_stats.get('radix_batch', 0) + 1
+                    else:
+                        while ((asm.code_offset + len(asm.code)) & 15) != 0:
+                            asm.emit(b'\x90', 'nop ; align16')
+                        asm.label(lbl_mc_body)
+                        reset_bb_state()
+                        _emit_limb_pass(mv, c_init_v)
+                        asm.emit(bytes([d_rex, 0xFF, 0xC8 | lr3]), f'dec {lrname} ; macro-fused countdown')
+                        asm.j_cond(0x8F, lbl_mc_body, 'jg')
+                        asm.emit(bytes([mcrex_c, 0x89, 0xD0 | (crnum & 7)]), f'mov {crname}, rdx ; final {c_nm}')
                     opt_stats['divmod_fused'] += k_trip
                     while pos <= close_idx:
                         consume()
