@@ -68,7 +68,7 @@ class TestIRVerificationAndOptimizer(unittest.TestCase):
         src = """
         ::unused_dead [ 9999 | $ ]
         ::add_one [ + 1 ]
-        ::big_target [ + 1 | + 2 | + 3 | + 4 | + 5 | + 6 | + 7 | + 8 | + 9 ]
+        ::big_target [ ? [ >= 0 : + 45 | + 45 ] ]
         ::tail_wrap [ + 5 | -> big_target ]
         ::fact [
           > n

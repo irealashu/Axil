@@ -2484,6 +2484,10 @@ TARGET_REGISTRY = {
         'format': 'PE32+', 'arch': 'x86_64', 'os': 'windows', 'general_purpose': True,
         'validator': validate_pe32plus,
     },
+    'windows-x86_64-dll': {
+        'format': 'PE32+ DLL', 'arch': 'x86_64', 'os': 'windows', 'general_purpose': True,
+        'validator': validate_pe32plus,
+    },
     'windows-x86_64': {
         'format': 'PE32+', 'arch': 'x86_64', 'os': 'windows', 'general_purpose': True,
         'validator': validate_pe32plus,
@@ -2516,7 +2520,8 @@ WIN32_SHIM_IMPORTS = (
     'CreateFileA',
     'CloseHandle',
     'ExitProcess',
-    'GetCommandLineA',
+    'GetCommandLineW',
+    'WideCharToMultiByte',
     'CreateThread',
     'WaitForSingleObject',
     'LoadLibraryA',
@@ -2538,15 +2543,25 @@ def emit_win32_runtime_helpers(asm, iat_rva_map, base_vaddr=0x400000):
 
     # ------------------------------------------------------------------
     # _win_init_args:
-    #   Parses GetCommandLineA() into scratch 0x69F000, splits argv[0..3]
-    #   handling double-quoted paths, returns:
+    #   Calls GetCommandLineW() -> WideCharToMultiByte(CP_UTF8) into 0x69E000,
+    #   splits UTF-8 argv[0..3] into 0x69F000 (handling double-quoted paths):
     #     r12 = argc, r13 = argv[1], r14 = argv[2], r15 = argv[3]
     # ------------------------------------------------------------------
     asm.label('_win_init_args')
-    asm.emit(b'\x55\x48\x89\xE5\x48\x83\xE4\xF0\x48\x83\xEC\x20', 'push rbp; mov rbp, rsp; and rsp, -16; sub rsp, 32')
-    call_iat('GetCommandLineA')
-    # rsi = src (GetCommandLineA result), rdi = dst (0x69F000), rbx = argv_slots (0x69FE00)
-    asm.emit(b'\x48\x89\xC6', 'mov rsi, rax')
+    asm.emit(b'\x55\x48\x89\xE5\x48\x83\xE4\xF0\x48\x83\xEC\x40', 'push rbp; mov rbp, rsp; and rsp, -16; sub rsp, 0x40')
+    call_iat('GetCommandLineW')
+    # WideCharToMultiByte(CP_UTF8=65001, 0, lpWideCharStr=rax, -1, 0x69E000, 4096, NULL, NULL)
+    asm.emit(b'\xB9\xE9\xFD\x00\x00', 'mov ecx, 65001 ; CP_UTF8')
+    asm.emit(b'\x31\xD2', 'xor edx, edx ; dwFlags = 0')
+    asm.emit(b'\x49\x89\xC0', 'mov r8, rax ; lpWideCharStr')
+    asm.emit(b'\x41\xB9\xFF\xFF\xFF\xFF', 'mov r9d, -1 ; cchWideChar = -1')
+    asm.emit(b'\x48\xC7\x44\x24\x20\x00\xE0\x69\x00', 'mov qword [rsp+0x20], 0x69E000 ; UTF-8 buf')
+    asm.emit(b'\x48\xC7\x44\x24\x28\x00\x10\x00\x00', 'mov qword [rsp+0x28], 4096 ; cbMultiByte')
+    asm.emit(b'\x48\xC7\x44\x24\x30\x00\x00\x00\x00', 'mov qword [rsp+0x30], 0 ; lpDefaultChar')
+    asm.emit(b'\x48\xC7\x44\x24\x38\x00\x00\x00\x00', 'mov qword [rsp+0x38], 0 ; lpUsedDefaultChar')
+    call_iat('WideCharToMultiByte')
+    # rsi = UTF-8 cmdline (0x69E000), rdi = dst (0x69F000), rbx = argv_slots (0x69FE00)
+    asm.emit(b'\xBE\x00\xE0\x69\x00', 'mov esi, 0x69E000')
     asm.emit(b'\xBF\x00\xF0\x69\x00', 'mov edi, 0x69F000')
     asm.emit(b'\xBB\x00\xFE\x69\x00', 'mov ebx, 0x69FE00')
     asm.emit(b'\x4D\x31\xE4', 'xor r12, r12 ; argc = 0')
@@ -2879,3 +2894,139 @@ def get_win32_shim_iat_rvas():
     n_imp = len(WIN32_SHIM_IMPORTS)
     IAT_OFF = 0x28 + (n_imp + 1) * 8
     return {name: RDATA_RVA + IAT_OFF + idx * 8 for idx, name in enumerate(WIN32_SHIM_IMPORTS)}
+
+
+def build_win32_pe_dll(code_bytes, rodata_bytes, exports_map, dll_name='axil.dll'):
+    """
+    Packs full Axil x86-64 code+rodata into a Windows PE32+ Shared Library (.dll)
+    with a standard PE Export Directory (.edata in .rdata) and kernel32.dll IAT,
+    enabling ~2 ns in-process calls from C# P/Invoke, Python ctypes, or C/C++.
+      .text  RVA 0x001000, VSize 0x01F000 (RIP-relative PIC code + rodata)
+      .rdata RVA 0x020000, VSize 0x0E0000 (IAT + Export Directory)
+      .bss   RVA 0x100000, VSize 0x200000 (2 MB zero-init scratch arena)
+    """
+    IMAGE_BASE = 0x10000000
+    TEXT_RVA = 0x1000
+    TEXT_VSIZE = 0x1F000
+    RDATA_RVA = 0x20000
+    RDATA_VSIZE = 0xE0000
+    BSS_RVA = 0x100000
+    BSS_VSIZE = 0x200000
+    FILE_ALIGN = 0x200
+    SECT_ALIGN = 0x1000
+
+    n_imp = len(WIN32_SHIM_IMPORTS)
+    ILT_OFF = 0x28
+    IAT_OFF = ILT_OFF + (n_imp + 1) * 8
+    HN_START = IAT_OFF + (n_imp + 1) * 8
+
+    rdata = bytearray(HN_START)
+    hn_rvas = []
+    for name in WIN32_SHIM_IMPORTS:
+        hn_rvas.append(RDATA_RVA + len(rdata))
+        rdata.extend(struct.pack('<H', 0))
+        rdata.extend(name.encode('ascii') + b'\x00')
+        if len(rdata) & 1:
+            rdata.append(0)
+    k32_rva = RDATA_RVA + len(rdata)
+    rdata.extend(b'kernel32.dll\x00')
+    while len(rdata) & 3:
+        rdata.append(0)
+
+    struct.pack_into('<IIIII', rdata, 0, RDATA_RVA + ILT_OFF, 0, 0, k32_rva, RDATA_RVA + IAT_OFF)
+    for idx, hrva in enumerate(hn_rvas):
+        struct.pack_into('<Q', rdata, ILT_OFF + idx * 8, hrva)
+        struct.pack_into('<Q', rdata, IAT_OFF + idx * 8, hrva)
+
+    # Build PE32+ Export Directory (sorted by ASCII name for GetProcAddress binary search)
+    sorted_names = sorted(exports_map.keys())
+    n_exp = len(sorted_names)
+    exp_dir_off = len(rdata)
+    exp_dir_rva = RDATA_RVA + exp_dir_off
+    rdata.extend(b'\x00' * 40)  # IMAGE_EXPORT_DIRECTORY (40 bytes)
+    eat_off = len(rdata)
+    rdata.extend(b'\x00' * (n_exp * 4))
+    enpt_off = len(rdata)
+    rdata.extend(b'\x00' * (n_exp * 4))
+    eot_off = len(rdata)
+    rdata.extend(b'\x00' * (n_exp * 2))
+    while len(rdata) & 3:
+        rdata.append(0)
+    dll_name_rva = RDATA_RVA + len(rdata)
+    rdata.extend(dll_name.encode('ascii') + b'\x00')
+    name_rvas = []
+    for ename in sorted_names:
+        name_rvas.append(RDATA_RVA + len(rdata))
+        rdata.extend(ename.encode('ascii') + b'\x00')
+    exp_dir_size = len(rdata) - exp_dir_off
+
+    # Fill IMAGE_EXPORT_DIRECTORY
+    struct.pack_into(
+        '<IIHHIIIIIII', rdata, exp_dir_off,
+        0, 0, 0, 0,
+        dll_name_rva,
+        1,                      # Ordinal Base = 1
+        n_exp,                  # NumberOfFunctions
+        n_exp,                  # NumberOfNames
+        RDATA_RVA + eat_off,    # AddressOfFunctions
+        RDATA_RVA + enpt_off,   # AddressOfNames
+        RDATA_RVA + eot_off,    # AddressOfNameOrdinals
+    )
+    for idx, ename in enumerate(sorted_names):
+        struct.pack_into('<I', rdata, eat_off + idx * 4, exports_map[ename])
+        struct.pack_into('<I', rdata, enpt_off + idx * 4, name_rvas[idx])
+        struct.pack_into('<H', rdata, eot_off + idx * 2, idx)
+
+    text_payload = code_bytes + rodata_bytes
+    if len(text_payload) > TEXT_VSIZE:
+        raise MemoryError(f"PE DLL .text+rodata ({len(text_payload)}B) exceeds {TEXT_VSIZE}B")
+
+    text_raw_size = _align_up(len(text_payload), FILE_ALIGN)
+    rdata_raw_size = _align_up(len(rdata), FILE_ALIGN)
+    text_file_off = FILE_ALIGN
+    rdata_file_off = text_file_off + text_raw_size
+    size_of_image = BSS_RVA + BSS_VSIZE
+
+    dos = bytearray(64)
+    dos[0:2] = b'MZ'
+    struct.pack_into('<I', dos, 0x3C, 64)
+
+    pe_sig = b'PE\x00\x00'
+    # Characteristics: IMAGE_FILE_EXECUTABLE_IMAGE (0x0002) | LARGE_ADDRESS_AWARE (0x0020) | IMAGE_FILE_DLL (0x2000)
+    coff = struct.pack('<HHIIIHH', 0x8664, 3, 0, 0, 0, 240, 0x2022)
+
+    opt = bytearray(240)
+    struct.pack_into('<H', opt, 0, 0x020B)
+    struct.pack_into('<I', opt, 4, text_raw_size)
+    struct.pack_into('<I', opt, 16, TEXT_RVA)       # AddressOfEntryPoint -> DllMain
+    struct.pack_into('<I', opt, 20, TEXT_RVA)
+    struct.pack_into('<Q', opt, 24, IMAGE_BASE)
+    struct.pack_into('<I', opt, 32, SECT_ALIGN)
+    struct.pack_into('<I', opt, 36, FILE_ALIGN)
+    struct.pack_into('<H', opt, 40, 6)
+    struct.pack_into('<H', opt, 48, 6)
+    struct.pack_into('<I', opt, 56, size_of_image)
+    struct.pack_into('<I', opt, 60, FILE_ALIGN)
+    struct.pack_into('<H', opt, 68, 3)              # WINDOWS_CUI
+    struct.pack_into('<H', opt, 70, 0x0000)         # PIC RIP-relative code (relocatable cleanly)
+    struct.pack_into('<Q', opt, 72, 0x100000)
+    struct.pack_into('<Q', opt, 80, 0x1000)
+    struct.pack_into('<Q', opt, 88, 0x100000)
+    struct.pack_into('<Q', opt, 96, 0x1000)
+    struct.pack_into('<I', opt, 108, 16)
+    struct.pack_into('<II', opt, 112, exp_dir_rva, exp_dir_size)  # DataDirectory[0]: Export Table
+    struct.pack_into('<II', opt, 120, RDATA_RVA, 40)              # DataDirectory[1]: Import Table
+    struct.pack_into('<II', opt, 208, RDATA_RVA + IAT_OFF, (n_imp + 1) * 8)
+
+    sec_text = struct.pack('<8sIIIIIIHHI',
+        b'.text\x00\x00\x00', TEXT_VSIZE, TEXT_RVA, text_raw_size, text_file_off,
+        0, 0, 0, 0, 0x60000020)  # CODE | EXECUTE | READ (strict W^X!)
+    sec_rdata = struct.pack('<8sIIIIIIHHI',
+        b'.rdata\x00\x00', RDATA_VSIZE, RDATA_RVA, rdata_raw_size, rdata_file_off,
+        0, 0, 0, 0, 0x40000040)
+    sec_bss = struct.pack('<8sIIIIIIHHI',
+        b'.bss\x00\x00\x00\x00', BSS_VSIZE, BSS_RVA, 0, 0,
+        0, 0, 0, 0, 0xC0000080)
+
+    headers = (bytes(dos) + pe_sig + coff + bytes(opt) + sec_text + sec_rdata + sec_bss).ljust(FILE_ALIGN, b'\x00')
+    return headers + text_payload.ljust(text_raw_size, b'\x00') + bytes(rdata).ljust(rdata_raw_size, b'\x00')

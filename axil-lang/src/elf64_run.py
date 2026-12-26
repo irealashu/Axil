@@ -121,6 +121,10 @@ class ELF64CPU:
         buf, off = self._resolve(addr, 1, write=True)
         buf[off] = val & 0xFF
 
+    def write_u16(self, addr, val):
+        buf, off = self._resolve(addr, 2, write=True)
+        struct.pack_into('<H', buf, off, val & 0xFFFF)
+
     def write_u32(self, addr, val):
         buf, off = self._resolve(addr, 4, write=True)
         struct.pack_into('<I', buf, off, val & MASK32)
@@ -132,6 +136,10 @@ class ELF64CPU:
     def read_u8(self, addr):
         buf, off = self._resolve(addr, 1)
         return buf[off]
+
+    def read_u16(self, addr):
+        buf, off = self._resolve(addr, 2)
+        return struct.unpack_from('<H', buf, off)[0]
 
     def read_u32(self, addr):
         buf, off = self._resolve(addr, 4)
@@ -337,7 +345,13 @@ class ELF64CPU:
             ip = self.rip
             b = mem[ip - base]
             self.rip = ip + 1
-            if b == 0xF0:  # LOCK prefix (atomic operations)
+            op_size_16 = False
+            rep_prefix = False
+            while b in (0xF0, 0x66, 0xF3):
+                if b == 0x66:
+                    op_size_16 = True
+                elif b == 0xF3:
+                    rep_prefix = True
                 b = mem[self.rip - base]
                 self.rip += 1
 
@@ -350,7 +364,16 @@ class ELF64CPU:
                 b = mem[self.rip - base]
                 self.rip += 1
 
-            if b == 0x90:  # nop
+            if b == 0x90 or b == 0xFC:  # nop / cld
+                continue
+            elif b == 0xA4 and rep_prefix:  # rep movsb
+                cnt = regs[1] & MASK64
+                if cnt > 0:
+                    data = self.read_mem(regs[6], cnt)
+                    self.write_mem(regs[7], data)
+                    regs[6] = (regs[6] + cnt) & MASK64
+                    regs[7] = (regs[7] + cnt) & MASK64
+                    regs[1] = 0
                 continue
             elif 0x50 <= b <= 0x57:  # push r64
                 r = (b - 0x50) | (8 if rex_b else 0)
@@ -417,9 +440,13 @@ class ELF64CPU:
                 reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
                 ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
                 if ea is None:
-                    regs[rm] = regs[reg] if rex_w else (regs[reg] & MASK32)
+                    if op_size_16 and not rex_w:
+                        regs[rm] = (regs[rm] & ~0xFFFF) | (regs[reg] & 0xFFFF)
+                    else:
+                        regs[rm] = regs[reg] if rex_w else (regs[reg] & MASK32)
                 else:
                     if rex_w: self.write_u64(ea, regs[reg])
+                    elif op_size_16: self.write_u16(ea, regs[reg])
                     else: self.write_u32(ea, regs[reg])
             elif b == 0x8B:  # mov r, r/m
                 modrm = mem[self.rip - base]; self.rip += 1
@@ -681,6 +708,12 @@ class ELF64CPU:
                     reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
                     ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
                     val = (regs[rm] & 0xFF) if ea is None else self.read_u8(ea)
+                    regs[reg] = val
+                elif op2 == 0xB7:  # movzx r64/r32, r/m16
+                    modrm = mem[self.rip - base]; self.rip += 1
+                    reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)
+                    ea, rm = self.decode_modrm_ea(modrm, rex_b, rex_x)
+                    val = (regs[rm] & 0xFFFF) if ea is None else self.read_u16(ea)
                     regs[reg] = val
                 elif op2 == 0xC1:  # xadd r/m64, r64 (atomic fetch-add)
                     modrm = mem[self.rip - base]; self.rip += 1

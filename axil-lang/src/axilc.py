@@ -306,7 +306,7 @@ def analyze_program(tokens, win32_pe_hint=False):
     uses_mem_write = False
     uses_rcx_r11 = False
     for idx_t, tk in enumerate(tokens):
-        if tk.type in (']1', ']4', ']8', ']32'):
+        if tk.type in (']1', ']2', ']4', ']8', ']32'):
             uses_mem_write = True
         if tk.type in ('/', '%', '/+', '%+', '<<', '>>', '**'):
             uses_rcx_r11 = True
@@ -400,8 +400,8 @@ def analyze_program(tokens, win32_pe_hint=False):
             work.extend(call_graph.get(cur, ()))
 
     # Phase 2/LTO: Collect pure leaf subroutines eligible for inlining (up to 16 tokens)
-    INLINE_MAX_TOKENS = 16
-    INLINE_ALLOWED = {'INT', 'IDENT', '+', '-', '*', '/', '%', '/+', '%+', '+f', '-f', '*f', '/f', '&', '||', '^', '<<', '>>', '**', '~', '!', '++', '--', '[1', '[4', '[8', ']1', ']4', ']8', '>', '|'}
+    INLINE_MAX_TOKENS = 32
+    INLINE_ALLOWED = {'INT', 'IDENT', '+', '-', '*', '/', '%', '/+', '%+', '+f', '-f', '*f', '/f', '&', '||', '^', '<<', '>>', '**', '~', '!', '++', '--', '[1', '[2', '[4', '[8', ']1', ']2', ']4', ']8', '>', '|', '{', '}'}
     inline_candidates = {}
     i = 0
     while i < n:
@@ -626,7 +626,7 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
         params = [p.strip() for p in m.group(2).split(',') if p.strip()]
         multi_arg_subs[fn_name] = params
         decls = ' ; '.join(f'0 > {p}' for p in params)
-        return f'{decls}\n::{fn_name} ['
+        return f'# @axil_params {fn_name}:{",".join(params)}\n{decls}\n::{fn_name} ['
 
     expanded = re.sub(r'::([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]+)\)\s*\[', _collect_multi_sub, expanded)
 
@@ -765,13 +765,13 @@ def lex(src):
             col += 3
             continue
 
-        # Memory read/write apertures: [1, [4, [8, ]1, ]4, ]8
-        if two in ('[1', '[4', '[8') and prev_type not in ('?', '@') and not is_sub_open and (i + 2 >= n or not src[i + 2].isdigit()):
+        # Memory read/write apertures: [1, [2, [4, [8, ]1, ]2, ]4, ]8
+        if two in ('[1', '[2', '[4', '[8') and prev_type not in ('?', '@') and not is_sub_open and (i + 2 >= n or not src[i + 2].isdigit()):
             tokens.append(Token(two, two, line, col))
             i += 2
             col += 2
             continue
-        if two in (']1', ']4', ']8') and (i + 2 >= n or not src[i + 2].isdigit()):
+        if two in (']1', ']2', ']4', ']8') and (i + 2 >= n or not src[i + 2].isdigit()):
             tokens.append(Token(two, two, line, col))
             i += 2
             col += 2
@@ -813,7 +813,7 @@ def lex(src):
             col += len(num_str)
             continue
 
-        if c in ('|', '>', '$', '?', '@', '[', ']', ':', '+', '-', '*', '/', '%', '&', '^', '~', '!', '(', ')', ','):
+        if c in ('|', '>', '$', '?', '@', '[', ']', '{', '}', ':', '+', '-', '*', '/', '%', '&', '^', '~', '!', '(', ')', ','):
             tokens.append(Token(c, c, line, col))
             i += 1
             col += 1
@@ -1005,7 +1005,7 @@ def check_safety(tokens, disallow_syscalls=False):
                 if fvar in freed_ptrs:
                     errors.append(f"Static ownership error at line {t.line}:{t.col}: double-free of pointer '{fvar}'")
                 freed_ptrs.add(fvar)
-        if tt in (']1', ']4', ']8', ']32') and i + 1 < n:
+        if tt in (']1', ']2', ']4', ']8', ']32') and i + 1 < n:
             if tokens[i + 1].type == 'IDENT':
                 pvar = tokens[i + 1].val
                 if pvar in freed_ptrs:
@@ -1017,7 +1017,7 @@ def check_safety(tokens, disallow_syscalls=False):
                 addr_v = tokens[i + 1].val
                 if not (0x500000 <= addr_v < 0x700000):
                     errors.append(f"Static arena error at line {t.line}:{t.col}: literal write address 0x{addr_v:x} outside 2 MB .bss arena (0x500000..0x6FFFFF)")
-        if tt in ('[1', '[4', '[8', '[32'):
+        if tt in ('[1', '[2', '[4', '[8', '[32'):
             pi = i - 1
             while pi >= 0 and tokens[pi].type == '|':
                 pi -= 1
@@ -1409,8 +1409,113 @@ def emit_pow_int_routine(asm):
 
 BINARY_OPS = {'+', '-', '*', '/', '%', '/+', '%+', '&', '^', '||', '<<', '>>', '**', '+f', '-f', '*f', '/f', '+!'}
 UNARY_OPS = {'~', '!', '++', '--'}
-MEM_READ_OPS = {'[1', '[4', '[8', '[32'}
-MEM_WRITE_OPS = {']1', ']4', ']8', ']32'}
+MEM_READ_OPS = {'[1', '[2', '[4', '[8', '[32'}
+MEM_WRITE_OPS = {']1', ']2', ']4', ']8', ']32'}
+
+
+def scope_subroutine_locals(tokens):
+    """
+    Per-subroutine local variable scoping:
+    Variables first written (`> v`) inside `::sub [ ... ]` that are not shared globals
+    are alpha-renamed to `__loc_<sub>__<v>` so subroutines never clobber each other's
+    locals and the interference-graph register allocator can reuse physical GPRs cleanly.
+    """
+    RESERVED = {'arg1', 'arg2', 'arg3', 'argc'}
+    n = len(tokens)
+    # 1. Identify subroutine spans (start_idx, end_idx, sub_name)
+    subs = []
+    in_sub = [False] * n
+    i = 0
+    while i < n:
+        if tokens[i].type == '::' and i + 2 < n and tokens[i + 1].type == 'IDENT' and tokens[i + 2].type == '[':
+            sname = tokens[i + 1].val
+            body_start = i + 3
+            depth = 1
+            j = body_start
+            while j < n and depth > 0:
+                if tokens[j].type == '[':
+                    depth += 1
+                elif tokens[j].type == ']':
+                    depth -= 1
+                j += 1
+            body_end = j - 1
+            subs.append((sname, body_start, body_end))
+            for k in range(i, j):
+                in_sub[k] = True
+            i = j
+            continue
+        i += 1
+    if not subs:
+        return tokens
+    sub_names_set = {s[0] for s in subs}
+
+    # 2. Scan top-level globals (assigned or read at top level)
+    top_assigned = set()
+    top_read = set()
+    i = 0
+    while i < n:
+        if in_sub[i]:
+            i += 1
+            continue
+        t = tokens[i]
+        if t.type == '>' and i + 1 < n and tokens[i + 1].type == 'IDENT':
+            top_assigned.add(tokens[i + 1].val)
+            i += 2
+            continue
+        if t.type == '->' and i + 1 < n and tokens[i + 1].type == 'IDENT':
+            i += 2
+            continue
+        if t.type == '&' and i + 1 < n and tokens[i + 1].type == 'IDENT' and tokens[i + 1].val in sub_names_set:
+            i += 2
+            continue
+        if t.type == 'IDENT':
+            top_read.add(t.val)
+        i += 1
+
+    # 3. For each subroutine, find vars read-before-write (those are shared globals, not locals)
+    global_shared = set(top_assigned) | set(top_read) | RESERVED
+    sub_local_sets = []
+    for sname, bstart, bend in subs:
+        written = set()
+        read_before_write = set()
+        k = bstart
+        while k < bend:
+            t = tokens[k]
+            if t.type == '>' and k + 1 < bend and tokens[k + 1].type == 'IDENT':
+                written.add(tokens[k + 1].val)
+                k += 2
+                continue
+            if t.type == '->' and k + 1 < bend and tokens[k + 1].type == 'IDENT':
+                k += 2
+                continue
+            if t.type == '&' and k + 1 < bend and tokens[k + 1].type == 'IDENT' and tokens[k + 1].val in sub_names_set:
+                k += 2
+                continue
+            if t.type == 'IDENT' and t.val not in written:
+                read_before_write.add(t.val)
+            k += 1
+        global_shared |= read_before_write
+        sub_local_sets.append((sname, bstart, bend, written))
+
+    # 4. Alpha-rename strictly local variables inside each subroutine
+    out = list(tokens)
+    for sname, bstart, bend, written in sub_local_sets:
+        locals_here = written - global_shared
+        if not locals_here:
+            continue
+        k = bstart
+        while k < bend:
+            t = out[k]
+            if t.type == '->' and k + 1 < bend and out[k + 1].type == 'IDENT':
+                k += 2
+                continue
+            if t.type == '&' and k + 1 < bend and out[k + 1].type == 'IDENT' and out[k + 1].val in sub_names_set:
+                k += 2
+                continue
+            if t.type == 'IDENT' and t.val in locals_here:
+                out[k] = Token('IDENT', f'__loc_{sname}__{t.val}', t.line, t.col)
+            k += 1
+    return out
 
 
 def fold_constant_tokens(tokens):
@@ -1474,7 +1579,9 @@ def fold_constant_tokens(tokens):
                     continue
             if tok.type == '[':
                 brace_stack.append('?' if (out and out[-1].type == '?') else '[')
-            elif tok.type == ']' and brace_stack:
+            elif tok.type == '{':
+                brace_stack.append('{')
+            elif tok.type in (']', '}') and brace_stack:
                 brace_stack.pop()
             out.append(tok)
             i += 1
@@ -1482,10 +1589,17 @@ def fold_constant_tokens(tokens):
     return cur
 
 
-def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_profile=None):
+def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_profile=None, win32_dll=False):
+    if win32_dll:
+        win32_pe = True
+    dll_param_map = {}
+    if win32_dll:
+        for pm in re.finditer(r'#\s*@axil_params\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]+)', source_code):
+            dll_param_map[pm.group(1)] = [p for p in pm.group(2).split(',') if p]
     tokens = lex(source_code)
     if len(tokens) > MAX_TOKENS:
         raise ValueError(f"Token count ({len(tokens)}) exceeds compiler limit ({MAX_TOKENS})")
+    tokens = scope_subroutine_locals(tokens)
     if opt_level >= 2:
         tokens = fold_constant_tokens(tokens)
     analysis = analyze_program(tokens, win32_pe_hint=win32_pe)
@@ -1535,15 +1649,19 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
     }
     defined_subs = set()
     called_subs = []
-    max_stack_slots = 128
+    max_stack_slots = 4096
     label_id = [0]
 
     def gen_label(prefix='lbl'):
         label_id[0] += 1
         return f"{prefix}_{label_id[0]}"
 
-    # Capture argc and argv[1..3] before modifying RSP
-    if win32_pe:
+    # Capture argc and argv[1..3] before modifying RSP (or emit DllMain entry for PE32+ DLL)
+    if win32_dll:
+        asm.label('_dll_main')
+        asm.emit(b'\xb8\x01\x00\x00\x00\xc3', 'mov eax, 1; ret ; DllMain -> TRUE')
+        asm.label('_dll_init')
+    elif win32_pe:
         asm.call('_win_init_args')
     else:
         asm.emit(b'\x4c\x8b\x24\x24', 'mov r12, [rsp] ; argc')
@@ -1563,6 +1681,7 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
 
     asm.emit(b'\x55', 'push rbp')
     asm.emit(b'\x48\x89\xe5', 'mov rbp, rsp')
+    stack_sub_patch_pos = len(asm.code) + 3
     asm.emit(b'\x48\x81\xec\x00\x04\x00\x00', 'sub rsp, 1024')
     asm.emit(b'\x4c\x89\xad' + struct.pack('<i', -8), 'mov [rbp - 8], r13 ; arg1')
     asm.emit(b'\x4c\x89\xb5' + struct.pack('<i', -16), 'mov [rbp - 16], r14 ; arg2')
@@ -2085,6 +2204,31 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             return None
         return (mult_tok, carry_nm, val_nm, d_v, mg[0], mg[1], mg[2])
 
+    def emit_load_mem_reg_disp(op, rname, rnum, disp=0):
+        """Emits 1-instruction `[rname + disp]` load for [1, [2, [4, [8 (handles r12 SIB & r13 disp8)."""
+        r3 = rnum & 7
+        rex_b = 1 if rnum >= 8 else 0
+        if disp == 0 and r3 != 5:
+            modrm = bytes([0x04, 0x24]) if r3 == 4 else bytes([r3])
+            disp_s = ''
+        elif -128 <= disp <= 127:
+            modrm = bytes([0x44, 0x24, disp & 0xFF]) if r3 == 4 else bytes([0x40 | r3, disp & 0xFF])
+            disp_s = f' + {disp}' if disp >= 0 else f' - {-disp}'
+        else:
+            modrm = (bytes([0x84, 0x24]) if r3 == 4 else bytes([0x80 | r3])) + struct.pack('<i', disp)
+            disp_s = f' + {disp}' if disp >= 0 else f' - {-disp}'
+        if op == '[8':
+            asm.emit(bytes([0x48 | rex_b, 0x8b]) + modrm, f"mov rax, qword [{rname}{disp_s}]")
+        elif op == '[4':
+            pfx = bytes([0x40 | rex_b]) if rex_b else b''
+            asm.emit(pfx + b'\x8b' + modrm, f"mov eax, dword [{rname}{disp_s}]")
+        elif op == '[2':
+            pfx = bytes([0x40 | rex_b]) if rex_b else b''
+            asm.emit(pfx + b'\x0f\xb7' + modrm, f"movzx eax, word [{rname}{disp_s}]")
+        elif op == '[1':
+            pfx = bytes([0x40 | rex_b]) if rex_b else b''
+            asm.emit(pfx + b'\x0f\xb6' + modrm, f"movzx eax, byte [{rname}{disp_s}]")
+
     def emit_mem_read(op_tok):
         nonlocal stream_type, last_string_literal
         if safe:
@@ -2092,6 +2236,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
         op = op_tok.type
         if op == '[1':
             asm.emit(b'\x48\x0f\xb6\x00', 'movzx rax, byte [rax]')
+        elif op == '[2':
+            asm.emit(b'\x0f\xb7\x00', 'movzx eax, word [rax]')
         elif op == '[4':
             asm.emit(b'\x8b\x00', 'mov eax, dword [rax]')
         elif op == '[8':
@@ -2107,10 +2253,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
     def emit_mem_write(op_tok, addr_tok):
         op = op_tok.type
         # Fast direct [pinned_reg] memory store (eliminates `mov rdi, reg`!)
-        if not safe and addr_tok.type == 'IDENT' and addr_tok.val in pinned_map and op in (']1', ']4', ']8'):
+        if not safe and addr_tok.type == 'IDENT' and addr_tok.val in pinned_map and op in (']1', ']2', ']4', ']8'):
             rname, rnum = pinned_map[addr_tok.val]
-            # Avoid RSP(4)/R12(12) SIB and RBP(5)/R13(13) disp0 special encodings by falling back only for those,
-            # or emit exact SIB/disp8! For r12: SIB=0x24, for r13: mod=01 disp8=0!
             r3 = rnum & 7
             rex_b = 1 if rnum >= 8 else 0
             if op == ']8':
@@ -2130,6 +2274,15 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                     asm.emit(pfx + b'\x89\x45\x00', f"mov dword [{rname}], eax")
                 else:
                     asm.emit(pfx + bytes([0x89, r3]), f"mov dword [{rname}], eax")
+                return
+            elif op == ']2':
+                pfx = b'\x66' + (bytes([0x40 | rex_b]) if rex_b else b'')
+                if r3 == 4:
+                    asm.emit(pfx + b'\x89\x04\x24', f"mov word [{rname}], ax")
+                elif r3 == 5:
+                    asm.emit(pfx + b'\x89\x45\x00', f"mov word [{rname}], ax")
+                else:
+                    asm.emit(pfx + bytes([0x89, r3]), f"mov word [{rname}], ax")
                 return
             elif op == ']1':
                 pfx = bytes([0x40 | rex_b]) if rex_b else b''
@@ -2159,6 +2312,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             asm.emit(b'\x48\x81\xff\x00\x10\x00\x00\x73\x02\x0f\x0b', 'cmp rdi, 4096; jae +2; ud2 ; --safe null guard')
         if op == ']1':
             asm.emit(b'\x88\x07', 'mov byte [rdi], al')
+        elif op == ']2':
+            asm.emit(b'\x66\x89\x07', 'mov word [rdi], ax')
         elif op == ']4':
             asm.emit(b'\x89\x07', 'mov dword [rdi], eax')
         elif op == ']8':
@@ -2210,8 +2365,124 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
 
     def emit_syscall_args(arg_tokens, sys_tok):
         nonlocal stream_type, last_string_literal
-        if len(arg_tokens) > 6:
-            raise SyntaxError(f"Syscall $$ accepts at most 6 arguments at line {sys_tok.line}:{sys_tok.col}")
+        n_args = len(arg_tokens)
+
+        def _load_arg_into_rax(at, saved_vol_offsets=None):
+            if at.type == 'INT':
+                v = at.val
+                if v == 0:
+                    asm.emit(b'\x31\xc0', 'xor eax, eax')
+                elif 0 < v <= 0xFFFFFFFF:
+                    asm.emit(b'\xb8' + struct.pack('<I', v), f'mov eax, {v}')
+                else:
+                    asm.emit(b'\x48\xb8' + struct.pack('<q', v), f'mov rax, {v}')
+            elif at.type == 'IDENT':
+                stk_off, _ = lookup_symbol(at)
+                if at.val in pinned_map:
+                    rname, rnum = pinned_map[at.val]
+                    if saved_vol_offsets and rnum in saved_vol_offsets:
+                        off_b = saved_vol_offsets[rnum]
+                        asm.emit(b'\x48\x8b\x43' + struct.pack('<b', off_b), f'mov rax, [rbx + {off_b}] ; saved {at.val}')
+                    else:
+                        emit_mov_from_pinned('rax', rnum, f'; {at.val}')
+                else:
+                    emit_rbp_mem(0x48, 0x8b, 0, stk_off, f'mov rax, [rbp - {stk_off}] ; {at.val}')
+            elif at.type == 'STRING':
+                off = add_rodata_string(at.val.encode('utf-8'))
+                asm.lea_rip_rodata(off + 8, f"; cstr '{at.val[:20]}'")
+            elif at.type == 'SUB_ADDR':
+                threaded_subs.add(at.val)
+                called_subs.append(Token('IDENT', at.val, at.line, at.col))
+                asm.log(f'lea rax, [rip + thr_{at.val}]')
+                asm.code.extend(b'\x48\x8d\x05')
+                asm.fixups.append((len(asm.code), ('label', f'thr_{at.val}'), 4))
+                asm.code.extend(b'\x00\x00\x00\x00')
+            else:
+                raise SyntaxError(f"Invalid syscall argument '{at.val}' at line {at.line}:{at.col}")
+
+        # Intrinsic 303: Bulk memcpy `303 | $$ (dst, src, len)` -> `cld; rep movsb`
+        if cur_head_const[0] == 303 and n_args == 3:
+            asm.emit(b'\x57\x56\x51\x53\x48\x89\xe3', 'push rdi,rsi,rcx,rbx; mov rbx, rsp ; memcpy')
+            sv = {1: 8, 6: 16, 7: 24}  # rcx=+8, rsi=+16, rdi=+24
+            _load_arg_into_rax(arg_tokens[0], sv)
+            asm.emit(b'\x48\x89\xc7', 'mov rdi, rax ; dst')
+            _load_arg_into_rax(arg_tokens[1], sv)
+            asm.emit(b'\x48\x89\xc6', 'mov rsi, rax ; src')
+            _load_arg_into_rax(arg_tokens[2], sv)
+            asm.emit(b'\x48\x89\xc1', 'mov rcx, rax ; len')
+            asm.emit(b'\xfc\xf3\xa4', 'cld; rep movsb')
+            asm.emit(b'\x5b\x59\x5e\x5f', 'pop rbx,rcx,rsi,rdi')
+            reset_bb_state()
+            stream_type = 'INT'
+            last_string_literal = None
+            return
+
+        # Intrinsic 304: AVX2 UTF-16LE (32B) -> ASCII (16B) pack `304 | $$ (dst, src)` -> non-ASCII mask in RAX
+        if cur_head_const[0] == 304 and n_args == 2:
+            asm.emit(b'\x57\x56\x53\x48\x89\xe3', 'push rdi,rsi,rbx; mov rbx, rsp ; avx2 utf16->ascii')
+            sv = {6: 8, 7: 16}  # rsi=+8, rdi=+16
+            _load_arg_into_rax(arg_tokens[0], sv)
+            asm.emit(b'\x48\x89\xc7', 'mov rdi, rax ; dst')
+            _load_arg_into_rax(arg_tokens[1], sv)
+            asm.emit(b'\x48\x89\xc6', 'mov rsi, rax ; src')
+            asm.emit(b'\xc5\xfa\x6f\x06', 'vmovdqu xmm0, [rsi] ; u16[0..7]')
+            asm.emit(b'\xc5\xfa\x6f\x4e\x10', 'vmovdqu xmm1, [rsi + 16] ; u16[8..15]')
+            asm.emit(b'\xc5\xf9\x67\xd1', 'vpackuswb xmm2, xmm0, xmm1 ; 16x u16 -> 16x u8')
+            asm.emit(b'\xc5\xfa\x7f\x17', 'vmovdqu [rdi], xmm2 ; store 16 ASCII bytes')
+            asm.emit(b'\xc5\xf9\xd7\xc2', 'vpmovmskb eax, xmm2 ; mask of 0x80..0x7FFF')
+            asm.emit(b'\xc5\xf9\xeb\xc1', 'vpor xmm0, xmm0, xmm1 ; OR high bits')
+            asm.emit(b'\xc5\xf9\xd7\xd0', 'vpmovmskb edx, xmm0 ; high-byte sign bits')
+            asm.emit(b'\x81\xe2\xaa\xaa\x00\x00', 'and edx, 0xAAAA ; mask of 0x8000..0xFFFF')
+            asm.emit(b'\x09\xd0', 'or eax, edx ; 0 iff pure ASCII')
+            asm.emit(b'\x5b\x5e\x5f', 'pop rbx,rsi,rdi')
+            reset_bb_state()
+            stream_type = 'INT'
+            last_string_literal = None
+            return
+
+        # Direct Win64 C ABI FFI thunk: `302 | $$ (fn_ptr, a1, ..., a11)` (up to 12 args, zero _win_syscall!)
+        if win32_pe and cur_head_const[0] == 302 and 1 <= n_args <= 12:
+            c_args = arg_tokens[1:]
+            n_c = len(c_args)
+            stack_arg_bytes = max(0, n_c - 4) * 8
+            alloc_sz = 0x20 + ((stack_arg_bytes + 15) & ~15)
+            # Save volatile regs that Axil pins (rcx, r8, r9, r10, r11) + rbx (holds pre-align rsp)
+            asm.emit(b'\x51\x41\x50\x41\x51\x41\x52\x41\x53\x53', 'push rcx,r8,r9,r10,r11,rbx ; direct Win64 FFI')
+            asm.emit(b'\x48\x89\xe3', 'mov rbx, rsp')
+            asm.emit(b'\x48\x83\xe4\xf0', 'and rsp, -16')
+            asm.emit(b'\x48\x83\xec' + struct.pack('<B', alloc_sz), f'sub rsp, 0x{alloc_sz:x}')
+            sv = {11: 8, 10: 16, 9: 24, 8: 32, 1: 40}  # r11=+8, r10=+16, r9=+24, r8=+32, rcx=+40
+            # Stack arguments a5..a11 -> [rsp + 0x20 + (k-4)*8]
+            for k in range(4, n_c):
+                _load_arg_into_rax(c_args[k], sv)
+                off_s = 0x20 + (k - 4) * 8
+                asm.emit(b'\x48\x89\x44\x24' + struct.pack('<B', off_s), f'mov [rsp + 0x{off_s:x}], rax ; arg{k+1}')
+            # Load fn_ptr -> r10 (safe scratch; r10 was saved at [rbx + 16])
+            _load_arg_into_rax(arg_tokens[0], sv)
+            asm.emit(b'\x49\x89\xc2', 'mov r10, rax ; fn_ptr')
+            # Load register arguments a1..a4 -> rcx, rdx, r8, r9
+            if n_c >= 4:
+                _load_arg_into_rax(c_args[3], sv)
+                asm.emit(b'\x49\x89\xc1', 'mov r9, rax ; arg4')
+            if n_c >= 3:
+                _load_arg_into_rax(c_args[2], sv)
+                asm.emit(b'\x49\x89\xc0', 'mov r8, rax ; arg3')
+            if n_c >= 2:
+                _load_arg_into_rax(c_args[1], sv)
+                asm.emit(b'\x48\x89\xc2', 'mov rdx, rax ; arg2')
+            if n_c >= 1:
+                _load_arg_into_rax(c_args[0], sv)
+                asm.emit(b'\x48\x89\xc1', 'mov rcx, rax ; arg1')
+            asm.emit(b'\x41\xff\xd2', 'call r10 ; direct Win64 C ABI call')
+            asm.emit(b'\x48\x89\xdc', 'mov rsp, rbx')
+            asm.emit(b'\x5b\x41\x5b\x41\x5a\x41\x59\x41\x58\x59', 'pop rbx,r11,r10,r9,r8,rcx')
+            reset_bb_state()
+            stream_type = 'INT'
+            last_string_literal = None
+            return
+
+        if n_args > 6:
+            raise SyntaxError(f"Syscall $$ accepts at most 6 arguments (or up to 12 for Win64 FFI 302) at line {sys_tok.line}:{sys_tok.col}")
         reg_specs = [
             ('rdi', b'\x48\x31\xff', b'\x48\xbf', b'\x48\x8b\xbd'),
             ('rsi', b'\x48\x31\xf6', b'\x48\xbe', b'\x48\x8b\xb5'),
@@ -2220,7 +2491,6 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             ('r8',  b'\x4d\x31\xc0', b'\x49\xb8', b'\x4c\x8b\x85'),
             ('r9',  b'\x4d\x31\xc9', b'\x49\xb9', b'\x4c\x8b\x8d'),
         ]
-        n_args = len(arg_tokens)
         # Keep 1..4 arg syscalls compact; emit r8/r9 only when 5th/6th arg is used.
         limit = 4 if n_args <= 4 else 6
         for idx in range(limit):
@@ -2344,7 +2614,7 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             elif ft.type == ']':
                 f_depth -= 1
                 filtered_seq.append(ft)
-            elif ft.type == '|' and f_depth == 0:
+            elif ft.type in ('|', '{', '}') and f_depth == 0:
                 continue
             else:
                 filtered_seq.append(ft)
@@ -2397,16 +2667,39 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                     pending_div[0] = None
                     idx += 2
                     continue
-                # Direct 1-instruction `mov rax, qword [r_pinned + disp]` for `p [8`!
+                # Folded 1-instruction `[r_pinned + disp]` load for `base + disp [1/[2/[4/[8`!
+                if (
+                    not safe and opt_level > 0
+                    and tok.type == 'IDENT' and tok.val in pinned_map
+                    and idx + 3 < n_seq
+                    and seq_tokens[idx + 1].type in ('+', '-')
+                    and seq_tokens[idx + 2].type == 'INT'
+                    and seq_tokens[idx + 3].type in ('[1', '[2', '[4', '[8')
+                ):
+                    disp_v = seq_tokens[idx + 2].val if seq_tokens[idx + 1].type == '+' else -seq_tokens[idx + 2].val
+                    if -0x7FFFFFFF <= disp_v <= 0x7FFFFFFF:
+                        lookup_symbol(tok)
+                        rname, rnum = pinned_map[tok.val]
+                        base_d = ptr_disp[1] if (ptr_disp is not None and tok.val == ptr_disp[0]) else 0
+                        emit_load_mem_reg_disp(seq_tokens[idx + 3].type, rname, rnum, base_d + disp_v)
+                        stream_type = 'INT'
+                        last_string_literal = None
+                        cur_head_var[0] = None
+                        cur_head_const[0] = None
+                        pending_div[0] = None
+                        opt_stats['base_disp'] = opt_stats.get('base_disp', 0) + 1
+                        idx += 4
+                        continue
+                # Direct 1-instruction `[r_pinned + disp]` load for `p [1/[2/[4/[8`!
                 if (
                     not safe
                     and tok.type == 'IDENT' and tok.val in pinned_map
-                    and idx + 1 < n_seq and seq_tokens[idx + 1].type == '[8'
+                    and idx + 1 < n_seq and seq_tokens[idx + 1].type in ('[1', '[2', '[4', '[8')
                 ):
                     lookup_symbol(tok)
                     rname, rnum = pinned_map[tok.val]
                     disp = ptr_disp[1] if (ptr_disp is not None and tok.val == ptr_disp[0]) else 0
-                    emit_load_qword_reg_disp(rname, rnum, disp)
+                    emit_load_mem_reg_disp(seq_tokens[idx + 1].type, rname, rnum, disp)
                     stream_type = 'INT'
                     last_string_literal = None
                     cur_head_var[0] = None
@@ -2624,9 +2917,9 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
         depth = 0
         pipe_positions = []
         for idx, tok in enumerate(body_tokens):
-            if tok.type == '[':
+            if tok.type in ('[', '{'):
                 depth += 1
-            elif tok.type == ']':
+            elif tok.type in (']', '}'):
                 depth -= 1
             elif tok.type == '|' and depth == 0:
                 pipe_positions.append(idx)
@@ -2636,7 +2929,7 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
 
         split_idx = None
         for p in pipe_positions:
-            if p + 1 < len(body_tokens) and body_tokens[p + 1].type in ('INT', 'STRING', 'IDENT', '->'):
+            if p + 1 < len(body_tokens) and body_tokens[p + 1].type in ('INT', 'STRING', 'IDENT', '->', '{'):
                 split_idx = p
                 break
         if split_idx is None:
@@ -2978,6 +3271,36 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                             last_string_literal = None
                             opt_stats['inplace_alu'] = opt_stats.get('inplace_alu', 0) + len(alu_steps)
                             continue
+                # Folded 1-instruction `[r_pinned + disp]` load in block body: `base | + disp | [1/[2/[4/[8`
+                if (
+                    not safe and opt_level > 0
+                    and bt.type == 'IDENT' and bt.val in pinned_map
+                ):
+                    la_d = 1
+                    while peek(la_d) and peek(la_d).type == '|':
+                        la_d += 1
+                    if peek(la_d) and peek(la_d).type in ('+', '-'):
+                        sign_t = peek(la_d).type
+                        la_d += 1
+                        if peek(la_d) and peek(la_d).type == 'INT':
+                            disp_v = peek(la_d).val if sign_t == '+' else -peek(la_d).val
+                            la_d += 1
+                            while peek(la_d) and peek(la_d).type == '|':
+                                la_d += 1
+                            if peek(la_d) and peek(la_d).type in ('[1', '[2', '[4', '[8') and -0x7FFFFFFF <= disp_v <= 0x7FFFFFFF:
+                                mem_op = peek(la_d).type
+                                lookup_symbol(bt)
+                                rname, rnum = pinned_map[bt.val]
+                                emit_load_mem_reg_disp(mem_op, rname, rnum, disp_v)
+                                for _ in range(la_d + 1):
+                                    consume()
+                                stream_type = 'INT'
+                                last_string_literal = None
+                                cur_head_var[0] = None
+                                cur_head_const[0] = None
+                                pending_div[0] = None
+                                opt_stats['base_disp'] = opt_stats.get('base_disp', 0) + 1
+                                continue
                 emit_load_head(consume())
             elif bt.type in BINARY_OPS:
                 op_t = consume()
@@ -3039,7 +3362,7 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             raise SyntaxError(f"Duplicate subroutine definition '{name_tok.val}' at line {name_tok.line}:{name_tok.col}")
         defined_subs.add(name_tok.val)
         # Whole-program LTO DCE: eliminate unreachable subroutines completely (0 bytes!)
-        if opt_level > 0 and name_tok.val not in reachable_subs:
+        if not win32_dll and opt_level > 0 and name_tok.val not in reachable_subs:
             d = 0
             while peek():
                 tk = consume()
@@ -3885,7 +4208,36 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             consume('->')
             emit_sub_call(consume('IDENT'))
         else:
-            emit_load_head(consume())
+            # Folded 1-instruction `[r_pinned + disp]` load at top-level: `base | + disp | [1/[2/[4/[8`
+            folded_top = False
+            if not safe and opt_level > 0 and t.type == 'IDENT' and t.val in pinned_map:
+                la_d = 1
+                while peek(la_d) and peek(la_d).type == '|':
+                    la_d += 1
+                if peek(la_d) and peek(la_d).type in ('+', '-'):
+                    sign_t = peek(la_d).type
+                    la_d += 1
+                    if peek(la_d) and peek(la_d).type == 'INT':
+                        disp_v = peek(la_d).val if sign_t == '+' else -peek(la_d).val
+                        la_d += 1
+                        while peek(la_d) and peek(la_d).type == '|':
+                            la_d += 1
+                        if peek(la_d) and peek(la_d).type in ('[1', '[2', '[4', '[8') and -0x7FFFFFFF <= disp_v <= 0x7FFFFFFF:
+                            mem_op = peek(la_d).type
+                            lookup_symbol(t)
+                            rname, rnum = pinned_map[t.val]
+                            emit_load_mem_reg_disp(mem_op, rname, rnum, disp_v)
+                            for _ in range(la_d + 1):
+                                consume()
+                            stream_type = 'INT'
+                            last_string_literal = None
+                            cur_head_var[0] = None
+                            cur_head_const[0] = None
+                            pending_div[0] = None
+                            opt_stats['base_disp'] = opt_stats.get('base_disp', 0) + 1
+                            folded_top = True
+            if not folded_top:
+                emit_load_head(consume())
 
         while True:
             t = peek()
@@ -3983,6 +4335,66 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
         asm.emit(b'\x48\x89\xec', 'mov rsp, rbp')
         asm.emit(b'\x41\x5f\x41\x5e\x41\x5d\x41\x5c\x5f\x5e\x5d\x5b', 'pop callee-saved regs')
         asm.emit(b'\x31\xc0\xc3', 'xor eax, eax; ret ; thread exit 0')
+
+    # Patch dynamic stack frame size (supports >128 variables cleanly)
+    frame_size = max(1024, ((len(symbols) * 8 + 63) // 64) * 64)
+    struct.pack_into('<I', asm.code, stack_sub_patch_pos, frame_size)
+
+    if win32_dll:
+        from targets import emit_win32_runtime_helpers, get_win32_shim_iat_rvas, build_win32_pe_dll
+        # Emit Win64 C ABI export wrappers for every defined subroutine
+        export_label_names = {}
+        for sname in sorted(defined_subs):
+            elbl = f'dll_exp_{sname}'
+            export_label_names[sname] = elbl
+            asm.label(elbl)
+            # Save all Win64 callee-saved GPRs (8 pushes = 64B; + 8B retaddr = 72B)
+            asm.emit(b'\x53\x55\x56\x57\x41\x54\x41\x55\x41\x56\x41\x57', 'push rbx,rbp,rsi,rdi,r12..r15')
+            asm.emit(b'\x48\x89\xe5', 'mov rbp, rsp')
+            asm.emit(b'\x48\x81\xec' + struct.pack('<I', frame_size), f'sub rsp, {frame_size}')
+            # Bind Win64 C ABI arguments (rcx, rdx, r8, r9, [rbp+0x68], ...) to Axil params
+            params = dll_param_map.get(sname)
+            if params:
+                asm.emit(b'\x48\x89\x0c\x24', 'mov [rsp], rcx')
+                asm.emit(b'\x48\x89\x54\x24\x08', 'mov [rsp+8], rdx')
+                asm.emit(b'\x4c\x89\x44\x24\x10', 'mov [rsp+16], r8')
+                asm.emit(b'\x4c\x89\x4c\x24\x18', 'mov [rsp+24], r9')
+                for pidx, pname in enumerate(params):
+                    if pidx < 4:
+                        asm.emit(b'\x48\x8b\x44\x24' + struct.pack('<B', pidx * 8), f'mov rax, [rsp+{pidx*8}] ; c_arg{pidx}')
+                    else:
+                        c_off = 0x68 + (pidx - 4) * 8
+                        asm.emit(b'\x48\x8b\x45' + struct.pack('<B', c_off), f'mov rax, [rbp+0x{c_off:x}] ; c_arg{pidx}')
+                    if pname in pinned_map:
+                        rname, rnum = pinned_map[pname]
+                        rex = 0x49 if rnum >= 8 else 0x48
+                        asm.emit(bytes([rex, 0x89, 0xC0 | (rnum & 7)]), f'mov {rname}, rax ; param {pname}')
+                    elif pname in symbols:
+                        stk_off = symbols[pname][0]
+                        emit_rbp_mem(0x48, 0x89, 0, stk_off, f'mov [rbp - {stk_off}], rax ; param {pname}')
+                asm.emit(b'\x48\x8b\x04\x24', 'mov rax, [rsp] ; arg0 -> ACC')
+            else:
+                asm.emit(b'\x48\x89\xc8', 'mov rax, rcx ; arg0 -> ACC')
+            asm.call(f'sub_{sname}')
+            asm.emit(b'\x48\x89\xec', 'mov rsp, rbp')
+            asm.emit(b'\x41\x5f\x41\x5e\x41\x5d\x41\x5c\x5f\x5e\x5d\x5b\xc3', 'pop callee-saved; ret')
+
+        emit_win32_runtime_helpers(asm, get_win32_shim_iat_rvas(), base_vaddr=0x400000)
+        code_bytes = asm.resolve(code_offset + len(asm.code))
+        exports_map = {sname: code_offset + asm.labels[elbl] for sname, elbl in export_label_names.items()}
+        binary_bytes = build_win32_pe_dll(code_bytes, bytes(rodata), exports_map)
+        meta = {
+            'target': 'windows-x86_64-dll',
+            'exports': sorted(exports_map.keys()),
+            'code_bytes': code_bytes,
+            'rodata': rodata,
+            'asm_log': asm.asm_log,
+            'entry_vaddr': 0x10000000 + code_offset,
+            'symbols': symbols,
+            'analysis': analysis,
+            'opt_stats': opt_stats,
+        }
+        return binary_bytes, meta
 
     if win32_pe:
         from targets import emit_win32_runtime_helpers, get_win32_shim_iat_rvas, build_win32_pe_image
@@ -4207,6 +4619,8 @@ def main():
             binary_bytes, meta = compile_source(src, safe=('--safe' in flags), opt_level=opt_level)
         elif target == 'windows-x86_64-native':
             binary_bytes, meta = compile_source(src, safe=('--safe' in flags), win32_pe=True, opt_level=opt_level)
+        elif target == 'windows-x86_64-dll':
+            binary_bytes, meta = compile_source(src, safe=('--safe' in flags), win32_dll=True, opt_level=opt_level)
         elif target == 'wasm32':
             from targets import compile_wasm32
             binary_bytes, meta = compile_wasm32(lex(src))
