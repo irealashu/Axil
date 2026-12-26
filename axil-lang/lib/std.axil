@@ -30,6 +30,64 @@
   & 1
 ]
 
+::square [
+  > _sq_x
+  _sq_x | * _sq_x
+]
+
+::cube [
+  > _cb_x
+  _cb_x | * _cb_x | * _cb_x
+]
+
+::pow2 [
+  > _p2_n
+  1 | << _p2_n
+]
+
+::sign [
+  > _sg_x
+  _sg_x | ? [ < 0 : -1 | _sg_x | ? [ > 0 : 1 | 0 ] ]
+]
+
+# Euclidean GCD: pass a in _gcd_a, b in ACC -> returns gcd(a, b) in ACC
+0 > _gcd_a
+::gcd [
+  > _gcd_b
+  _gcd_b | @ [ != 0 :
+    _gcd_a | % _gcd_b > _gcd_t
+    _gcd_b > _gcd_a
+    _gcd_t > _gcd_b
+    _gcd_b
+  ]
+  _gcd_a
+]
+
+# Zero-dependency C-string length: pass ptr in ACC -> returns length in ACC
+::cstr_len [
+  > _sl_p
+  0 > _sl_n
+  _sl_p | [1 | @ [ != 0 :
+    _sl_n | + 1 > _sl_n
+    _sl_p | + 1 > _sl_p
+    _sl_p | [1
+  ]
+  _sl_n
+]
+
+# Sum N 64-bit integers at _sum_ptr with count in ACC
+0 > _sum_ptr
+::sum8 [
+  > _sum_k
+  0 > _sum_acc
+  _sum_k | @ [ > 0 :
+    _sum_ptr | [8 | + _sum_acc > _sum_acc
+    _sum_ptr | + 8 > _sum_ptr
+    _sum_k | - 1 > _sum_k
+  ]
+  _sum_acc
+]
+
 # Dynamic memory page allocation via 6-arg sys_mmap (Linux) / VirtualAlloc (Win64)
 # Usage: -> alloc_page > buf
 ::alloc_page [

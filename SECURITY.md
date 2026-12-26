@@ -1,24 +1,10 @@
 # Security Policy
 
-## Supported Versions
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 1.0     | :white_check_mark: |
-| < 1.0   | :x:                |
+## Supported Compilation Security Controls
+- **W^X Memory Permissions**: Linux ELF64 binaries emit separate `R-X` (code/rodata) and `RW-` (`.bss` arena) `PT_LOAD` segments with zero `RWX` segments. macOS Mach-O binaries mark `__TEXT` as `R-X` (`maxprot=5, initprot=5`).
+- **`--safe` Mode**: Injects hardware traps (`ud2` on x86-64) for division-by-zero and low-address (`< 4096`) null dereferences.
+- **`--strict` & `--no-raw-syscall`**: Performs static safety checks and optionally rejects raw `$$` kernel syscalls unless `--unsafe` is explicitly passed.
+- **Note**: `--safe` and `--strict` are compile-time/runtime bug-detection aids, not OS security sandboxes.
 
 ## Reporting a Vulnerability
-
-The Axil development team takes security seriously. If you discover a security vulnerability in the Axil language compiler, generated binary templates, or web developer studio, please do **NOT** open a public issue.
-
-Instead, please report security vulnerabilities privately:
-- **Email**: Send detailed steps to reproduce to **kshatriya205902@gmail.com**
-- **GitHub Security Advisory**: Open a private advisory at [https://github.com/irealashu/Axil/security/advisories](https://github.com/irealashu/Axil/security/advisories)
-
-Please include:
-- A clear description of the vulnerability.
-- Proof-of-concept `.axil` source code or reproduction steps.
-- The operating system, Python version, or browser used.
-- Any potential remediation suggestions.
-
-You should receive an acknowledgement within 48 hours, followed by updates on triage, patches, and release coordination.
+Please open a private security advisory on GitHub or report reproducible compiler crashes / miscompilations with a minimal `.axil` reproducer.

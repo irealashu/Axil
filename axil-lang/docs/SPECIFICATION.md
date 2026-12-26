@@ -1,170 +1,93 @@
-# Axil Language Specification v1.1
-**An Original, Keyword-Free, Stream-Directional Systems Programming Language**
+# Axil Language Specification (v2.1)
+**A Keyword-Free, Stream-Directional Systems Programming Language**
 
 ---
 
-## 1. Executive Summary & Design Principles
+## 1. Execution Model & Design Principles
 
-Axil is an original, keyword-free, stream-directional programming language designed for direct machine execution on Linux x86-64 architecture. Axil rejects the syntactic complexity of traditional imperative languages:
+Axil is a keyword-free, stream-directional systems language compiled directly to standalone native machine code (Linux ELF64, Windows PE32+, macOS Mach-O 64-bit, and WebAssembly WASI) with zero external linker or `libc` dependencies.
 
-- **No English Keywords**: Keywords such as `if`, `else`, `while`, `for`, `let`, `var`, `def`, `fn`, and `return` do not exist.
-- **Strict Left-to-Right Associativity**: All expressions evaluate strictly from left to right. There are no operator precedence hierarchies.
-- **Direct Kernel Syscalls**: Code emits bare machine code targeting Linux System V AMD64 ABI kernel syscalls (`sys_write`, `sys_exit`). No C standard library (`libc`), runtime startup code (`crt1.o`), or dynamic linkers are required.
-- **Deterministic Resource Footprint**: Local variables reside in fixed, statically allocated stack frame slots relative to the Base Pointer (`RBP`).
+- **No English Keywords**: Control flow, definitions, and I/O use symbolic apertures (`?`, `@`, `::`, `->`, `$`, `!$`, `!!`, `$$`, `<<`).
+- **Strict Left-to-Right Associativity**: Every pipeline evaluates strictly from left to right with **no operator precedence hierarchy**. For example, `2 | + 3 | * 4` always evaluates as `(2 + 3) * 4 = 20`.
+- **64-Bit Stream Head (`ACC`)**: Every statement initializes the active stream head (`RAX` on x86-64, `X0` on ARM64, evaluation stack top in WASM) and threads it through `|` pipes.
+- **Deterministic Memory Layout**: Local variables occupy pinned callee-saved registers (`V0..V7`) or fixed 8-byte stack slots (`[RBP - 8*N]`). Programs also receive a statically mapped 2 MB zero-initialized `.bss` arena (`0x500000`–`0x6FFFFF` on native x86-64 targets).
 
 ---
 
 ## 2. Lexical Structure
 
-### 2.1 Character Set, Whitespace & Separators
-Axil source files are encoded in standard UTF-8. Spaces, tabs, and carriage returns act purely as token delimiters. Statements are separated by newlines (`\n`) or semicolons (`;`).
-
-### 2.2 Comments
-Comments begin with a hash character (`#`) and continue to the end of the line:
-```axil
-# Full-line comment in Axil
-10 | + 20 > total # Inline comment: sets total = 30
-```
-
-### 2.3 Literals
-- **Signed 64-bit Integer Literals**: Standard decimal notation including negative literals (`0`, `42`, `-15`, `1000000`).
-- **String Literals**: Enclosed in double quotes (`"..."`) with compile-time escape decoding:
-  - `\n`: Line feed (`0x0A`)
-  - `\t`: Horizontal tab (`0x09`)
-  - `\r`: Carriage return (`0x0D`)
-  - `\"`: Double quote (`0x22`)
-  - `\\`: Backslash (`0x5C`)
-
-### 2.4 Identifiers
-Identifiers name local 8-byte stack slots. They begin with an ASCII letter (`a-z`, `A-Z`) or underscore (`_`), followed by letters, digits (`0-9`), and underscores.
+- **Encoding**: UTF-8. Spaces, tabs (`\t`), and `\r` are whitespace delimiters. Statements terminate at `\n` or `;`.
+- **Comments**: `#` begins a line comment running to `\n`.
+- **Integer Literals**: Decimal (`0`, `42`, `-15`, `9223372036854775807`) and hexadecimal (`0x500000`, `0xFF`).
+- **String Literals**: Double-quoted `"..."` with escape decoding (`\n`, `\t`, `\r`, `\"`, `\\`) and optional `{ident}` variable interpolation when routed to `$`.
+  - **Memory Representation**: Length-prefixed UTF-8 in `.rodata` — `[len: u64 (8 bytes)][utf8_bytes][0x00 NUL terminator]`.
+- **Identifiers**: `[A-Za-z_][A-Za-z0-9_]*`. Predefined read-only CLI symbols: `argc`, `arg1`, `arg2`, `arg3`.
 
 ---
 
-## 3. Stream Pipeline Evaluation Model
+## 3. Types & Integer Overflow Semantics
 
-Every statement begins with a **Stream Head** (integer literal, string literal, or identifier) loaded into CPU register `RAX`. The pipe operator (`|`) forwards `RAX` left-to-right into operations, apertures, or sinks:
-
-```axil
-# ((10 + 20) * 2) = 60
-10 | + 20 | * 2 > total | $
-```
-
----
-
-## 4. State Management: The Store Operator (`>`)
-
-The store operator (`>`) copies `RAX` into a named local stack slot without consuming the stream head:
-```axil
-# x = 10, y = 15, z = 35
-10 > x | + 5 > y | + 20 > z
-```
-Each unique identifier receives a fixed quadword slot `[RBP - 8]`, `[RBP - 16]`, ..., up to 64 slots inside the 512-byte prologue frame (`sub rsp, 512`).
+- **Integers (`INT`)**: 64-bit two's-complement values. Addition (`+`), subtraction (`-`), and multiplication (`*`) wrap modulo $2^{64}$.
+  - Signed division `/` and remainder `%` truncate toward zero (x86-64 `idiv` semantics).
+  - Unsigned division `/+` and remainder `%+` treat both operands as unsigned 64-bit integers (`u64`).
+- **Floating-Point (`f64`)**: Raw IEEE-754 double-precision bit patterns stored in 64-bit integer registers/slots, operated on with `+f`, `-f`, `*f`, `/f` (SSE2 `addsd`/`subsd`/`mulsd`/`divsd`).
+- **Strings (`STRING`)**: 64-bit address pointing to a length-prefixed `.rodata` record.
+- **Variable Initialization**: A variable is created on first store (`> name`) and holds a 64-bit value. Reading an undefined identifier is a compile-time `NameError` with exact `line:col`.
 
 ---
 
-## 5. Output Sink: The System Out Sink (`$`)
+## 4. Complete Operator Reference
 
-The `$` sink drains `RAX` directly to Linux stdout (`fd = 1`) via `sys_write` (`syscall 1`, opcode `0F 05`):
-- **Strings**: Reads the 8-byte length prefix from `[RAX]` and payload from `[RAX + 8]`.
-- **Integers**: Invokes the compiler-emitted zero-libc `print_int` routine to format signed 64-bit decimal ASCII digits + `\n`.
-- **RAX Preservation**: Both string and integer sinks preserve `RAX` across `sys_write`, enabling non-destructive tracing such as `10 | $ | * 2 | $ | + 5 | $`.
-
----
-
-## 6. Arithmetic & Remainder Apertures
-
-All arithmetic operates on signed 64-bit two's complement integers in `RAX` and `RBX`:
-
-| Operator | Syntax | Native x86-64 Instruction | Semantics |
-|---|---|---|---|
-| Addition | `\| + [operand]` | `add rax, rbx` | Adds operand to active stream |
-| Subtraction | `\| - [operand]` | `sub rax, rbx` | Subtracts operand from active stream |
-| Multiplication | `\| * [operand]` | `imul rax, rbx` | Signed 64-bit multiplication |
-| Division | `\| / [operand]` | `cqo; idiv rbx` | Signed quotient (truncated toward zero) |
-| Remainder (Modulo) | `\| % [operand]` | `cqo; idiv rbx; mov rax, rdx` | Signed remainder from `RDX` |
-
----
-
-## 7. Decision Apertures (`?`) & Pattern Matching
-
-### 7.1 Conditional Branching
-```axil
-| ? [ <cmp> <operand> : <true_pipeline> | <false_pipeline> ]
-```
-Supported comparisons: `<`, `<=`, `>`, `>=`, `==`, `!=`. Both true and false arms support literals, variable recalls, arithmetic ops, and full inline sub-pipelines with `$`:
-```axil
-15 | ? [ < 18 : "Under 18\n" | "Adult\n" ] | $
-7 > n
-n | % 2 | ? [ == 0 : n | / 2 | $ | n | * 3 | + 1 | $ ]
-```
-
-### 7.2 Multi-Branch Pattern Match Tables
-```axil
-1 > status
-status | ? [
-  0 : "IDLE\n"
-  1 : "RUNNING\n"
-  2 : "DEGRADED\n"
-  _ : "UNKNOWN\n"
-] | $
-```
-`_` acts as the default catch-all arm when no earlier case matches `RAX`.
+| Category | Operator | Semantics |
+| :--- | :--- | :--- |
+| **Pipeline / State** | `\|` | Forward stream head left-to-right |
+| | `> ident` | Store stream head into `ident` without clobbering `ACC` |
+| **Arithmetic** | `+`, `-`, `*` | 64-bit wrapping add, subtract, multiply |
+| | `/`, `%` | Signed 64-bit division and remainder (truncating toward zero) |
+| | `/+`, `%+` | Unsigned 64-bit division and remainder |
+| | `**` | 64-bit integer exponentiation |
+| **Bitwise & Unary** | `&`, `\|\|`, `^` | Bitwise AND, OR, XOR |
+| | `<<`, `>>` | Logical left shift, arithmetic right shift |
+| | `~`, `!`, `++`, `--` | Bitwise NOT, logical NOT (`0 -> 1`, nonzero `-> 0`), increment, decrement |
+| **IEEE-754 Float** | `+f`, `-f`, `*f`, `/f` | Scalar `f64` add, sub, mul, div |
+| **Atomics** | `+!` | Atomic fetch-and-add (`lock xadd [ACC], operand`) |
+| **Memory Apertures** | `[1`, `[4`, `[8`, `[32` | Load 1-byte (`u8`), 4-byte (`u32`), 8-byte (`u64`), or 32-byte AVX2 vector from `[ACC]` |
+| | `]1`, `]4`, `]8`, `]32` | Store 1/4/8/32 bytes from `ACC` (or `YMM0`) to `[addr_operand]` |
+| **Control Flow** | `? [ cmp op : t \| f ]` | Conditional branch (`<`, `<=`, `>`, `>=`, `==`, `!=`); supports nested `?` |
+| | `? [ k1 : a1 ... _ : d ]` | Multi-arm pattern match with `_` catch-all |
+| | `@ [ cmp op : body ]` | Pre-test loop aperture |
+| **Subroutines** | `::name [ body ]` | Define subroutine `name` (frameless if non-recursive; auto-saved vars if recursive) |
+| | `-> name` | Invoke subroutine `name` (receives and returns value in `ACC`) |
+| **I/O & OS** | `$` | Print `ACC` to stdout (preserves `ACC`) |
+| | `!$` | Write error stream to stderr and exit with code 1 |
+| | `!!` | Exit process immediately with exit code `ACC & 0xFF` |
+| | `$$ (a, b, ...)` | Raw OS syscall (up to 6 ABI arguments; syscall number in `ACC`) |
+| **Preprocessor** | `<< "file.axil"` | Cycle-guarded file import |
+| | `::S { f: 0, ... }` | Compile-time struct field offset map (`S.f` expands to integer offset) |
 
 ---
 
-## 8. Repetitive Streams: The Loop Aperture (`@`)
+## 5. Compact 32-Bit Linear Stream IR (V-ISA)
 
-Loops achieve Turing-completeness without `while`, `for`, or `goto`:
-```axil
-| @ [ <cmp> <operand> : <loop_body> ]
-```
-Loop bodies support arithmetic, variable stores (`>`), output sinks (`$`), and nested decision apertures (`?`):
-```axil
-# Factorial (5! = 120)
-5 > n
-1 > acc
-n | @ [ > 0 : acc | * n > acc | n | - 1 > n ]
-acc | $
+Every source program lowers into a contiguous Structure-of-Arrays 32-bit IR word stream before optimization and code generation:
 
-# Streamed countdown
-3 > i
-i | @ [ > 0 : i | $ | i | - 1 > i ]
+```text
+[ opcode : 8 bits ][ dst_vreg : 4 bits ][ src_vreg : 4 bits ][ imm16 : 16 bits ]
 ```
+
+- `v0` represents `ACC` (stream head); `v1..v15` represent named variables.
+- The mandatory **IR Verification Pass (`verify_ir`)** validates every opcode, virtual-register binding, word/line parity, and liveness interval (`first_def <= last_use`, `refs > 0`) before machine code emission.
 
 ---
 
-## 9. Formal EBNF Grammar
+## 6. Compilation Modes & CLI
 
-```ebnf
-program         = { statement ( "\n" | ";" ) } ;
-statement       = stream_head { pipe_op | store_op } ;
-stream_head     = literal | IDENT ;
-
-pipe_op         = "|" ( sink | arith_op | branch_op | match_op | loop_op ) ;
-store_op        = ">" IDENT ;
-sink            = "$" ;
-
-arith_op        = ( "+" | "-" | "*" | "/" | "%" ) operand ;
-branch_op       = "?" "[" cmp_op operand ":" inline_seq "|" inline_seq "]" ;
-match_op        = "?" "[" { ( operand | "_" ) ":" inline_seq "\n" } "]" ;
-loop_op         = "@" "[" cmp_op operand ":" loop_body "]" ;
-
-inline_seq      = { stream_head | pipe_op | store_op | sink } ;
-loop_body       = { stream_head | pipe_op | store_op | sink | branch_op } ;
-cmp_op          = "<" | "<=" | ">" | ">=" | "==" | "!=" ;
-
-operand         = INT | IDENT ;
-literal         = INT | STRING ;
-INT             = [ "-" ] digit { digit } ;
-STRING          = '"' { string_char | escape_seq } '"' ;
-IDENT           = ( letter | "_" ) { letter | digit | "_" } ;
-```
-
----
-
-## 10. Compiler CLI & Diagnostics
-
-```bash
-python3 axil-lang/src/axilc.py <source.axil> [-o <binary>] [--readelf] [--dump-asm] [--dump-hex] [--dump-tokens]
-```
-Flags may appear in any order relative to the input file. Undefined identifiers raise `NameError` with exact `line:col`; malformed syntax raises `SyntaxError` with exact `line:col`.
+| Mode / Flag | Semantics |
+| :--- | :--- |
+| `-O0` | Unoptimized baseline (all variables on stack, no unrolling/SPCDD/SROA/magic-div/DCE) for differential verification |
+| `-O2` (default) | Full optimization pipeline (8-GPR regalloc, SCEV, AVX2, `cmovcc`, TCO, inlining, LICM, GPR-SROA, SPCDD) |
+| `--safe` | Injects runtime hardware traps (`ud2` on x86-64) for division-by-zero and low-address (`< 4096`) null/arena dereferences |
+| `--strict` | Runs static safety analysis (div-by-zero, string type errors, use-before-init, arena bounds, mixed atomic/non-atomic, use-after-close, raw syscall warnings) |
+| `--unsafe` | Explicit opt-in for unrestricted raw pointer arithmetic and raw `$$` kernel syscalls |
+| `--verify-ir` | Explicitly prints IR verification pass results |
+| `--target <t>` | `linux-x86_64`, `windows-x86_64-native`, `windows-x86_64`, `darwin-arm64`, `darwin-x86_64`, `wasm32` |

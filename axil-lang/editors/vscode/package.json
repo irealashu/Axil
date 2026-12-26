@@ -1,0 +1,25 @@
+{
+  "name": "axil-lang",
+  "displayName": "Axil Language Support",
+  "description": "Syntax highlighting and language configuration for the Axil systems programming language.",
+  "version": "3.0.0",
+  "publisher": "axil-lang",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "axil",
+        "aliases": ["Axil", "axil"],
+        "extensions": [".axil"]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "axil",
+        "scopeName": "source.axil",
+        "path": "./syntaxes/axil.tmLanguage.json"
+      }
+    ]
+  }
+}

@@ -100,6 +100,39 @@ class IRStream:
         return out
 
 
+def verify_ir(analysis):
+    """
+    Stage 1 IR Verification Pass: validates every 32-bit V-ISA word and
+    liveness interval before machine-code generation.
+    Raises ValueError on any structural/invariant violation.
+    """
+    ir = analysis['ir']
+    vreg_names = analysis['vreg_names']
+    intervals = analysis['intervals']
+    errors = []
+    if len(ir.words) != len(ir.lines):
+        errors.append(f"IR word/line count mismatch: {len(ir.words)} words vs {len(ir.lines)} lines")
+    valid_vregs = set(vreg_names.keys()) | {0}
+    for idx, w in enumerate(ir.words):
+        op = (w >> 24) & 0xFF
+        dst = (w >> 20) & 0x0F
+        src = (w >> 16) & 0x0F
+        if op not in IR_NAMES:
+            errors.append(f"IR[{idx}] (line {ir.lines[idx]}): invalid opcode 0x{op:02x}")
+        if dst not in valid_vregs and dst != 15:
+            errors.append(f"IR[{idx}] (line {ir.lines[idx]}): unmapped dst vreg v{dst}")
+        if src not in valid_vregs and src != 15:
+            errors.append(f"IR[{idx}] (line {ir.lines[idx]}): unmapped src vreg v{src}")
+    for vname, (fdef, luse, refs) in intervals.items():
+        if fdef > luse:
+            errors.append(f"IR liveness invalid for '{vname}': first_def={fdef} > last_use={luse}")
+        if refs <= 0:
+            errors.append(f"IR liveness invalid for '{vname}': non-positive ref_count={refs}")
+    if errors:
+        raise ValueError("IR verification failed:\n  " + "\n  ".join(errors))
+    return True
+
+
 def analyze_program(tokens):
     """
     Single linear pass over tokens building:
@@ -210,7 +243,7 @@ def analyze_program(tokens):
             pi = i - 1
             while pi >= 0 and tokens[pi].type == 'NEWLINE':
                 pi -= 1
-            if pi >= 0 and tokens[pi].type == '[':
+            if pi >= 1 and tokens[pi].type == '[' and tokens[pi - 1].type in ('?', '@'):
                 i += 1
                 continue
             name = tokens[i + 1].val
@@ -493,7 +526,14 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
     return expanded
 
 
+MAX_SOURCE_BYTES = 4 * 1024 * 1024  # 4 MB max source file size
+MAX_TOKENS = 200_000                # max token buffer capacity
+MAX_FIXUPS = 100_000                # max branch/call fixup table capacity
+
+
 def lex(src):
+    if len(src.encode('utf-8')) > MAX_SOURCE_BYTES:
+        raise ValueError(f"Source size exceeds compiler limit ({MAX_SOURCE_BYTES} bytes)")
     tokens = []
     i = 0
     line = 1
@@ -747,16 +787,21 @@ class Assembler:
         return bytes(self.code)
 
 
-def check_safety(tokens):
+def check_safety(tokens, disallow_syscalls=False):
     """
     Compile-time static safety & type checker (--strict):
       - Catches static division/modulo by literal 0
       - Catches arithmetic/bitwise ops on STRING-typed variables
       - Catches use-before-init variables (outside forward ::sub bodies)
       - Warns on invariant loop conditions (potential infinite loop)
+      - Rejects raw $$ syscalls when disallow_syscalls=True (--no-raw-syscall without --unsafe)
     Returns list of error strings (empty if clean).
     """
     errors = []
+    if disallow_syscalls:
+        for t in tokens:
+            if t.type == '$$':
+                errors.append(f"Static syscall policy error at line {t.line}:{t.col}: raw syscall '$$' disallowed under --no-raw-syscall (pass --unsafe to override)")
     defined = set(BUILTIN_SYMS)
     var_types = {k: 'INT' for k in BUILTIN_SYMS}
     closed_handles = set()
@@ -1193,14 +1238,17 @@ MEM_READ_OPS = {'[1', '[4', '[8', '[32'}
 MEM_WRITE_OPS = {']1', ']4', ']8', ']32'}
 
 
-def compile_source(source_code, safe=False, win32_pe=False):
+def compile_source(source_code, safe=False, win32_pe=False, opt_level=2):
     tokens = lex(source_code)
+    if len(tokens) > MAX_TOKENS:
+        raise ValueError(f"Token count ({len(tokens)}) exceeds compiler limit ({MAX_TOKENS})")
     analysis = analyze_program(tokens)
-    pinned_map = analysis['pinned_map']
+    verify_ir(analysis)
+    pinned_map = analysis['pinned_map'] if opt_level > 0 else {}
     recursive_subs = analysis['recursive_subs']
     reachable_subs = analysis['reachable_subs']
     sub_writes = analysis['sub_writes']
-    inline_candidates = analysis['inline_candidates']
+    inline_candidates = analysis['inline_candidates'] if opt_level > 0 else {}
     opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0, 'dce_subs': 0, 'divmod_fused': 0, 'full_unroll': 0, 'unroll_4x': 0, 'rre': 0}
     inlining_depth = [0]
     # Peephole state for Div/Mod fusion, constant-trip unrolling, RRE & RBX magic hoisting
@@ -1220,7 +1268,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
         rbx_const_state[0] = pinned_rbx_loop[0]
         const_var_vals.clear()
 
-    code_offset = 0x1000 if win32_pe else 128
+    code_offset = 0x1000 if win32_pe else 192
     asm = Assembler(base_vaddr=0x400000, code_offset=code_offset, win32_pe=win32_pe)
     rodata = bytearray()
 
@@ -1420,7 +1468,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
         pending_div[0] = None
         if t.type == 'INT':
             v = t.val
-            if cur_head_const[0] == v:
+            if opt_level > 0 and cur_head_const[0] == v:
                 # Constant Redundant Reload Elimination: RAX already holds v!
                 opt_stats['rre'] += 1
             elif v == 0:
@@ -1445,7 +1493,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
             cur_head_const[0] = None
         elif t.type == 'IDENT':
             stk_off, sym_type = lookup_symbol(t)
-            if cur_head_var[0] == t.val:
+            if opt_level > 0 and cur_head_var[0] == t.val:
                 # Redundant Reload Elimination: RAX already holds t.val!
                 opt_stats['rre'] += 1
             elif t.val in pinned_map:
@@ -1545,7 +1593,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 asm.emit(bytes([0x48, 0xc1, 0xe0, v]), f'shl rax, {v}')
             elif op == '>>' and 0 <= v <= 63:
                 asm.emit(bytes([0x48, 0xc1, 0xf8, v]), f'sar rax, {v}')
-            elif op in ('%', '%+') and v > 0 and v <= 0x7FFFFFFF and divmod_cache[0] is not None and cur_head_var[0] == divmod_cache[0][0] and v == divmod_cache[0][1]:
+            elif opt_level > 0 and op in ('%', '%+') and v > 0 and v <= 0x7FFFFFFF and divmod_cache[0] is not None and cur_head_var[0] == divmod_cache[0][0] and v == divmod_cache[0][1]:
                 # Div/Mod Fusion: reuse cached quotient q_var -> rem = rax - q_var * v!
                 q_var = divmod_cache[0][2]
                 if q_var in pinned_map:
@@ -1556,21 +1604,25 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 asm.emit(b'\x48\x69\xd2' + struct.pack('<i', v), f'imul rdx, rdx, {v}')
                 asm.emit(b'\x48\x29\xd0', 'sub rax, rdx ; fused remainder')
                 opt_stats['divmod_fused'] += 1
-            elif op in ('/+', '%+') and v > 0 and _emit_const_udivmod_x64(asm, op, v, rbx_const_state):
+            elif opt_level > 0 and op in ('/+', '%+') and v > 0 and _emit_const_udivmod_x64(asm, op, v, rbx_const_state):
                 if op == '/+' and cur_head_var[0] is not None and v <= 0x7FFFFFFF:
                     pending_div[0] = (cur_head_var[0], v)
-            elif op in ('/', '%') and v > 0 and _emit_const_divmod_x64(asm, op, v, rbx_const_state):
+            elif opt_level > 0 and op in ('/', '%') and v > 0 and _emit_const_divmod_x64(asm, op, v, rbx_const_state):
                 if op == '/' and cur_head_var[0] is not None and v <= 0x7FFFFFFF:
                     pending_div[0] = (cur_head_var[0], v)
             else:
                 load_operand(val_tok)
-                if op in ('/', '%'):
+                if op in ('/', '%', '/+', '%+'):
                     if safe:
                         asm.emit(b'\x48\x85\xdb\x75\x02\x0f\x0b', 'test rbx, rbx; jnz +2; ud2 ; --safe div0')
                 if op == '/':
                     asm.emit(b'\x48\x99\x48\xf7\xfb', 'cqo; idiv rbx')
                 elif op == '%':
                     asm.emit(b'\x48\x99\x48\xf7\xfb\x48\x89\xd0', 'cqo; idiv rbx; mov rax, rdx ; remainder')
+                elif op == '/+':
+                    asm.emit(b'\x48\x31\xd2\x48\xf7\xf3', 'xor rdx, rdx; div rbx ; unsigned div')
+                elif op == '%+':
+                    asm.emit(b'\x48\x31\xd2\x48\xf7\xf3\x48\x89\xd0', 'xor rdx, rdx; div rbx; mov rax, rdx ; unsigned mod')
                 elif op == '<<':
                     asm.emit(b'\x48\x89\xd9\x48\xd3\xe0', 'mov rcx, rbx; shl rax, cl')
                 elif op == '>>':
@@ -1623,13 +1675,17 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 emit_rbp_mem(0x48, 0x33, 0, stk_off, f'xor rax, [rbp - {stk_off}] ; {val_tok.val}')
         else:
             load_operand(val_tok)
-            if op in ('/', '%'):
+            if op in ('/', '%', '/+', '%+'):
                 if safe:
                     asm.emit(b'\x48\x85\xdb\x75\x02\x0f\x0b', 'test rbx, rbx; jnz +2; ud2 ; --safe div0')
             if op == '/':
                 asm.emit(b'\x48\x99\x48\xf7\xfb', 'cqo; idiv rbx')
             elif op == '%':
                 asm.emit(b'\x48\x99\x48\xf7\xfb\x48\x89\xd0', 'cqo; idiv rbx; mov rax, rdx ; remainder')
+            elif op == '/+':
+                asm.emit(b'\x48\x31\xd2\x48\xf7\xf3', 'xor rdx, rdx; div rbx ; unsigned div')
+            elif op == '%+':
+                asm.emit(b'\x48\x31\xd2\x48\xf7\xf3\x48\x89\xd0', 'xor rdx, rdx; div rbx; mov rax, rdx ; unsigned mod')
             elif op == '<<':
                 asm.emit(b'\x48\x89\xd9\x48\xd3\xe0', 'mov rcx, rbx; shl rax, cl')
             elif op == '>>':
@@ -2017,7 +2073,21 @@ def compile_source(source_code, safe=False, win32_pe=False):
 
     def emit_inline_sequence(seq_tokens, ptr_disp=None, sroa_gpr=None):
         nonlocal stream_type, last_string_literal
-        seq_tokens = [t for t in seq_tokens if t.type != '|']
+        # Strip '|' only at depth 0 so nested `? [ cmp v : a | b ]` preserves its arm separator!
+        filtered_seq = []
+        f_depth = 0
+        for ft in seq_tokens:
+            if ft.type == '[':
+                f_depth += 1
+                filtered_seq.append(ft)
+            elif ft.type == ']':
+                f_depth -= 1
+                filtered_seq.append(ft)
+            elif ft.type == '|' and f_depth == 0:
+                continue
+            else:
+                filtered_seq.append(ft)
+        seq_tokens = filtered_seq
         idx = 0
         n_seq = len(seq_tokens)
         while idx < n_seq:
@@ -2234,6 +2304,58 @@ def compile_source(source_code, safe=False, win32_pe=False):
             elif tok.type == '!!':
                 emit_exit_sink()
                 idx += 1
+            elif tok.type == '?':
+                # Nested conditional `? [ cmp val : true_arm | false_arm ]` inside inline sequence
+                if idx + 1 >= n_seq or seq_tokens[idx + 1].type != '[':
+                    raise SyntaxError(f"Expected '[' after '?' at line {tok.line}:{tok.col}")
+                idx += 2
+                while idx < n_seq and seq_tokens[idx].type == 'NEWLINE':
+                    idx += 1
+                if idx + 2 >= n_seq:
+                    raise SyntaxError(f"Truncated nested '?' branch at line {tok.line}:{tok.col}")
+                ncmp = seq_tokens[idx]
+                nval = seq_tokens[idx + 1]
+                idx += 2
+                if idx >= n_seq or seq_tokens[idx].type != ':':
+                    raise SyntaxError(f"Expected ':' in nested '?' at line {tok.line}:{tok.col}")
+                idx += 1
+                nbody = []
+                ndepth = 0
+                while idx < n_seq:
+                    nt = seq_tokens[idx]
+                    idx += 1
+                    if nt.type == '[':
+                        ndepth += 1
+                        nbody.append(nt)
+                    elif nt.type == ']':
+                        if ndepth == 0:
+                            break
+                        ndepth -= 1
+                        nbody.append(nt)
+                    else:
+                        nbody.append(nt)
+                ntrue, nfalse = split_branch_arms(nbody)
+                if not ntrue or not nfalse:
+                    raise SyntaxError(f"Nested '?' requires both true and false arms at line {tok.line}:{tok.col}")
+                emit_cmp_rax(nval)
+                cond_map = {
+                    '<': (0x8C, 'jl'), '<=': (0x8E, 'jle'), '>': (0x8F, 'jg'),
+                    '>=': (0x8D, 'jge'), '==': (0x84, 'je'), '!=': (0x85, 'jne'),
+                }
+                if ncmp.val not in cond_map:
+                    raise SyntaxError(f"Unsupported nested comparison '{ncmp.val}' at line {ncmp.line}")
+                c_opc, c_mnem = cond_map[ncmp.val]
+                lbl_nt = gen_label('nbr_true')
+                lbl_ne = gen_label('nbr_end')
+                asm.j_cond(c_opc, lbl_nt, c_mnem)
+                reset_bb_state()
+                emit_inline_sequence(nfalse)
+                asm.jmp(lbl_ne)
+                asm.label(lbl_nt)
+                reset_bb_state()
+                emit_inline_sequence(ntrue)
+                asm.label(lbl_ne)
+                reset_bb_state()
             else:
                 raise SyntaxError(f"Unexpected token {tok.type} ({tok.val!r}) in branch action at line {tok.line}:{tok.col}")
 
@@ -2316,7 +2438,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
                     return True
                 return False
 
-            if cmp_tok.val in cmov_opcodes and _is_pure_val(true_tokens) and _is_pure_val(false_tokens):
+            if opt_level > 0 and cmp_tok.val in cmov_opcodes and _is_pure_val(true_tokens) and _is_pure_val(false_tokens):
                 c_opc, c_mnem = cmov_opcodes[cmp_tok.val]
                 emit_load_reg_keep_flags('rax', false_tokens[0])
                 emit_load_reg_keep_flags('rbx', true_tokens[0])
@@ -2566,7 +2688,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
             raise SyntaxError(f"Duplicate subroutine definition '{name_tok.val}' at line {name_tok.line}:{name_tok.col}")
         defined_subs.add(name_tok.val)
         # Whole-program LTO DCE: eliminate unreachable subroutines completely (0 bytes!)
-        if name_tok.val not in reachable_subs:
+        if opt_level > 0 and name_tok.val not in reachable_subs:
             d = 0
             while peek():
                 tk = consume()
@@ -2589,7 +2711,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
                 emit_save_var(vname)
         saved_type = stream_type
         stream_type = 'INT'
-        did_tco = compile_block_body(allow_tco=(not is_recursive))
+        did_tco = compile_block_body(allow_tco=(opt_level > 0 and not is_recursive))
         consume(']')
         if is_recursive:
             for vname in reversed(save_vars):
@@ -2611,7 +2733,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
         # Phase 2/3: SCEV Closed-Form Induction Folding for canonical arithmetic series
         #   @ [ > 0 : s | + n > s | n | - 1 > n ] -> O(1) s += n*(n+1)/2; n = 0
         #   @ [ > 0 : s | + K > s | n | - 1 > n ] -> O(1) s += n*K;       n = 0
-        if cmp_tok.val == '>' and cmp_val_tok.type == 'INT' and cmp_val_tok.val == 0:
+        if opt_level > 0 and cmp_tok.val == '>' and cmp_val_tok.type == 'INT' and cmp_val_tok.val == 0:
             scan = pos
             body_flat = []
             ok_flat = True
@@ -2901,7 +3023,7 @@ def compile_source(source_code, safe=False, win32_pe=False):
 
         saved_pinned_rbx = pinned_rbx_loop[0]
         hoisted_m_pre = None
-        if not rbx_clobbered and len(umagic_divs) == 1 and pinned_rbx_loop[0] is None:
+        if opt_level > 0 and not rbx_clobbered and len(umagic_divs) == 1 and pinned_rbx_loop[0] is None:
             d_only = next(iter(umagic_divs))
             if 3 <= d_only <= 0x7FFFFFFF:
                 tz_o = (d_only & -d_only).bit_length() - 1
@@ -2914,7 +3036,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
 
         # Macro-fused outer countdown loop: `v | @ [ > 0 : ... | v | - 1 > v ]`
         if (
-            cmp_tok.val == '>' and cmp_val_tok.type == 'INT' and cmp_val_tok.val == 0
+            opt_level > 0
+            and cmp_tok.val == '>' and cmp_val_tok.type == 'INT' and cmp_val_tok.val == 0
             and cur_head_var[0] is not None and cur_head_var[0] in pinned_map and cur_head_var[0] in symbols
             and scan_l < len(tokens) and tokens[scan_l].type == ']'
             and len(depth0_nonws) >= 5
@@ -3366,6 +3489,8 @@ def compile_source(source_code, safe=False, win32_pe=False):
         }
         return binary_bytes, meta
 
+    if len(asm.fixups) > MAX_FIXUPS:
+        raise ValueError(f"Fixup table ({len(asm.fixups)}) exceeds compiler limit ({MAX_FIXUPS})")
     code_bytes = asm.resolve(code_offset + len(asm.code))
     total_file_size = code_offset + len(code_bytes) + len(rodata)
 
@@ -3382,23 +3507,38 @@ def compile_source(source_code, safe=False, win32_pe=False):
         0,
         64,
         56,
-        1,
+        2,   # 2 W^X PT_LOAD segments: R-X (.text+.rodata) + RW- (.bss arena)
         0,
         0,
         0
     )
 
-    phdr = struct.pack(
+    # PT_LOAD[0]: R-X (PF_R | PF_X = 5) — executable code + read-only data (NO write!)
+    phdr_text = struct.pack(
         '<IIQQQQQQ',
         1,
-        7,
+        5,
         0,
         base_vaddr,
         base_vaddr,
         total_file_size,
-        max(0x300000, total_file_size + 0x200000),
+        total_file_size,
         0x1000
     )
+
+    # PT_LOAD[1]: RW- (PF_R | PF_W = 6) — 2 MB zero-initialized .bss data arena (NO execute!)
+    phdr_bss = struct.pack(
+        '<IIQQQQQQ',
+        1,
+        6,
+        0,
+        0x500000,
+        0x500000,
+        0,
+        0x200000,
+        0x1000
+    )
+    phdr = phdr_text + phdr_bss
 
     padding = b'\x00' * (code_offset - (len(ehdr) + len(phdr)))
     binary_bytes = ehdr + phdr + padding + code_bytes + rodata
@@ -3467,8 +3607,12 @@ def main():
         print("\nOptions:")
         print("  -o <binary>      Specify output binary name (default: <basename>)")
         print("  --target <t>     Target: linux-x86_64, wasm32, windows-x86_64, darwin-arm64, darwin-x86_64")
+        print("  -O0, -O2         Optimization level (-O0: unoptimized baseline, -O2: full optimizations, default)")
+        print("  --verify-ir      Run IR verifier and print verification status")
         print("  --safe           Inject compile-time hardware traps (div-by-zero, low-addr guard)")
         print("  --strict         Run static safety & type checker (div0, type mismatch, use-before-init, infinite loop)")
+        print("  --unsafe         Explicitly permit unrestricted low-level memory & raw $$ syscall operations")
+        print("  --no-raw-syscall Reject raw $$ kernel syscalls under --strict unless --unsafe is specified")
         print("  --readelf        Decode and print ELF64 headers and segments")
         print("  --dump-asm       Print generated x86-64 assembly instructions")
         print("  --dump-ir        Print 32-bit Linear Stream IR, regalloc & recursion analysis")
@@ -3484,6 +3628,7 @@ def main():
     input_file = None
     output_file = None
     target = 'linux-x86_64'
+    opt_level = 2
     flags = set()
     i = 0
     while i < len(args):
@@ -3494,6 +3639,9 @@ def main():
                 sys.exit(1)
             output_file = args[i + 1]
             i += 2
+        elif arg in ('-O0', '-O1', '-O2', '-O3'):
+            opt_level = int(arg[2:])
+            i += 1
         elif arg == '--target':
             if i + 1 >= len(args):
                 sys.stderr.write("Error: --target requires a target name (linux-x86_64, wasm32, windows-x86_64)\n")
@@ -3532,7 +3680,10 @@ def main():
             print(f"  {tok}")
 
     if '--strict' in flags:
-        strict_errs = check_safety(lex(src))
+        strict_errs = check_safety(
+            lex(src),
+            disallow_syscalls=('--no-raw-syscall' in flags and '--unsafe' not in flags),
+        )
         if strict_errs:
             for e in strict_errs:
                 sys.stderr.write(f"{e}\n")
@@ -3540,9 +3691,9 @@ def main():
 
     try:
         if target == 'linux-x86_64':
-            binary_bytes, meta = compile_source(src, safe=('--safe' in flags))
+            binary_bytes, meta = compile_source(src, safe=('--safe' in flags), opt_level=opt_level)
         elif target == 'windows-x86_64-native':
-            binary_bytes, meta = compile_source(src, safe=('--safe' in flags), win32_pe=True)
+            binary_bytes, meta = compile_source(src, safe=('--safe' in flags), win32_pe=True, opt_level=opt_level)
         elif target == 'wasm32':
             from targets import compile_wasm32
             binary_bytes, meta = compile_wasm32(lex(src))

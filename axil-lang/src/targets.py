@@ -1701,10 +1701,597 @@ def _build_macho_adhoc_signature(macho_prefix, identifier='axil.out'):
     return superblob
 
 
+def _a64_udiv_reg(rd, rn, rm):
+    return struct.pack('<I', 0x9AC00800 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31))
+
+
+def _a64_msub(rd, rn, rm, ra):
+    return struct.pack('<I', 0x9B008000 | ((rm & 31) << 16) | ((ra & 31) << 10) | ((rn & 31) << 5) | (rd & 31))
+
+
+def _a64_and_reg(rd, rn, rm):
+    return struct.pack('<I', 0x8A000000 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31))
+
+
+def _a64_orr_reg(rd, rn, rm):
+    return struct.pack('<I', 0xAA000000 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31))
+
+
+def _a64_eor_reg(rd, rn, rm):
+    return struct.pack('<I', 0xCA000000 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31))
+
+
+def _a64_lslv(rd, rn, rm):
+    return struct.pack('<I', 0x9AC02000 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31))
+
+
+def _a64_asrv(rd, rn, rm):
+    return struct.pack('<I', 0x9AC02800 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31))
+
+
+def _a64_ldur(rt, rn, simm9):
+    return struct.pack('<I', 0xF8400000 | ((simm9 & 0x1FF) << 12) | ((rn & 31) << 5) | (rt & 31))
+
+
+def _a64_stur(rt, rn, simm9):
+    return struct.pack('<I', 0xF8000000 | ((simm9 & 0x1FF) << 12) | ((rn & 31) << 5) | (rt & 31))
+
+
+def _a64_add_imm(rd, rn, imm12):
+    return struct.pack('<I', 0x91000000 | ((imm12 & 0xFFF) << 10) | ((rn & 31) << 5) | (rd & 31))
+
+
+def _a64_sub_imm(rd, rn, imm12):
+    return struct.pack('<I', 0xD1000000 | ((imm12 & 0xFFF) << 10) | ((rn & 31) << 5) | (rd & 31))
+
+
+def _a64_adr(rd, rel_bytes):
+    immlo = rel_bytes & 0x3
+    immhi = (rel_bytes >> 2) & 0x7FFFF
+    return struct.pack('<I', 0x10000000 | (immlo << 29) | (immhi << 5) | (rd & 31))
+
+
+def _a64_b(rel_insns):
+    return struct.pack('<I', 0x14000000 | (rel_insns & 0x03FFFFFF))
+
+
+def _a64_bl(rel_insns):
+    return struct.pack('<I', 0x94000000 | (rel_insns & 0x03FFFFFF))
+
+
+def _a64_bcond(cond, rel_insns):
+    return struct.pack('<I', 0x54000000 | ((rel_insns & 0x7FFFF) << 5) | (cond & 15))
+
+
+def _compile_darwin_arm64_code(tokens):
+    """General-purpose AArch64 code generator for macOS Apple Silicon (Mach-O 64-bit)."""
+    code = bytearray()
+    rodata = bytearray()
+    labels = {}
+    fixups = []  # (code_off, kind, target)
+    symbols = {}
+    lbl_id = [0]
+    stream_type = ['INT']
+    needs_print_int = [False]
+
+    def gen_lbl(p='L'):
+        lbl_id[0] += 1
+        return f'{p}_{lbl_id[0]}'
+
+    def ensure_sym(name, stype='INT'):
+        if name not in symbols:
+            symbols[name] = (8 * (len(symbols) + 1), stype)
+        return symbols[name]
+
+    def add_str(s):
+        b = s.encode('utf-8')
+        off = len(rodata)
+        rodata.extend(b)
+        return off, len(b)
+
+    # Prologue: stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #512
+    code.extend(struct.pack('<I', 0xA9BF7BFD))  # stp x29, x30, [sp, #-16]!
+    code.extend(struct.pack('<I', 0x910003FD))  # mov x29, sp
+    code.extend(_a64_sub_imm(31, 31, 512))      # sub sp, sp, #512
+
+    def emit_load_reg(reg, tok):
+        if tok.type == 'INT':
+            code.extend(_a64_mov_imm64(reg, tok.val))
+            return 'INT'
+        elif tok.type == 'STRING':
+            off, slen = add_str(tok.val)
+            fixups.append((len(code), 'adr_rodata', (reg, off)))
+            code.extend(struct.pack('<I', 0xD503201F))  # nop placeholder for adr
+            code.extend(_a64_mov_imm64(2, slen))  # x2 = length
+            return 'STRING'
+        elif tok.type == 'IDENT':
+            if tok.val not in symbols:
+                raise NameError(f"Undefined identifier '{tok.val}' at line {tok.line}:{tok.col}")
+            off, stype = symbols[tok.val]
+            code.extend(_a64_ldur(reg, 29, -off))
+            return stype
+        raise SyntaxError(f"Unexpected token {tok.type} at line {tok.line}:{tok.col}")
+
+    def emit_store(id_tok):
+        off, _ = ensure_sym(id_tok.val, stream_type[0])
+        symbols[id_tok.val] = (off, stream_type[0])
+        code.extend(_a64_stur(0, 29, -off))
+
+    def emit_binop(op, val_tok):
+        emit_load_reg(1, val_tok)
+        if op == '+': code.extend(_a64_add_reg(0, 0, 1))
+        elif op == '-': code.extend(_a64_sub_reg(0, 0, 1))
+        elif op == '*': code.extend(_a64_mul_reg(0, 0, 1))
+        elif op == '/': code.extend(_a64_sdiv_reg(0, 0, 1))
+        elif op == '%':
+            code.extend(_a64_sdiv_reg(3, 0, 1))
+            code.extend(_a64_msub(0, 3, 1, 0))
+        elif op == '/+': code.extend(_a64_udiv_reg(0, 0, 1))
+        elif op == '%+':
+            code.extend(_a64_udiv_reg(3, 0, 1))
+            code.extend(_a64_msub(0, 3, 1, 0))
+        elif op == '&': code.extend(_a64_and_reg(0, 0, 1))
+        elif op == '||': code.extend(_a64_orr_reg(0, 0, 1))
+        elif op == '^': code.extend(_a64_eor_reg(0, 0, 1))
+        elif op == '<<': code.extend(_a64_lslv(0, 0, 1))
+        elif op == '>>': code.extend(_a64_asrv(0, 0, 1))
+        stream_type[0] = 'INT'
+
+    def emit_sink():
+        if stream_type[0] == 'STRING':
+            # x0 = ptr, x2 = len -> write(1, x0, x2)
+            code.extend(struct.pack('<I', 0xAA0003E1))  # mov x1, x0
+            code.extend(_a64_movz(0, 1))                # fd = 1
+            code.extend(_a64_movz(16, 4))               # SYS_write
+            code.extend(_a64_svc(0x80))
+            code.extend(struct.pack('<I', 0xAA0103E0))  # restore x0 = ptr
+        else:
+            needs_print_int[0] = True
+            fixups.append((len(code), 'bl', 'print_int'))
+            code.extend(struct.pack('<I', 0xD503201F))
+
+    cond_a64 = {'==': 0, '!=': 1, '>=': 10, '<': 11, '>': 12, '<=': 13}
+    pos = [0]
+
+    def peek(o=0):
+        idx = pos[0] + o
+        return tokens[idx] if idx < len(tokens) else None
+
+    def consume(exp=None):
+        t = tokens[pos[0]]
+        if exp and t.type != exp:
+            raise SyntaxError(f"Expected {exp}, got {t.type} at {t.line}:{t.col}")
+        pos[0] += 1
+        return t
+
+    def emit_seq(seq):
+        i = 0
+        while i < len(seq):
+            tk = seq[i]
+            if tk.type in ('|', 'NEWLINE'):
+                i += 1; continue
+            if tk.type in ('INT', 'STRING', 'IDENT'):
+                stream_type[0] = emit_load_reg(0, tk); i += 1
+            elif tk.type == '>':
+                emit_store(seq[i + 1]); i += 2
+            elif tk.type == '$':
+                emit_sink(); i += 1
+            elif tk.type == '!!':
+                code.extend(_a64_movz(16, 1)); code.extend(_a64_svc(0x80)); i += 1
+            elif tk.type == '->':
+                fixups.append((len(code), 'bl', f'sub_{seq[i + 1].val}'))
+                code.extend(struct.pack('<I', 0xD503201F)); i += 2
+            elif tk.type in ('+', '-', '*', '/', '%', '/+', '%+', '&', '||', '^', '<<', '>>'):
+                emit_binop(tk.type, seq[i + 1]); i += 2
+            elif tk.type == '++':
+                code.extend(_a64_add_imm(0, 0, 1)); i += 1
+            elif tk.type == '--':
+                code.extend(_a64_sub_imm(0, 0, 1)); i += 1
+            else:
+                i += 1
+
+    def compile_block(stop_at_bracket=False):
+        while pos[0] < len(tokens):
+            t = peek()
+            if not t or t.type == 'EOF':
+                break
+            if stop_at_bracket and t.type == ']':
+                break
+            if t.type in ('NEWLINE', '|'):
+                consume(); continue
+            if t.type == '::':
+                consume('::')
+                nm = consume('IDENT').val
+                consume('[')
+                lskip = gen_lbl('sub_skip')
+                fixups.append((len(code), 'b', lskip))
+                code.extend(struct.pack('<I', 0xD503201F))
+                labels[f'sub_{nm}'] = len(code)
+                code.extend(struct.pack('<I', 0xA9BF7BFD))  # stp x29, x30, [sp, #-16]!
+                compile_block(stop_at_bracket=True)
+                consume(']')
+                code.extend(struct.pack('<I', 0xA8C17BFD))  # ldp x29, x30, [sp], #16
+                code.extend(_a64_ret())
+                labels[lskip] = len(code)
+                continue
+            if t.type == '->':
+                consume('->')
+                nm = consume('IDENT').val
+                fixups.append((len(code), 'bl', f'sub_{nm}'))
+                code.extend(struct.pack('<I', 0xD503201F))
+                continue
+            if t.type in ('INT', 'STRING', 'IDENT'):
+                stream_type[0] = emit_load_reg(0, consume())
+            elif t.type == '>':
+                consume('>')
+                emit_store(consume('IDENT'))
+            elif t.type == '$':
+                consume('$'); emit_sink()
+            elif t.type == '!!':
+                consume('!!'); code.extend(_a64_movz(16, 1)); code.extend(_a64_svc(0x80))
+            elif t.type in ('+', '-', '*', '/', '%', '/+', '%+', '&', '||', '^', '<<', '>>'):
+                op = consume().type
+                emit_binop(op, consume())
+            elif t.type == '++':
+                consume(); code.extend(_a64_add_imm(0, 0, 1))
+            elif t.type == '--':
+                consume(); code.extend(_a64_sub_imm(0, 0, 1))
+            elif t.type == '?':
+                consume('?'); consume('[')
+                while peek() and peek().type == 'NEWLINE': consume()
+                cmp_t = consume()
+                val_t = consume()
+                consume(':')
+                body = []
+                dep = 0
+                while peek():
+                    c = consume()
+                    if c.type == '[': dep += 1; body.append(c)
+                    elif c.type == ']':
+                        if dep == 0: break
+                        dep -= 1; body.append(c)
+                    else: body.append(c)
+                pipes = [idx for idx, bt in enumerate(body) if bt.type == '|']
+                sp = pipes[0] if pipes else len(body)
+                t_arm, f_arm = body[:sp], body[sp + 1:]
+                emit_load_reg(1, val_t)
+                code.extend(_a64_cmp_reg(0, 1))
+                lt = gen_lbl('br_t'); le = gen_lbl('br_e')
+                fixups.append((len(code), ('bcond', cond_a64[cmp_t.val]), lt))
+                code.extend(struct.pack('<I', 0xD503201F))
+                emit_seq(f_arm)
+                fixups.append((len(code), 'b', le))
+                code.extend(struct.pack('<I', 0xD503201F))
+                labels[lt] = len(code)
+                emit_seq(t_arm)
+                labels[le] = len(code)
+            elif t.type == '@':
+                consume('@'); consume('[')
+                cmp_t = consume()
+                val_t = consume()
+                consume(':')
+                lb = gen_lbl('lp_b'); lc = gen_lbl('lp_c')
+                fixups.append((len(code), 'b', lc))
+                code.extend(struct.pack('<I', 0xD503201F))
+                labels[lb] = len(code)
+                compile_block(stop_at_bracket=True)
+                consume(']')
+                labels[lc] = len(code)
+                emit_load_reg(1, val_t)
+                code.extend(_a64_cmp_reg(0, 1))
+                fixups.append((len(code), ('bcond', cond_a64[cmp_t.val]), lb))
+                code.extend(struct.pack('<I', 0xD503201F))
+            else:
+                consume()
+
+    compile_block(stop_at_bracket=False)
+    # Exit(0)
+    code.extend(_a64_movz(0, 0))
+    code.extend(_a64_movz(16, 1))
+    code.extend(_a64_svc(0x80))
+    code.extend(_a64_ret())
+
+    if needs_print_int[0]:
+        labels['print_int'] = len(code)
+        # Preserve x0, x19..x22, lr; convert signed x0 to decimal on stack, write(1, ptr, len)
+        code.extend(struct.pack('<I', 0xA9BF7BFD))  # stp x29, x30, [sp, #-16]!
+        code.extend(struct.pack('<I', 0xF81F0FE0))  # str x0, [sp, #-16]!
+        code.extend(_a64_sub_imm(31, 31, 64))       # sub sp, sp, #64
+        code.extend(_a64_add_imm(9, 31, 63))        # x9 = end of buf
+        code.extend(_a64_movz(10, 10))              # '\n' & divisor 10
+        code.extend(struct.pack('<I', 0x3900012A))  # strb w10, [x9]
+        code.extend(_a64_movz(11, 0))               # is_neg = 0
+        code.extend(_a64_cmp_reg(0, 31))            # Wait: cmp x0, #0 -> 0xF100001F
+        code[-4:] = struct.pack('<I', 0xF100001F)   # cmp x0, #0
+        l_pos = gen_lbl('pi_pos'); l_loop = gen_lbl('pi_lp'); l_done = gen_lbl('pi_dn'); l_wr = gen_lbl('pi_wr')
+        fixups.append((len(code), ('bcond', 10), l_pos))  # b.ge l_pos
+        code.extend(struct.pack('<I', 0xD503201F))
+        code.extend(struct.pack('<I', 0xCB0003E0))  # neg x0, x0
+        code.extend(_a64_movz(11, 1))
+        labels[l_pos] = len(code)
+        code.extend(struct.pack('<I', 0xF100001F))  # cmp x0, #0
+        fixups.append((len(code), ('bcond', 1), l_loop))  # b.ne l_loop
+        code.extend(struct.pack('<I', 0xD503201F))
+        code.extend(_a64_sub_imm(9, 9, 1))
+        code.extend(_a64_movz(12, ord('0')))
+        code.extend(struct.pack('<I', 0x3900012C))  # strb w12, [x9]
+        fixups.append((len(code), 'b', l_wr))
+        code.extend(struct.pack('<I', 0xD503201F))
+        labels[l_loop] = len(code)
+        code.extend(struct.pack('<I', 0xF100001F))  # cmp x0, #0
+        fixups.append((len(code), ('bcond', 0), l_done))  # b.eq l_done
+        code.extend(struct.pack('<I', 0xD503201F))
+        code.extend(_a64_udiv_reg(12, 0, 10))       # x12 = x0 / 10
+        code.extend(_a64_msub(13, 12, 10, 0))       # x13 = x0 % 10
+        code.extend(_a64_add_imm(13, 13, ord('0')))
+        code.extend(_a64_sub_imm(9, 9, 1))
+        code.extend(struct.pack('<I', 0x3900012D))  # strb w13, [x9]
+        code.extend(struct.pack('<I', 0xAA0C03E0))  # mov x0, x12
+        fixups.append((len(code), 'b', l_loop))
+        code.extend(struct.pack('<I', 0xD503201F))
+        labels[l_done] = len(code)
+        code.extend(struct.pack('<I', 0xF100017F))  # cmp x11, #0
+        fixups.append((len(code), ('bcond', 0), l_wr))
+        code.extend(struct.pack('<I', 0xD503201F))
+        code.extend(_a64_sub_imm(9, 9, 1))
+        code.extend(_a64_movz(12, ord('-')))
+        code.extend(struct.pack('<I', 0x3900012C))
+        labels[l_wr] = len(code)
+        code.extend(_a64_add_imm(2, 31, 64))
+        code.extend(_a64_sub_reg(2, 2, 9))          # x2 = len
+        code.extend(struct.pack('<I', 0xAA0903E1))  # mov x1, x9
+        code.extend(_a64_movz(0, 1))                # fd = 1
+        code.extend(_a64_movz(16, 4))               # SYS_write
+        code.extend(_a64_svc(0x80))
+        code.extend(_a64_add_imm(31, 31, 64))
+        code.extend(struct.pack('<I', 0xF84107E0))  # ldr x0, [sp], #16
+        code.extend(struct.pack('<I', 0xA8C17BFD))  # ldp x29, x30, [sp], #16
+        code.extend(_a64_ret())
+
+    # Resolve AArch64 fixups (rodata placed immediately after 16-byte-aligned code)
+    rodata_rel_base = _align_up(len(code), 16)
+    for off, kind, target in fixups:
+        if kind == 'adr_rodata':
+            reg, roff = target
+            rel = (rodata_rel_base + roff) - off
+            code[off:off + 4] = _a64_adr(reg, rel)
+        elif kind == 'b':
+            rel = (labels[target] - off) // 4
+            code[off:off + 4] = _a64_b(rel)
+        elif kind == 'bl':
+            rel = (labels[target] - off) // 4
+            code[off:off + 4] = _a64_bl(rel)
+        elif isinstance(kind, tuple) and kind[0] == 'bcond':
+            rel = (labels[target] - off) // 4
+            code[off:off + 4] = _a64_bcond(kind[1], rel)
+
+    return bytes(code), bytes(rodata), rodata_rel_base, symbols
+
+
+def _compile_darwin_x86_64_code(tokens):
+    """General-purpose x86-64 code generator for macOS Intel (Mach-O 64-bit)."""
+    code = bytearray()
+    rodata = bytearray()
+    labels = {}
+    fixups = []
+    symbols = {}
+    lbl_id = [0]
+    stream_type = ['INT']
+    needs_print_int = [False]
+
+    def gen_lbl(p='L'):
+        lbl_id[0] += 1
+        return f'{p}_{lbl_id[0]}'
+
+    def ensure_sym(name, stype='INT'):
+        if name not in symbols:
+            symbols[name] = (8 * (len(symbols) + 1), stype)
+        return symbols[name]
+
+    def add_str(s):
+        b = s.encode('utf-8')
+        off = len(rodata)
+        rodata.extend(b)
+        return off, len(b)
+
+    # Prologue: push rbp; mov rbp, rsp; sub rsp, 512
+    code.extend(b'\x55\x48\x89\xe5\x48\x81\xec\x00\x02\x00\x00')
+
+    def emit_load(reg_rax, tok):
+        if tok.type == 'INT':
+            v = tok.val
+            if reg_rax:
+                code.extend(b'\x48\xb8' + struct.pack('<q', v))
+            else:
+                code.extend(b'\x48\xbb' + struct.pack('<q', v))
+            return 'INT'
+        elif tok.type == 'STRING':
+            off, slen = add_str(tok.val)
+            # lea rax, [rip + rel32]; mov rdx, slen
+            code.extend(b'\x48\x8d\x05')
+            fixups.append((len(code), 'rodata_rel32', off))
+            code.extend(b'\x00\x00\x00\x00')
+            code.extend(b'\xba' + struct.pack('<I', slen))
+            return 'STRING'
+        elif tok.type == 'IDENT':
+            if tok.val not in symbols:
+                raise NameError(f"Undefined identifier '{tok.val}' at line {tok.line}:{tok.col}")
+            off, stype = symbols[tok.val]
+            opc = b'\x48\x8b\x85' if reg_rax else b'\x48\x8b\x9d'
+            code.extend(opc + struct.pack('<i', -off))
+            return stype
+        raise SyntaxError(f"Unexpected token {tok.type} at line {tok.line}:{tok.col}")
+
+    def emit_store(id_tok):
+        off, _ = ensure_sym(id_tok.val, stream_type[0])
+        symbols[id_tok.val] = (off, stream_type[0])
+        code.extend(b'\x48\x89\x85' + struct.pack('<i', -off))
+
+    def emit_binop(op, val_tok):
+        emit_load(False, val_tok)
+        if op == '+': code.extend(b'\x48\x01\xd8')
+        elif op == '-': code.extend(b'\x48\x29\xd8')
+        elif op == '*': code.extend(b'\x48\x0f\xaf\xc3')
+        elif op == '/': code.extend(b'\x48\x99\x48\xf7\xfb')
+        elif op == '%': code.extend(b'\x48\x99\x48\xf7\xfb\x48\x89\xd0')
+        elif op == '/+': code.extend(b'\x48\x31\xd2\x48\xf7\xf3')
+        elif op == '%+': code.extend(b'\x48\x31\xd2\x48\xf7\xf3\x48\x89\xd0')
+        elif op == '&': code.extend(b'\x48\x21\xd8')
+        elif op == '||': code.extend(b'\x48\x09\xd8')
+        elif op == '^': code.extend(b'\x48\x31\xd8')
+        elif op == '<<': code.extend(b'\x48\x89\xd9\x48\xd3\xe0')
+        elif op == '>>': code.extend(b'\x48\x89\xd9\x48\xd3\xf8')
+        stream_type[0] = 'INT'
+
+    def emit_sink():
+        if stream_type[0] == 'STRING':
+            code.extend(b'\x50\x48\x89\xc6\xbf\x01\x00\x00\x00\xb8\x04\x00\x00\x02\x0f\x05\x58')
+        else:
+            needs_print_int[0] = True
+            code.extend(b'\xe8')
+            fixups.append((len(code), 'rel32', 'print_int'))
+            code.extend(b'\x00\x00\x00\x00')
+
+    cond_x64 = {'<': 0x8C, '<=': 0x8E, '>': 0x8F, '>=': 0x8D, '==': 0x84, '!=': 0x85}
+    pos = [0]
+
+    def peek(o=0):
+        idx = pos[0] + o
+        return tokens[idx] if idx < len(tokens) else None
+
+    def consume(exp=None):
+        t = tokens[pos[0]]
+        if exp and t.type != exp:
+            raise SyntaxError(f"Expected {exp}, got {t.type} at {t.line}:{t.col}")
+        pos[0] += 1
+        return t
+
+    def emit_seq(seq):
+        i = 0
+        while i < len(seq):
+            tk = seq[i]
+            if tk.type in ('|', 'NEWLINE'):
+                i += 1; continue
+            if tk.type in ('INT', 'STRING', 'IDENT'):
+                stream_type[0] = emit_load(True, tk); i += 1
+            elif tk.type == '>':
+                emit_store(seq[i + 1]); i += 2
+            elif tk.type == '$':
+                emit_sink(); i += 1
+            elif tk.type == '!!':
+                code.extend(b'\x48\x89\xc7\xb8\x01\x00\x00\x02\x0f\x05'); i += 1
+            elif tk.type == '->':
+                code.extend(b'\xe8'); fixups.append((len(code), 'rel32', f'sub_{seq[i + 1].val}')); code.extend(b'\x00\x00\x00\x00'); i += 2
+            elif tk.type in ('+', '-', '*', '/', '%', '/+', '%+', '&', '||', '^', '<<', '>>'):
+                emit_binop(tk.type, seq[i + 1]); i += 2
+            elif tk.type == '++':
+                code.extend(b'\x48\xff\xc0'); i += 1
+            elif tk.type == '--':
+                code.extend(b'\x48\xff\xc8'); i += 1
+            else:
+                i += 1
+
+    def compile_block(stop_at_bracket=False):
+        while pos[0] < len(tokens):
+            t = peek()
+            if not t or t.type == 'EOF': break
+            if stop_at_bracket and t.type == ']': break
+            if t.type in ('NEWLINE', '|'): consume(); continue
+            if t.type == '::':
+                consume('::'); nm = consume('IDENT').val; consume('[')
+                lskip = gen_lbl('sub_skip')
+                code.extend(b'\xe9'); fixups.append((len(code), 'rel32', lskip)); code.extend(b'\x00\x00\x00\x00')
+                labels[f'sub_{nm}'] = len(code)
+                compile_block(stop_at_bracket=True)
+                consume(']')
+                code.extend(b'\xc3')
+                labels[lskip] = len(code)
+                continue
+            if t.type == '->':
+                consume('->'); nm = consume('IDENT').val
+                code.extend(b'\xe8'); fixups.append((len(code), 'rel32', f'sub_{nm}')); code.extend(b'\x00\x00\x00\x00')
+                continue
+            if t.type in ('INT', 'STRING', 'IDENT'):
+                stream_type[0] = emit_load(True, consume())
+            elif t.type == '>':
+                consume('>'); emit_store(consume('IDENT'))
+            elif t.type == '$':
+                consume('$'); emit_sink()
+            elif t.type == '!!':
+                consume('!!'); code.extend(b'\x48\x89\xc7\xb8\x01\x00\x00\x02\x0f\x05')
+            elif t.type in ('+', '-', '*', '/', '%', '/+', '%+', '&', '||', '^', '<<', '>>'):
+                op = consume().type; emit_binop(op, consume())
+            elif t.type == '++': consume(); code.extend(b'\x48\xff\xc0')
+            elif t.type == '--': consume(); code.extend(b'\x48\xff\xc8')
+            elif t.type == '?':
+                consume('?'); consume('[')
+                while peek() and peek().type == 'NEWLINE': consume()
+                cmp_t = consume(); val_t = consume(); consume(':')
+                body = []; dep = 0
+                while peek():
+                    c = consume()
+                    if c.type == '[': dep += 1; body.append(c)
+                    elif c.type == ']':
+                        if dep == 0: break
+                        dep -= 1; body.append(c)
+                    else: body.append(c)
+                pipes = [idx for idx, bt in enumerate(body) if bt.type == '|']
+                sp = pipes[0] if pipes else len(body)
+                t_arm, f_arm = body[:sp], body[sp + 1:]
+                emit_load(False, val_t)
+                code.extend(b'\x48\x39\xd8')
+                lt = gen_lbl('br_t'); le = gen_lbl('br_e')
+                code.extend(bytes([0x0F, cond_x64[cmp_t.val]])); fixups.append((len(code), 'rel32', lt)); code.extend(b'\x00\x00\x00\x00')
+                emit_seq(f_arm)
+                code.extend(b'\xe9'); fixups.append((len(code), 'rel32', le)); code.extend(b'\x00\x00\x00\x00')
+                labels[lt] = len(code)
+                emit_seq(t_arm)
+                labels[le] = len(code)
+            elif t.type == '@':
+                consume('@'); consume('[')
+                cmp_t = consume(); val_t = consume(); consume(':')
+                lb = gen_lbl('lp_b'); lc = gen_lbl('lp_c')
+                code.extend(b'\xe9'); fixups.append((len(code), 'rel32', lc)); code.extend(b'\x00\x00\x00\x00')
+                labels[lb] = len(code)
+                compile_block(stop_at_bracket=True)
+                consume(']')
+                labels[lc] = len(code)
+                emit_load(False, val_t)
+                code.extend(b'\x48\x39\xd8')
+                code.extend(bytes([0x0F, cond_x64[cmp_t.val]])); fixups.append((len(code), 'rel32', lb)); code.extend(b'\x00\x00\x00\x00')
+            else:
+                consume()
+
+    compile_block(stop_at_bracket=False)
+    code.extend(b'\x31\xff\xb8\x01\x00\x00\x02\x0f\x05')  # exit(0)
+
+    if needs_print_int[0]:
+        labels['print_int'] = len(code)
+        # Darwin x86-64 print_int (SYS_write = 0x2000004)
+        code.extend(b'\x55\x48\x89\xe5\x50\x48\x83\xec\x40\xc6\x45\xf7\x0a\x48\x8d\x75\xf7\x41\xb8\x0a\x00\x00\x00')
+        code.extend(b'\x48\x85\xc0\x75\x0b\x48\xff\xce\xc6\x06\x30\xe9\x37\x00\x00\x00')
+        code.extend(b'\x41\xb9\x00\x00\x00\x00\x48\x85\xc0\x79\x09\x48\xf7\xd8\x41\xb9\x01\x00\x00\x00')
+        code.extend(b'\x48\x85\xc0\x74\x12\x48\x31\xd2\x49\xf7\xf0\x80\xc2\x30\x48\xff\xce\x88\x16\xeb\xea')
+        code.extend(b'\x45\x85\xc9\x74\x06\x48\xff\xce\xc6\x06\x2d')
+        code.extend(b'\x48\x8d\x45\xf8\x48\x29\xf0\x48\x89\xc2\xb8\x04\x00\x00\x02\xbf\x01\x00\x00\x00\x0f\x05')
+        code.extend(b'\x48\x83\xc4\x40\x58\x5d\xc3')
+
+    rodata_rel_base = _align_up(len(code), 16)
+    for off, kind, target in fixups:
+        if kind == 'rel32':
+            rel = labels[target] - (off + 4)
+            struct.pack_into('<i', code, off, rel)
+        elif kind == 'rodata_rel32':
+            rel = (rodata_rel_base + target) - (off + 4)
+            struct.pack_into('<i', code, off, rel)
+
+    return bytes(code), bytes(rodata), rodata_rel_base, symbols
+
+
 def compile_darwin_macho64(tokens, arch='arm64'):
     """
-    Emits a page-aligned 64-bit Mach-O executable for macOS (arm64 or x86_64)
-    with __PAGEZERO, __TEXT (__text), __LINKEDIT, LC_MAIN, LC_LOAD_DYLIB
+    General-purpose 64-bit Mach-O compiler backend for macOS (arm64 Apple Silicon & x86_64)
+    with __PAGEZERO, page-aligned __TEXT (__text), __LINKEDIT, LC_MAIN, LC_LOAD_DYLIB
     (/usr/lib/libSystem.B.dylib), and an embedded SHA-256 ad-hoc LC_CODE_SIGNATURE.
     """
     if arch not in ('arm64', 'x86_64'):
@@ -1715,54 +2302,24 @@ def compile_darwin_macho64(tokens, arch='arm64'):
     cpu_type = 0x0100000C if is_arm else 0x01000007
     cpu_subtype = 0 if is_arm else 3
 
-    code = bytearray()
-    rodata = bytearray()
-    for t in tokens:
-        if t.type == 'STRING':
-            rodata.extend(t.val.encode('utf-8'))
+    if is_arm:
+        code, rodata, rodata_rel_base, symbols = _compile_darwin_arm64_code(tokens)
+    else:
+        code, rodata, rodata_rel_base, symbols = _compile_darwin_x86_64_code(tokens)
 
     code_offset = 0x400
-    rodata_offset = 0x500
-
-    if is_arm:
-        # AArch64 direct Darwin syscall: write(1, msg, len) + exit(0)
-        # Uses PC-relative ADR for ASLR/PIE safety + X0..X2, X16, svc #0x80
-        code.extend(_a64_movz(0, 1))
-        if rodata:
-            rel = rodata_offset - (code_offset + len(code))
-            immlo = rel & 0x3
-            immhi = (rel >> 2) & 0x7FFFF
-            code.extend(struct.pack('<I', 0x10000001 | (immlo << 29) | (immhi << 5)))  # adr x1, #rel
-            code.extend(_a64_movz(2, len(rodata)))
-            code.extend(_a64_movz(16, 4))  # SYS_write
-            code.extend(_a64_svc(0x80))
-        code.extend(_a64_movz(0, 0))
-        code.extend(_a64_movz(16, 1))  # SYS_exit
-        code.extend(_a64_svc(0x80))
-        code.extend(_a64_ret())
-    else:
-        # x86-64 direct Darwin syscall (0x2000000 | nr) with RIP-relative lea rsi
-        code.extend(b'\xbf\x01\x00\x00\x00')  # mov edi, 1
-        if rodata:
-            rip_after_lea = code_offset + len(code) + 7
-            code.extend(b'\x48\x8d\x35' + struct.pack('<i', rodata_offset - rip_after_lea))  # lea rsi, [rip + rel32]
-            code.extend(b'\x48\xc7\xc0\x04\x00\x00\x02')  # mov rax, 0x2000004 (write)
-            code.extend(b'\xba' + struct.pack('<I', len(rodata)))
-            code.extend(b'\x0f\x05')
-        code.extend(b'\x31\xff')  # xor edi, edi
-        code.extend(b'\xb8\x01\x00\x00\x02')  # mov eax, 0x2000001 (exit)
-        code.extend(b'\x0f\x05')
-    text_seg_size = PAGE
-    linkedit_offset = PAGE
+    payload = code.ljust(rodata_rel_base, b'\x00') + rodata
+    text_seg_size = _align_up(code_offset + len(payload), PAGE)
+    linkedit_offset = text_seg_size
 
     # Build load commands
     # 1. LC_SEGMENT_64 __PAGEZERO (72B)
     lc_pagezero = struct.pack('<II16sQQQQIIII',
         0x19, 72, b'__PAGEZERO', 0, 0x100000000, 0, 0, 0, 0, 0, 0)
 
-    # 2. LC_SEGMENT_64 __TEXT (72B) + section_64 __text (80B) = 152B
+    # 2. LC_SEGMENT_64 __TEXT (72B) + section_64 __text (80B) = 152B (R-X, no W!)
     lc_text_hdr = struct.pack('<II16sQQQQIIII',
-        0x19, 152, b'__TEXT', 0x100000000, text_seg_size, 0, text_seg_size, 7, 5, 1, 0)
+        0x19, 152, b'__TEXT', 0x100000000, text_seg_size, 0, text_seg_size, 5, 5, 1, 0)
     sec_text = struct.pack('<16s16sQQIIIIIIII',
         b'__text', b'__TEXT', 0x100000000 + code_offset, len(code),
         code_offset, 2, 0, 0, 0x80000400, 0, 0, 0)
@@ -1788,25 +2345,162 @@ def compile_darwin_macho64(tokens, arch='arm64'):
         hdr = struct.pack('<IIIIIIII',
             0xFEEDFACF, cpu_type, cpu_subtype, 2, ncmds, len(all_cmds), 0x00200085, 0)
         prefix = (hdr + all_cmds).ljust(code_offset, b'\x00')
-        prefix = (prefix + bytes(code)).ljust(0x500, b'\x00')
-        prefix = (prefix + bytes(rodata)).ljust(PAGE, b'\x00')
+        prefix = (prefix + payload).ljust(text_seg_size, b'\x00')
         return prefix, prefix + sig_bytes
 
-    # Two-pass: compute real SHA-256 signature over the exact page-aligned prefix
     dummy_prefix, _ = _assemble(b'')
     real_sig = _build_macho_adhoc_signature(dummy_prefix, 'axil.out')
     final_prefix, macho_bytes = _assemble(real_sig)
-    # Re-sign final bytes in case linkedit_size changed any header byte
     real_sig = _build_macho_adhoc_signature(final_prefix, 'axil.out')
     _, macho_bytes = _assemble(real_sig)
 
     meta = {
         'target': f'darwin-{arch}',
+        'symbols': symbols,
         'code_size': len(code),
+        'rodata_size': len(rodata),
         'sig_size': len(real_sig),
         'size': len(macho_bytes),
     }
     return macho_bytes, meta
+
+
+# =============================================================================
+# Stage 2: Target Capability Registry & Independent Binary Format Validators
+# =============================================================================
+
+def validate_elf64(data, require_wx=False):
+    """Independently validates an ELF64 executable binary."""
+    if len(data) < 64 or data[:4] != b'\x7fELF':
+        raise ValueError("Invalid ELF64 magic")
+    if data[4] != 2 or data[5] != 1:
+        raise ValueError("Not 64-bit little-endian ELF")
+    e_type, e_machine = struct.unpack_from('<HH', data, 16)
+    if e_type != 2 or e_machine != 0x3E:
+        raise ValueError(f"Expected ET_EXEC/EM_X86_64, got type={e_type} machine={e_machine}")
+    e_entry, e_phoff = struct.unpack_from('<QQ', data, 24)
+    e_phentsize, e_phnum = struct.unpack_from('<HH', data, 54)
+    if e_phnum < 1 or e_phoff + e_phnum * e_phentsize > len(data):
+        raise ValueError("Invalid ELF64 program header table bounds")
+    segments = []
+    for i in range(e_phnum):
+        p_type, p_flags, p_off, p_vaddr, _, p_filesz, p_memsz, _ = struct.unpack_from(
+            '<IIQQQQQQ', data, e_phoff + i * e_phentsize
+        )
+        if p_type == 1:  # PT_LOAD
+            if p_off + p_filesz > len(data):
+                raise ValueError(f"PT_LOAD[{i}] exceeds file size")
+            if require_wx and (p_flags & 2) and (p_flags & 1):
+                raise ValueError(f"W^X violation: PT_LOAD[{i}] has RWX flags (0x{p_flags:x})")
+            segments.append({'vaddr': p_vaddr, 'filesz': p_filesz, 'memsz': p_memsz, 'flags': p_flags})
+    return {'format': 'ELF64', 'entry': e_entry, 'segments': segments}
+
+
+def validate_pe32plus(data):
+    """Independently validates a Windows PE32+ executable binary."""
+    if len(data) < 256 or data[:2] != b'MZ':
+        raise ValueError("Invalid DOS MZ header")
+    pe_off = struct.unpack_from('<I', data, 60)[0]
+    if pe_off + 24 > len(data) or data[pe_off:pe_off + 4] != b'PE\x00\x00':
+        raise ValueError("Invalid PE signature")
+    machine, nsec = struct.unpack_from('<HH', data, pe_off + 4)
+    if machine != 0x8664:
+        raise ValueError(f"Expected AMD64 (0x8664), got 0x{machine:x}")
+    opt_magic = struct.unpack_from('<H', data, pe_off + 24)[0]
+    if opt_magic != 0x20B:
+        raise ValueError(f"Expected PE32+ optional header (0x20B), got 0x{opt_magic:x}")
+    entry_rva = struct.unpack_from('<I', data, pe_off + 40)[0]
+    return {'format': 'PE32+', 'sections': nsec, 'entry_rva': entry_rva}
+
+
+def validate_macho64(data, expected_arch=None):
+    """Independently validates a macOS Mach-O 64-bit binary & its SHA-256 CodeDirectory."""
+    if len(data) < 0x1000:
+        raise ValueError("Mach-O binary smaller than 1 page")
+    magic, cpu, _, filetype, ncmds, sizeofcmds, _ = struct.unpack_from('<IIIIIII', data, 0)
+    if magic != 0xFEEDFACF or filetype != 2:
+        raise ValueError(f"Invalid Mach-O 64-bit header: magic=0x{magic:x} type={filetype}")
+    arch = 'arm64' if cpu == 0x0100000C else ('x86_64' if cpu == 0x01000007 else f'0x{cpu:x}')
+    if expected_arch and arch != expected_arch:
+        raise ValueError(f"Expected arch {expected_arch}, got {arch}")
+    off = 32
+    found_cmds = set()
+    sig_off = sig_size = 0
+    for _ in range(ncmds):
+        cmd, cmdsize = struct.unpack_from('<II', data, off)
+        found_cmds.add(cmd)
+        if cmd == 0x1D:
+            sig_off, sig_size = struct.unpack_from('<II', data, off + 8)
+        off += cmdsize
+    for req in (0x19, 0x80000028, 0x0C, 0x1D):
+        if req not in found_cmds:
+            raise ValueError(f"Missing required Mach-O load command 0x{req:x}")
+    # Verify embedded SuperBlob + SHA-256 CodeDirectory page hashes
+    sb_magic, sb_len = struct.unpack_from('>II', data, sig_off)
+    if sb_magic != 0xFADE0CC0 or sb_len != sig_size:
+        raise ValueError("Invalid Mach-O LC_CODE_SIGNATURE SuperBlob")
+    cd_rel = struct.unpack_from('>I', data, sig_off + 16)[0]
+    cd_off = sig_off + cd_rel
+    cd_magic, _, _, _, hash_off, _, _, n_code_slots, code_limit = struct.unpack_from('>IIIIIIIII', data, cd_off)
+    if cd_magic != 0xFADE0C02 or code_limit != sig_off:
+        raise ValueError("Invalid Mach-O CodeDirectory")
+    for p in range(n_code_slots):
+        expected_h = hashlib.sha256(data[p * 0x1000:min((p + 1) * 0x1000, code_limit)]).digest()
+        stored_h = data[cd_off + hash_off + p * 32:cd_off + hash_off + (p + 1) * 32]
+        if expected_h != stored_h:
+            raise ValueError(f"Mach-O CodeDirectory SHA-256 mismatch on page {p}")
+    return {'format': 'Mach-O64', 'arch': arch, 'pages_signed': n_code_slots}
+
+
+def validate_wasm32(data):
+    """Independently validates a WebAssembly binary module."""
+    if len(data) < 8 or data[:4] != b'\x00asm' or data[4:8] != b'\x01\x00\x00\x00':
+        raise ValueError("Invalid WASM magic or version")
+    pos = 8
+    sections = []
+    while pos < len(data):
+        sec_id = data[pos]; pos += 1
+        # Decode unsigned LEB128 section size
+        sec_len = 0; shift = 0
+        while True:
+            b = data[pos]; pos += 1
+            sec_len |= (b & 0x7F) << shift
+            if not (b & 0x80):
+                break
+            shift += 7
+        if pos + sec_len > len(data):
+            raise ValueError(f"WASM section {sec_id} truncated")
+        sections.append(sec_id)
+        pos += sec_len
+    return {'format': 'WASM32', 'sections': sections}
+
+
+TARGET_REGISTRY = {
+    'linux-x86_64': {
+        'format': 'ELF64', 'arch': 'x86_64', 'os': 'linux', 'general_purpose': True,
+        'validator': validate_elf64,
+    },
+    'windows-x86_64-native': {
+        'format': 'PE32+', 'arch': 'x86_64', 'os': 'windows', 'general_purpose': True,
+        'validator': validate_pe32plus,
+    },
+    'windows-x86_64': {
+        'format': 'PE32+', 'arch': 'x86_64', 'os': 'windows', 'general_purpose': True,
+        'validator': validate_pe32plus,
+    },
+    'darwin-arm64': {
+        'format': 'Mach-O64', 'arch': 'arm64', 'os': 'macos', 'general_purpose': True,
+        'validator': lambda d: validate_macho64(d, 'arm64'),
+    },
+    'darwin-x86_64': {
+        'format': 'Mach-O64', 'arch': 'x86_64', 'os': 'macos', 'general_purpose': True,
+        'validator': lambda d: validate_macho64(d, 'x86_64'),
+    },
+    'wasm32': {
+        'format': 'WASM32', 'arch': 'wasm32', 'os': 'wasi', 'general_purpose': True,
+        'validator': validate_wasm32,
+    },
+}
 
 
 # =============================================================================

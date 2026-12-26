@@ -1,0 +1,35 @@
+name: Axil CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  compiler-and-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run full Axil compiler test suite (Stages 1-5)
+        run: python3 -m unittest discover -s axil-lang/tests -v
+
+      - name: Lint Axil examples
+        run: python3 axil-lang/tools/axillint.py axil-lang/examples/*.axil
+
+      - name: Run reproducible benchmark smoke check
+        run: python3 axil-lang/benchmarks/run_benchmarks.py
+
+      - name: Build website
+        run: npm ci && npx tsc --noEmit && npm run build

@@ -40,19 +40,23 @@ class ELF64CPU:
         if ident[4] != 2 or e_mach != 0x3E or e_type != 2:
             raise ValueError(f"Unsupported ELF64 executable: class={ident[4]} mach={e_mach} type={e_type}")
 
-        # Parse PT_LOAD segment
+        # Parse all PT_LOAD segments (supports W^X separated R-X code + RW- .bss)
         self.base_vaddr = None
         self.mem = None
+        self.segments = []  # list of (vaddr, bytearray, p_flags)
         for i in range(e_phnum):
             ph = struct.unpack_from('<IIQQQQQQ', binary_bytes, e_phoff + i * e_phentsize)
             p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = ph
             if p_type == 1:
-                self.base_vaddr = p_vaddr
-                self.mem = bytearray(p_memsz)
-                self.mem[:p_filesz] = binary_bytes[p_offset:p_offset + p_filesz]
-                break
+                seg_buf = bytearray(p_memsz)
+                if p_filesz > 0:
+                    seg_buf[:p_filesz] = binary_bytes[p_offset:p_offset + p_filesz]
+                self.segments.append((p_vaddr, seg_buf, p_flags))
+                if p_vaddr <= e_entry < p_vaddr + p_memsz:
+                    self.base_vaddr = p_vaddr
+                    self.mem = seg_buf
         if self.mem is None:
-            raise ValueError("No PT_LOAD segment found")
+            raise ValueError("No executable PT_LOAD segment containing e_entry found")
 
         # Stack region: 0x7FFF0000 .. 0x80000000 (64 KB)
         self.stack_base = 0x7FFF0000
@@ -91,9 +95,12 @@ class ELF64CPU:
         self.next_fd = 3
         self.steps = 0
 
-    def _resolve(self, addr, size):
-        if self.base_vaddr <= addr and addr + size <= self.base_vaddr + len(self.mem):
-            return self.mem, addr - self.base_vaddr
+    def _resolve(self, addr, size, write=False):
+        for sbase, sbuf, sflags in self.segments:
+            if sbase <= addr and addr + size <= sbase + len(sbuf):
+                if write and not (sflags & 2):
+                    raise MemoryError(f"W^X write violation at read-only address 0x{addr:x} RIP=0x{self.rip:x}")
+                return sbuf, addr - sbase
         if self.stack_base <= addr and addr + size <= self.stack_base + self.stack_size:
             return self.stack, addr - self.stack_base
         if hasattr(self, '_mmaps'):
@@ -103,12 +110,24 @@ class ELF64CPU:
         raise MemoryError(f"Segmentation fault at 0x{addr:x} (size={size}) RIP=0x{self.rip:x}")
 
     def read_mem(self, addr, size):
-        buf, off = self._resolve(addr, size)
+        buf, off = self._resolve(addr, size, write=False)
         return bytes(buf[off:off + size])
 
     def write_mem(self, addr, data):
-        buf, off = self._resolve(addr, len(data))
+        buf, off = self._resolve(addr, len(data), write=True)
         buf[off:off + len(data)] = data
+
+    def write_u8(self, addr, val):
+        buf, off = self._resolve(addr, 1, write=True)
+        buf[off] = val & 0xFF
+
+    def write_u32(self, addr, val):
+        buf, off = self._resolve(addr, 4, write=True)
+        struct.pack_into('<I', buf, off, val & MASK32)
+
+    def write_u64(self, addr, val):
+        buf, off = self._resolve(addr, 8, write=True)
+        struct.pack_into('<Q', buf, off, val & MASK64)
 
     def read_u8(self, addr):
         buf, off = self._resolve(addr, 1)
@@ -121,18 +140,6 @@ class ELF64CPU:
     def read_u64(self, addr):
         buf, off = self._resolve(addr, 8)
         return struct.unpack_from('<Q', buf, off)[0]
-
-    def write_u8(self, addr, val):
-        buf, off = self._resolve(addr, 1)
-        buf[off] = val & 0xFF
-
-    def write_u32(self, addr, val):
-        buf, off = self._resolve(addr, 4)
-        struct.pack_into('<I', buf, off, val & MASK32)
-
-    def write_u64(self, addr, val):
-        buf, off = self._resolve(addr, 8)
-        struct.pack_into('<Q', buf, off, val & MASK64)
 
     def read_cstr(self, addr):
         out = bytearray()
