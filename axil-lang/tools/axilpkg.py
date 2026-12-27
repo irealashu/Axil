@@ -35,6 +35,29 @@ TEMPLATES = {
         '301 | $$ (h_crt, "abs") > fn_abs\n'
         '302 | $$ (fn_abs, -42) | $\n'
     ),
+    'android': (
+        '# {name} — Android Native Library (arm64-v8a + x86_64 JNI, Zero NDK)\n'
+        '# Exported automatically to Kotlin via com.axil.app.AxilNative\n\n'
+        '::fastAdd(a, b) [\n'
+        '  a | + b\n'
+        ']\n\n'
+        '::fastSumToN [\n'
+        '  > n\n'
+        '  n | + 1 | * n | /+ 2\n'
+        ']\n\n'
+        '::fastFib [\n'
+        '  > n\n'
+        '  0 > a\n'
+        '  1 > b\n'
+        '  n | @ [ > 0 :\n'
+        '    a | + b > c\n'
+        '    b > a\n'
+        '    c > b\n'
+        '    n | - 1 > n\n'
+        '  ]\n'
+        '  a\n'
+        ']\n'
+    ),
 }
 
 
@@ -61,14 +84,136 @@ def parse_manifest(path):
     return cfg
 
 
+def _scaffold_android_gradle(project_dir, proj_name, pkg_class='com.axil.app.AxilNative', lib_name='axil_engine'):
+    pkg_name = '.'.join(pkg_class.split('.')[:-1])
+    cls_name = pkg_class.split('.')[-1]
+    java_dir = os.path.join(project_dir, 'app', 'src', 'main', 'java', *pkg_name.split('.'))
+    os.makedirs(java_dir, exist_ok=True)
+    os.makedirs(os.path.join(project_dir, 'app', 'src', 'main', 'jniLibs', 'arm64-v8a'), exist_ok=True)
+    os.makedirs(os.path.join(project_dir, 'app', 'src', 'main', 'jniLibs', 'x86_64'), exist_ok=True)
+
+    with open(os.path.join(project_dir, 'settings.gradle.kts'), 'w', encoding='utf-8') as f:
+        f.write(
+            'pluginManagement {\n'
+            '    repositories { google(); mavenCentral(); gradlePluginPortal() }\n'
+            '}\n'
+            'dependencyResolutionManagement {\n'
+            '    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\n'
+            '    repositories { google(); mavenCentral() }\n'
+            '}\n'
+            f'rootProject.name = "{proj_name}"\n'
+            'include(":app")\n'
+        )
+
+    with open(os.path.join(project_dir, 'build.gradle.kts'), 'w', encoding='utf-8') as f:
+        f.write(
+            'plugins {\n'
+            '    id("com.android.application") version "8.7.0" apply false\n'
+            '    id("org.jetbrains.kotlin.android") version "2.0.21" apply false\n'
+            '}\n'
+        )
+
+    with open(os.path.join(project_dir, 'app', 'build.gradle.kts'), 'w', encoding='utf-8') as f:
+        f.write(
+            'plugins {\n'
+            '    id("com.android.application")\n'
+            '    id("org.jetbrains.kotlin.android")\n'
+            '}\n\n'
+            'android {\n'
+            f'    namespace = "{pkg_name}"\n'
+            '    compileSdk = 35\n\n'
+            '    defaultConfig {\n'
+            f'        applicationId = "{pkg_name}"\n'
+            '        minSdk = 24\n'
+            '        targetSdk = 35\n'
+            '        versionCode = 1\n'
+            '        versionName = "1.0"\n'
+            '        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }\n'
+            '    }\n'
+            '    compileOptions {\n'
+            '        sourceCompatibility = JavaVersion.VERSION_17\n'
+            '        targetCompatibility = JavaVersion.VERSION_17\n'
+            '    }\n'
+            '    kotlinOptions { jvmTarget = "17" }\n'
+            '}\n\n'
+            'dependencies {\n'
+            '    implementation("androidx.core:core-ktx:1.15.0")\n'
+            '    implementation("androidx.appcompat:appcompat:1.7.0")\n'
+            '}\n'
+        )
+
+    with open(os.path.join(project_dir, 'app', 'src', 'main', 'AndroidManifest.xml'), 'w', encoding='utf-8') as f:
+        f.write(
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+            f'    <application android:label="{proj_name}" android:theme="@style/Theme.AppCompat.Light.DarkActionBar">\n'
+            '        <activity android:name=".MainActivity" android:exported="true">\n'
+            '            <intent-filter>\n'
+            '                <action android:name="android.intent.action.MAIN" />\n'
+            '                <category android:name="android.intent.category.LAUNCHER" />\n'
+            '            </intent-filter>\n'
+            '        </activity>\n'
+            '    </application>\n'
+            '</manifest>\n'
+        )
+
+    with open(os.path.join(java_dir, f'{cls_name}.kt'), 'w', encoding='utf-8') as f:
+        f.write(
+            f'package {pkg_name}\n\n'
+            f'object {cls_name} {{\n'
+            '    init {\n'
+            f'        System.loadLibrary("{lib_name}")\n'
+            '    }\n\n'
+            '    external fun fastAdd(a: Long, b: Long): Long\n'
+            '    external fun fastSumToN(n: Long): Long\n'
+            '    external fun fastFib(n: Long): Long\n'
+            '}\n'
+        )
+
+    with open(os.path.join(java_dir, 'MainActivity.kt'), 'w', encoding='utf-8') as f:
+        f.write(
+            f'package {pkg_name}\n\n'
+            'import android.os.Bundle\n'
+            'import android.widget.TextView\n'
+            'import androidx.appcompat.app.AppCompatActivity\n\n'
+            'class MainActivity : AppCompatActivity() {\n'
+            '    override fun onCreate(savedInstanceState: Bundle?) {\n'
+            '        super.onCreate(savedInstanceState)\n'
+            f'        val sum = {cls_name}.fastAdd(20, 22)\n'
+            f'        val tri = {cls_name}.fastSumToN(1000)\n'
+            f'        val fib = {cls_name}.fastFib(40)\n'
+            '        val tv = TextView(this).apply {\n'
+            '            textSize = 20f\n'
+            '            setPadding(48, 96, 48, 48)\n'
+            '            text = "Axil Native Android Engine (Zero NDK)\\n\\n" +\n'
+            '                "fastAdd(20, 22) = $sum\\n" +\n'
+            '                "fastSumToN(1000) = $tri\\n" +\n'
+            '                "fastFib(40) = $fib"\n'
+            '        }\n'
+            '        setContentView(tv)\n'
+            '    }\n'
+            '}\n'
+        )
+
+
 def cmd_init(project_dir, name=None, template='cli', target=None):
     os.makedirs(os.path.join(project_dir, 'src'), exist_ok=True)
     proj_name = name or os.path.basename(os.path.abspath(project_dir))
-    default_tgt = target or ('windows-x86_64-native' if sys.platform == 'win32' else 'linux-x86_64')
-    manifest = (
-        f'[package]\nname = "{proj_name}"\nversion = "0.1.0"\n'
-        f'entry = "src/main.axil"\ntarget = "{default_tgt}"\n\n[dependencies]\n'
-    )
+    if template == 'android':
+        default_tgt = target or 'android'
+        manifest = (
+            f'[package]\nname = "{proj_name}"\nversion = "0.1.0"\n'
+            f'entry = "src/main.axil"\ntarget = "{default_tgt}"\n'
+            f'android_pkg = "com.axil.app.AxilNative"\n'
+            f'android_lib = "axil_engine"\n\n[dependencies]\n'
+        )
+        _scaffold_android_gradle(project_dir, proj_name)
+    else:
+        default_tgt = target or ('windows-x86_64-native' if sys.platform == 'win32' else 'linux-x86_64')
+        manifest = (
+            f'[package]\nname = "{proj_name}"\nversion = "0.1.0"\n'
+            f'entry = "src/main.axil"\ntarget = "{default_tgt}"\n\n[dependencies]\n'
+        )
     with open(os.path.join(project_dir, 'axil.toml'), 'w', encoding='utf-8') as f:
         f.write(manifest)
     main_axil = os.path.join(project_dir, 'src', 'main.axil')
@@ -79,14 +224,47 @@ def cmd_init(project_dir, name=None, template='cli', target=None):
     return os.path.join(project_dir, 'axil.toml')
 
 
-def cmd_build(project_dir, target_override=None, extra_flags=None):
+def cmd_build_android(project_dir, extra_flags=None):
+    """Builds BOTH arm64-v8a and x86_64 Android .so libraries directly into app/src/main/jniLibs/."""
     manifest_path = os.path.join(project_dir, 'axil.toml')
     if not os.path.exists(manifest_path):
         raise FileNotFoundError(f"No axil.toml found in {project_dir}")
     cfg = parse_manifest(manifest_path)
     entry = os.path.join(project_dir, cfg['entry'])
+    android_pkg = cfg.get('android_pkg', 'com.axil.app.AxilNative')
+    lib_name = cfg.get('android_lib', 'axil_engine')
+    soname = f'lib{lib_name}.so'
+    outputs = []
+    for abi, tgt in (('arm64-v8a', 'android-arm64-so'), ('x86_64', 'android-x86_64-so')):
+        out_dir = os.path.join(project_dir, 'app', 'src', 'main', 'jniLibs', abi)
+        os.makedirs(out_dir, exist_ok=True)
+        out_so = os.path.join(out_dir, soname)
+        cmd = [
+            sys.executable, AXILC_PY, entry,
+            '-o', out_so, '--target', tgt,
+            '--android-pkg', android_pkg, '--soname', soname,
+        ] + (extra_flags or [])
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            raise RuntimeError(res.stderr or res.stdout)
+        outputs.append(out_so)
+    return outputs
+
+
+def cmd_build(project_dir, target_override=None, extra_flags=None):
+    manifest_path = os.path.join(project_dir, 'axil.toml')
+    if not os.path.exists(manifest_path):
+        raise FileNotFoundError(f"No axil.toml found in {project_dir}")
+    cfg = parse_manifest(manifest_path)
     target = target_override or cfg['target']
-    ext = '.exe' if target.startswith('windows') else ('.wasm' if target == 'wasm32' else '')
+    if target == 'android':
+        return ', '.join(cmd_build_android(project_dir, extra_flags=extra_flags))
+    entry = os.path.join(project_dir, cfg['entry'])
+    ext = '.dll' if target == 'windows-x86_64-dll' else (
+        '.exe' if target.startswith('windows') else (
+            '.so' if target.endswith('-so') else ('.wasm' if target == 'wasm32' else '')
+        )
+    )
     out_dir = os.path.join(project_dir, 'target')
     os.makedirs(out_dir, exist_ok=True)
     out_bin = os.path.join(out_dir, cfg['name'] + ext)
@@ -119,7 +297,7 @@ def main():
     args = sys.argv[1:]
     if not args or args[0] in ('-h', '--help'):
         print("axilpkg — Axil Package Manager, App Scaffolder & Runner")
-        print("Usage: python axilpkg.py <init|new|build|run|test> [dir] [--template cli|mt|ffi] [--target t]")
+        print("Usage: python axilpkg.py <init|new|build|build-android|run|test> [dir] [--template cli|mt|ffi|android] [--target t]")
         sys.exit(0)
     sub = args[0]
     pdir = '.'
@@ -140,6 +318,10 @@ def main():
     elif sub == 'build':
         out_bin = cmd_build(pdir, target_override=tgt)
         print(f"Built {out_bin}")
+    elif sub == 'build-android':
+        outs = cmd_build_android(pdir)
+        for o in outs:
+            print(f"Built {o}")
     elif sub == 'run':
         rc, out, err = cmd_run(pdir, target_override=tgt)
         if out: sys.stdout.write(out)

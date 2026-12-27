@@ -1,0 +1,47 @@
+# ============================================================================
+# Axil Android Runtime Library (axil-lang/lib/android.axil) — Zero NDK
+# Import with: << "lib/android.axil"
+# ============================================================================
+
+# Android Linux AArch64 (arm64-v8a) syscall numbers
+::AndroidSys {
+  OPENAT: 56,
+  CLOSE:  57,
+  READ:   63,
+  WRITE:  64,
+  EXIT:   93,
+  MMAP:   222
+}
+
+# JNI Boolean / Status constants
+::Jni {
+  FALSE: 0,
+  TRUE:  1,
+  OK:    0,
+  ERR:   -1
+}
+
+# Fast arithmetic sum 1..n (O(1) formula, safe for JNI Long -> Long)
+::android_sum_to_n [
+  > _an_n
+  _an_n | + 1 | * _an_n | /+ 2
+]
+
+# Clamp value x into [lo, hi] (branchless-friendly JNI helper)
+::android_clamp(x, lo, hi) [
+  x | ? [ < lo : lo | x | ? [ > hi : hi | x ] ]
+]
+
+# Compute 32-bit FNV-1a hash over a native byte buffer (ptr, len)
+::android_fnv1a(ptr, len) [
+  2166136261 > _af_h
+  ptr > _af_p
+  len > _af_n
+  _af_n | @ [ > 0 :
+    _af_p | [1 > _af_b
+    _af_h | ^ _af_b | * 16777619 | & 0xFFFFFFFF > _af_h
+    _af_p | + 1 > _af_p
+    _af_n | - 1 > _af_n
+  ]
+  _af_h
+]

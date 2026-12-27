@@ -1589,11 +1589,12 @@ def fold_constant_tokens(tokens):
     return cur
 
 
-def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_profile=None, win32_dll=False):
+def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_profile=None, win32_dll=False, android_x86_64_so=False, android_pkg=None, soname='libaxil.so'):
     if win32_dll:
         win32_pe = True
+    is_shared_lib = win32_dll or android_x86_64_so
     dll_param_map = {}
-    if win32_dll:
+    if is_shared_lib:
         for pm in re.finditer(r'#\s*@axil_params\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]+)', source_code):
             dll_param_map[pm.group(1)] = [p for p in pm.group(2).split(',') if p]
     tokens = lex(source_code)
@@ -1656,11 +1657,14 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
         label_id[0] += 1
         return f"{prefix}_{label_id[0]}"
 
-    # Capture argc and argv[1..3] before modifying RSP (or emit DllMain entry for PE32+ DLL)
+    # Capture argc and argv[1..3] before modifying RSP (or emit DllMain/.so entry for shared libraries)
     if win32_dll:
         asm.label('_dll_main')
         asm.emit(b'\xb8\x01\x00\x00\x00\xc3', 'mov eax, 1; ret ; DllMain -> TRUE')
         asm.label('_dll_init')
+    elif android_x86_64_so:
+        asm.label('_so_init')
+        asm.emit(b'\xc3', 'ret ; shared library init stub')
     elif win32_pe:
         asm.call('_win_init_args')
     else:
@@ -3362,7 +3366,7 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             raise SyntaxError(f"Duplicate subroutine definition '{name_tok.val}' at line {name_tok.line}:{name_tok.col}")
         defined_subs.add(name_tok.val)
         # Whole-program LTO DCE: eliminate unreachable subroutines completely (0 bytes!)
-        if not win32_dll and opt_level > 0 and name_tok.val not in reachable_subs:
+        if not is_shared_lib and opt_level > 0 and name_tok.val not in reachable_subs:
             d = 0
             while peek():
                 tk = consume()
@@ -4340,6 +4344,75 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
     frame_size = max(1024, ((len(symbols) * 8 + 63) // 64) * 64)
     struct.pack_into('<I', asm.code, stack_sub_patch_pos, frame_size)
 
+    if android_x86_64_so:
+        from targets import build_android_elf64_so, jni_mangle_name
+        export_label_names = {}
+        for sname in sorted(defined_subs):
+            elbl = f'so_exp_{sname}'
+            export_label_names[sname] = elbl
+            asm.label(elbl)
+            # Save SysV AMD64 callee-saved GPRs (6 pushes = 48B; + 8B retaddr = 56B)
+            asm.emit(b'\x53\x55\x41\x54\x41\x55\x41\x56\x41\x57', 'push rbx,rbp,r12..r15')
+            asm.emit(b'\x48\x89\xe5', 'mov rbp, rsp')
+            asm.emit(b'\x48\x81\xec' + struct.pack('<I', frame_size), f'sub rsp, {frame_size}')
+            params = dll_param_map.get(sname)
+            if params:
+                # Save SysV args rdi, rsi, rdx, rcx, r8, r9 to [rsp..rsp+40]
+                asm.emit(b'\x48\x89\x3c\x24', 'mov [rsp], rdi')
+                asm.emit(b'\x48\x89\x74\x24\x08', 'mov [rsp+8], rsi')
+                asm.emit(b'\x48\x89\x54\x24\x10', 'mov [rsp+16], rdx')
+                asm.emit(b'\x48\x89\x4c\x24\x18', 'mov [rsp+24], rcx')
+                asm.emit(b'\x4c\x89\x44\x24\x20', 'mov [rsp+32], r8')
+                asm.emit(b'\x4c\x89\x4c\x24\x28', 'mov [rsp+40], r9')
+                for pidx, pname in enumerate(params):
+                    if pidx < 6:
+                        asm.emit(b'\x48\x8b\x44\x24' + struct.pack('<B', pidx * 8), f'mov rax, [rsp+{pidx*8}] ; sysv_arg{pidx}')
+                    else:
+                        c_off = 0x38 + (pidx - 6) * 8
+                        asm.emit(b'\x48\x8b\x45' + struct.pack('<B', c_off), f'mov rax, [rbp+0x{c_off:x}] ; sysv_arg{pidx}')
+                    if pname in pinned_map:
+                        rname, rnum = pinned_map[pname]
+                        rex = 0x49 if rnum >= 8 else 0x48
+                        asm.emit(bytes([rex, 0x89, 0xC0 | (rnum & 7)]), f'mov {rname}, rax ; param {pname}')
+                    elif pname in symbols:
+                        stk_off = symbols[pname][0]
+                        emit_rbp_mem(0x48, 0x89, 0, stk_off, f'mov [rbp - {stk_off}], rax ; param {pname}')
+                asm.emit(b'\x48\x8b\x04\x24', 'mov rax, [rsp] ; arg0 -> ACC')
+            else:
+                asm.emit(b'\x48\x89\xf8', 'mov rax, rdi ; arg0 -> ACC')
+            asm.call(f'sub_{sname}')
+            asm.emit(b'\x48\x89\xec', 'mov rsp, rbp')
+            asm.emit(b'\x41\x5f\x41\x5e\x41\x5d\x41\x5c\x5d\x5b\xc3', 'pop callee-saved; ret')
+
+            if android_pkg:
+                jni_name = jni_mangle_name(android_pkg, sname)
+                jlbl = f'jni_exp_{sname}'
+                export_label_names[jni_name] = jlbl
+                asm.label(jlbl)
+                # JNI SysV AMD64 trampoline: skip rdi (JNIEnv*) & rsi (jclass/jobject) -> rdx,rcx,r8,r9 -> rdi,rsi,rdx,rcx
+                asm.emit(b'\x48\x89\xd7', 'mov rdi, rdx ; jni arg0')
+                asm.emit(b'\x48\x89\xce', 'mov rsi, rcx ; jni arg1')
+                asm.emit(b'\x4c\x89\xc2', 'mov rdx, r8  ; jni arg2')
+                asm.emit(b'\x4c\x89\xc9', 'mov rcx, r9  ; jni arg3')
+                asm.jmp(elbl)
+
+        code_bytes = asm.resolve(code_offset + len(asm.code))
+        exports_map = {ename: asm.labels[elbl] for ename, elbl in export_label_names.items()}
+        so_bytes, text_off = build_android_elf64_so(code_bytes, bytes(rodata), exports_map, arch='x86_64', soname=soname)
+        meta = {
+            'target': 'android-x86_64-so',
+            'abi': 'x86_64',
+            'exports': sorted(exports_map.keys()),
+            'text_off': text_off,
+            'code_bytes': code_bytes,
+            'rodata': rodata,
+            'asm_log': asm.asm_log,
+            'symbols': symbols,
+            'analysis': analysis,
+            'opt_stats': opt_stats,
+        }
+        return so_bytes, meta
+
     if win32_dll:
         from targets import emit_win32_runtime_helpers, get_win32_shim_iat_rvas, build_win32_pe_dll
         # Emit Win64 C ABI export wrappers for every defined subroutine
@@ -4553,6 +4626,8 @@ def main():
     input_file = None
     output_file = None
     target = 'linux-x86_64'
+    android_pkg = None
+    soname = None
     opt_level = 2
     flags = set()
     i = 0
@@ -4569,9 +4644,21 @@ def main():
             i += 1
         elif arg == '--target':
             if i + 1 >= len(args):
-                sys.stderr.write("Error: --target requires a target name (linux-x86_64, wasm32, windows-x86_64)\n")
+                sys.stderr.write("Error: --target requires a target name\n")
                 sys.exit(1)
             target = args[i + 1]
+            i += 2
+        elif arg == '--android-pkg':
+            if i + 1 >= len(args):
+                sys.stderr.write("Error: --android-pkg requires a Java/Kotlin class path (e.g. com.example.app.AxilNative)\n")
+                sys.exit(1)
+            android_pkg = args[i + 1]
+            i += 2
+        elif arg == '--soname':
+            if i + 1 >= len(args):
+                sys.stderr.write("Error: --soname requires a library name (e.g. libaxil.so)\n")
+                sys.exit(1)
+            soname = args[i + 1]
             i += 2
         elif arg.startswith('--'):
             flags.add(arg)
@@ -4621,6 +4708,22 @@ def main():
             binary_bytes, meta = compile_source(src, safe=('--safe' in flags), win32_pe=True, opt_level=opt_level)
         elif target == 'windows-x86_64-dll':
             binary_bytes, meta = compile_source(src, safe=('--safe' in flags), win32_dll=True, opt_level=opt_level)
+        elif target == 'android-x86_64-so':
+            lib_soname = soname or os.path.basename(output_file)
+            binary_bytes, meta = compile_source(
+                src, safe=('--safe' in flags), android_x86_64_so=True,
+                android_pkg=android_pkg, soname=lib_soname, opt_level=opt_level
+            )
+        elif target in ('android-arm64-so', 'android-arm64'):
+            from targets import compile_android_arm64
+            pmap = {}
+            for pm in re.finditer(r'#\s*@axil_params\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]+)', src):
+                pmap[pm.group(1)] = [p for p in pm.group(2).split(',') if p]
+            lib_soname = soname or os.path.basename(output_file)
+            binary_bytes, meta = compile_android_arm64(
+                lex(src), param_map=pmap, android_pkg=android_pkg,
+                soname=lib_soname, is_pie_exe=(target == 'android-arm64')
+            )
         elif target == 'wasm32':
             from targets import compile_wasm32
             binary_bytes, meta = compile_wasm32(lex(src))
