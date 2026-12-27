@@ -31,16 +31,16 @@ export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
     hashPath: '#/docs'
   },
   toolkit: {
-    title: 'Axil Toolkit — Zero-Python Multi-Target Native Compiler, Win64 DLL & Android 14–16 SDK',
+    title: 'Axil Toolkit — Zero-Python Multi-Target Compiler, Dalvik DEX, Direct APK & Win64 DLL',
     description:
-      'Use standalone 53.2 KB zero-Python axilc.exe to emit Linux ELF64, Windows .exe, and Android 14–16 Bionic .so binaries, run the 79-test 11-stage suite, and use axilpkg Gradle/Kotlin codegen, axilfmt, axillint, and LSP.',
+      'Use standalone 53.2 KB zero-Python axilc.exe to emit Linux ELF64, Windows .exe, and Android 14–16 Bionic .so, emit Dalvik classes.dex (--target android-dex), pack 16 KB-aligned APKs without Gradle, and run all 83 tests across 12 stages.',
     breadcrumbName: 'Toolkit',
     hashPath: '#/toolkit'
   },
   'whats-new': {
-    title: 'Axil Changelog — v3.0 (Stages 1–11), v2.0, v1.3, v1.2, v1.1 & v1.0',
+    title: 'Axil Changelog — v3.0 (Stages 1–12), v2.0, v1.3, v1.2, v1.1 & v1.0',
     description:
-      'Explore Axil compiler milestones across v3.0 (11-stage platform: zero-Python multi-target axilc.exe, up to 6.93× faster than Rust -O, Win64 .dll, Android 14–16 Bionic .so with ARM64 regalloc/FP/NEON/JNIEnv*/Gradle, 79/79 tests), v2.0, v1.3, v1.2, v1.1, and v1.0.',
+      'Explore Axil compiler milestones across v3.0 (12-stage platform: Dalvik classes.dex, direct pack-apk, zero-Python multi-target axilc.exe, up to 6.93× faster than Rust -O, Win64 .dll, Android 14–16 Bionic .so, 83/83 tests), v2.0, v1.3, v1.2, v1.1, and v1.0.',
     breadcrumbName: 'Changelog',
     hashPath: '#/whats-new'
   }

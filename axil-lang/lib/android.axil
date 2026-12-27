@@ -13,7 +13,7 @@
   MMAP:   222
 }
 
-# JNI Boolean / Status constants
+# JNI Boolean / Status & Android Logcat priority constants
 ::Jni {
   FALSE: 0,
   TRUE:  1,
@@ -21,18 +21,113 @@
   ERR:   -1
 }
 
-# Standard 64-bit JNINativeInterface vtable byte offsets (entry_index * 8)
-::JniEnv {
-  GetStringUTFChars:       1352,
-  ReleaseStringUTFChars:   1360,
-  GetArrayLength:          1368,
-  GetByteArrayElements:    1472,
-  ReleaseByteArrayElements: 1536,
-  GetDirectBufferAddress:  1832,
-  GetDirectBufferCapacity: 1840
+::AndroidLog {
+  DEBUG: 3,
+  INFO:  4,
+  WARN:  5,
+  ERROR: 6
 }
 
-# Direct JNI helpers (use inside ::fn(env, obj, ...) raw-JNI exports on arm64-v8a & x86_64)
+# Complete 64-bit JNINativeInterface vtable byte offsets (entry_index * 8)
+::JniEnv {
+  FindClass:                48,
+  ExceptionClear:           128,
+  NewGlobalRef:             168,
+  DeleteGlobalRef:          176,
+  DeleteLocalRef:           184,
+  NewObject:                224,
+  GetObjectClass:           248,
+  GetMethodID:              264,
+  CallObjectMethod:         272,
+  CallIntMethod:            392,
+  CallLongMethod:           416,
+  CallDoubleMethod:         464,
+  CallVoidMethod:           488,
+  GetStaticMethodID:        904,
+  CallStaticObjectMethod:   912,
+  CallStaticIntMethod:      1032,
+  CallStaticLongMethod:     1056,
+  CallStaticVoidMethod:     1128,
+  NewStringUTF:             1336,
+  GetStringUTFLength:       1344,
+  GetStringUTFChars:        1352,
+  ReleaseStringUTFChars:    1360,
+  GetArrayLength:           1368,
+  GetByteArrayElements:     1472,
+  ReleaseByteArrayElements: 1536,
+  ExceptionCheck:           1824,
+  GetDirectBufferAddress:   1832,
+  GetDirectBufferCapacity:  1840
+}
+
+# ---- Class & Method Lookup ----
+::jni_find_class(j_env, cname) [
+  j_env | [8 | + JniEnv.FindClass | [8 > _fn
+  302 | $$ (_fn, j_env, cname)
+]
+
+::jni_get_object_class(j_env, obj) [
+  j_env | [8 | + JniEnv.GetObjectClass | [8 > _fn
+  302 | $$ (_fn, j_env, obj)
+]
+
+::jni_get_method_id(j_env, cls, name, sig) [
+  j_env | [8 | + JniEnv.GetMethodID | [8 > _fn
+  302 | $$ (_fn, j_env, cls, name, sig)
+]
+
+::jni_get_static_method_id(j_env, cls, name, sig) [
+  j_env | [8 | + JniEnv.GetStaticMethodID | [8 > _fn
+  302 | $$ (_fn, j_env, cls, name, sig)
+]
+
+# ---- Method Invocation ----
+::jni_call_void_0(j_env, obj, mid) [
+  j_env | [8 | + JniEnv.CallVoidMethod | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid)
+]
+
+::jni_call_obj_0(j_env, obj, mid) [
+  j_env | [8 | + JniEnv.CallObjectMethod | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid)
+]
+
+::jni_call_int_0(j_env, obj, mid) [
+  j_env | [8 | + JniEnv.CallIntMethod | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid)
+]
+
+::jni_call_long_0(j_env, obj, mid) [
+  j_env | [8 | + JniEnv.CallLongMethod | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid)
+]
+
+::jni_call_static_obj_1(j_env, cls, mid, a1) [
+  j_env | [8 | + JniEnv.CallStaticObjectMethod | [8 > _fn
+  302 | $$ (_fn, j_env, cls, mid, a1)
+]
+
+# ---- Strings, Buffers, Arrays & Ref/Exception Lifecycle ----
+::jni_new_string_utf(j_env, cstr) [
+  j_env | [8 | + JniEnv.NewStringUTF | [8 > _fn
+  302 | $$ (_fn, j_env, cstr)
+]
+
+::jni_get_string_utf(j_env, j_str) [
+  j_env | [8 | + JniEnv.GetStringUTFChars | [8 > _fn
+  302 | $$ (_fn, j_env, j_str, 0)
+]
+
+::jni_get_string_len(j_env, j_str) [
+  j_env | [8 | + JniEnv.GetStringUTFLength | [8 > _fn
+  302 | $$ (_fn, j_env, j_str)
+]
+
+::jni_release_string_utf(j_env, j_str, chars) [
+  j_env | [8 | + JniEnv.ReleaseStringUTFChars | [8 > _fn
+  302 | $$ (_fn, j_env, j_str, chars)
+]
+
 ::jni_get_direct_buf_addr(j_env, j_buf) [
   j_env | [8 | + JniEnv.GetDirectBufferAddress | [8 > _fn
   302 | $$ (_fn, j_env, j_buf)
@@ -48,23 +143,51 @@
   302 | $$ (_fn, j_env, j_arr, 0)
 ]
 
-::jni_get_string_utf(j_env, j_str) [
-  j_env | [8 | + JniEnv.GetStringUTFChars | [8 > _fn
-  302 | $$ (_fn, j_env, j_str, 0)
+::jni_release_byte_array(j_env, j_arr, elems) [
+  j_env | [8 | + JniEnv.ReleaseByteArrayElements | [8 > _fn
+  302 | $$ (_fn, j_env, j_arr, elems, 0)
 ]
 
-# Fast arithmetic sum 1..n (O(1) formula, safe for JNI Long -> Long)
+::jni_delete_local_ref(j_env, ref) [
+  j_env | [8 | + JniEnv.DeleteLocalRef | [8 > _fn
+  302 | $$ (_fn, j_env, ref)
+]
+
+::jni_new_global_ref(j_env, ref) [
+  j_env | [8 | + JniEnv.NewGlobalRef | [8 > _fn
+  302 | $$ (_fn, j_env, ref)
+]
+
+::jni_delete_global_ref(j_env, ref) [
+  j_env | [8 | + JniEnv.DeleteGlobalRef | [8 > _fn
+  302 | $$ (_fn, j_env, ref)
+]
+
+::jni_exception_check(j_env) [
+  j_env | [8 | + JniEnv.ExceptionCheck | [8 > _fn
+  302 | $$ (_fn, j_env)
+]
+
+::jni_exception_clear(j_env) [
+  j_env | [8 | + JniEnv.ExceptionClear | [8 > _fn
+  302 | $$ (_fn, j_env)
+]
+
+# ---- Android Logcat Wrapper (pass __android_log_write fn_ptr from dlsym("liblog.so")) ----
+::android_log_write(fn_log_write, prio, tag, msg) [
+  302 | $$ (fn_log_write, prio, tag, msg)
+]
+
+# ---- Fast Native Math & String Helpers ----
 ::android_sum_to_n [
   > _an_n
   _an_n | + 1 | * _an_n | /+ 2
 ]
 
-# Clamp value x into [lo, hi] (branchless-friendly JNI helper)
 ::android_clamp(x, lo, hi) [
   x | ? [ < lo : lo | x | ? [ > hi : hi | x ] ]
 ]
 
-# Compute 32-bit FNV-1a hash over a native byte buffer (ptr, len)
 ::android_fnv1a(ptr, len) [
   2166136261 > _af_h
   ptr > _af_p
@@ -76,4 +199,40 @@
     _af_n | - 1 > _af_n
   ]
   _af_h
+]
+
+# Case-insensitive ASCII FNV-1a hash (folds 'A'..'Z' -> 'a'..'z' in one native pass)
+::android_fnv1a_lower(ptr, len) [
+  2166136261 > _al_h
+  ptr > _al_p
+  len > _al_n
+  _al_n | @ [ > 0 :
+    _al_p | [1 > _al_b
+    _al_b | ? [ >= 65 : _al_b | ? [ <= 90 : _al_b | + 32 > _al_b | _al_b ] | _al_b ]
+    _al_h | ^ _al_b | * 16777619 | & 0xFFFFFFFF > _al_h
+    _al_p | + 1 > _al_p
+    _al_n | - 1 > _al_n
+  ]
+  _al_h
+]
+
+# Substring search: returns 1 if needle[0..nlen) occurs in hay[0..hlen), else 0
+::android_str_contains(hay, hlen, ndl, nlen) [
+  0 > _sc_found
+  hlen | - nlen > _sc_lim
+  nlen | ? [ == 0 : { 1 > _sc_found | -1 > _sc_lim } | 0 ]
+  0 > _sc_i
+  _sc_i | @ [ <= _sc_lim :
+    1 > _sc_eq
+    0 > _sc_j
+    _sc_j | @ [ < nlen :
+      hay | + _sc_i | + _sc_j | [1 > _sc_c1
+      ndl | + _sc_j | [1 > _sc_c2
+      _sc_c1 | ? [ != _sc_c2 : { 0 > _sc_eq | nlen > _sc_j } | { _sc_j | + 1 > _sc_j } ]
+      _sc_j
+    ]
+    _sc_eq | ? [ == 1 : { 1 > _sc_found | _sc_lim | + 1 > _sc_i } | { _sc_i | + 1 > _sc_i } ]
+    _sc_i
+  ]
+  _sc_found
 ]

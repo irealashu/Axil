@@ -26,7 +26,8 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
     { stage: 'Stage 8 (Win64 Systems)', suite: 'test_stage8_windows_systems.py', scope: 'PE32+ DLL (--target windows-x86_64-dll), 12-arg direct FFI, [2/]2 + rep movsb + AVX2 UTF-16 pack, { } branch blocks, local scopes (4096 vars), [base+disp], GetCommandLineW UTF-8', count: '6 / 6', status: 'Pass' },
     { stage: 'Stage 9 (Android Native)', suite: 'test_stage9_android.py', scope: 'NDK-free Android arm64-v8a & x86_64 16 KB-aligned ET_DYN .so + automatic JNI trampolines, arm64 PIE CLI, lib/android.axil, axilpkg Gradle+Kotlin scaffolder', count: '6 / 6', status: 'Pass' },
     { stage: 'Stage 10 (Android 14–16 Pro)', suite: 'test_stage10_android_pro.py', scope: 'Bionic ELF64 section headers (e_shentsize=64), ARM64 x19–x25 regalloc + local scopes, f64 + NEON SIMD ([16/]16/+v/+vf), raw JNIEnv*/DirectBuffer FFI (blr x9), Gradle compileAxilNative + Kotlin codegen', count: '5 / 5', status: 'Pass' },
-    { stage: 'Stage 11 (Zero-Python Native)', suite: 'test_stage11_native_multitarget.py', scope: 'Pure-Axil axilc.exe directly emits working Windows PE32+ .exe, Android 14–16 Bionic .so, and W^X ELF64 (plus Stage 2 self-compiled PE emission)', count: '3 / 3', status: 'Pass' }
+    { stage: 'Stage 11 (Zero-Python Native)', suite: 'test_stage11_native_multitarget.py', scope: 'Pure-Axil axilc.exe directly emits working Windows PE32+ .exe, Android 14–16 Bionic .so, and W^X ELF64 (plus Stage 2 self-compiled PE emission)', count: '3 / 3', status: 'Pass' },
+    { stage: 'Stage 12 (Android DEX & APK)', suite: 'test_stage12_android_dex_and_minimal.py', scope: 'Native Dalvik classes.dex (--target android-dex), full JNIEnv* + Logcat + fnv1a_lower/str_contains, negative literals, rodata dedup, f64 JNI returns, axilpkg gen-java / android-minimal / zero-Gradle pack-apk', count: '4 / 4', status: 'Pass' }
   ];
 
   return (
@@ -82,8 +83,8 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
       {/* Verification Suite */}
       <div className="neu-raised rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between text-xs font-mono">
-          <h2 className="text-[#16202e] font-semibold">11-Stage Automated Test Suite (python -m unittest discover -s axil-lang/tests -v)</h2>
-          <span className="text-[#047857] font-semibold">79 / 79 passing</span>
+          <h2 className="text-[#16202e] font-semibold">12-Stage Automated Test Suite (python -m unittest discover -s axil-lang/tests -v)</h2>
+          <span className="text-[#047857] font-semibold">83 / 83 passing</span>
         </div>
 
         <div className="neu-inset rounded-xl overflow-x-auto">
@@ -123,7 +124,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <div><span className="text-sky-400">Stage 0 → ELF64:</span> python axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(51,175 B, W^X)</span></div>
           <div><span className="text-sky-400">Zero-Python Win:</span> ./axil-lang/bin/axilc.exe app.axil -o app.exe <span className="text-slate-400">(direct native PE32+ .exe)</span></div>
           <div><span className="text-sky-400">Zero-Python And:</span> ./axil-lang/bin/axilc.exe engine.axil -o libengine.so <span className="text-slate-400">(Android 14–16 Bionic .so)</span></div>
-          <div className="pt-1 text-emerald-300">Verified: stage2 == stage3 byte-for-byte fixed point across all 11 stages (79/79 tests)</div>
+          <div className="pt-1 text-emerald-300">Verified: stage2 == stage3 byte-for-byte fixed point across all 12 stages (83/83 tests)</div>
         </div>
       </div>
 
@@ -140,7 +141,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
 ├── bin/axilc.exe      # Native 53.2 KB zero-Python multi-target Windows compiler
 ├── lib/std.axil       # Reclaiming heap, Vec, HashMap, Mutex, UTF-8, Winsock
 ├── lib/android.axil   # Android ARM64 syscalls, JNI helpers & FNV-1a
-├── tests/             # 79 automated tests across Stages 1–11
+├── tests/             # 83 automated tests across Stages 1–12
 ├── tools/             # axilpkg.py (cli/mt/ffi/android), axilfmt, axillint, LSP
 ├── editors/vscode/    # VS Code TextMate syntax grammar
 ├── benchmarks/        # Reproducible benchmark harness
@@ -152,7 +153,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <h2 className="text-xs font-mono text-[#16202e] font-semibold">Compiler Flags &amp; Modes</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed space-y-1.5 overflow-x-auto">
             <div><span className="text-sky-400">-o &lt;binary&gt;</span>       Specify output executable or shared library path</div>
-            <div><span className="text-sky-400">--target &lt;t&gt;</span>      linux-x86_64 | windows-x86_64-native | windows-x86_64-dll | windows-x86_64 | android-arm64-so | android-x86_64-so | android-arm64 | darwin-arm64 | darwin-x86_64 | wasm32</div>
+            <div><span className="text-sky-400">--target &lt;t&gt;</span>      linux-x86_64 | windows-x86_64-native | windows-x86_64-dll | windows-x86_64 | android-arm64-so | android-x86_64-so | android-arm64 | android-dex | darwin-arm64 | darwin-x86_64 | wasm32</div>
             <div><span className="text-sky-400">--android-pkg</span>     Emit automatic Java_* JNI trampolines for Kotlin/Java</div>
             <div><span className="text-sky-400">-O0 / -O2</span>         Unoptimized differential baseline vs full optimizations</div>
             <div><span className="text-sky-400">--safe / --strict</span> Runtime ud2 traps + static borrow (&amp;/&amp;!), UAF &amp; div0 checks</div>

@@ -2535,6 +2535,10 @@ TARGET_REGISTRY = {
         'format': 'ELF64 PIE', 'arch': 'arm64', 'os': 'android', 'general_purpose': True,
         'validator': lambda d: validate_android_elf_so(d, arch='arm64', is_pie_exe=True),
     },
+    'android-dex': {
+        'format': 'Dalvik DEX (035)', 'arch': 'dalvik', 'os': 'android', 'general_purpose': True,
+        'validator': lambda d: validate_dex(d),
+    },
 }
 
 
@@ -3354,7 +3358,7 @@ def validate_android_elf_so(data, arch='arm64', is_pie_exe=False):
     }
 
 
-def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie_exe=False):
+def _compile_android_arm64_code(tokens, param_map=None, sig_map=None, android_pkg=None, is_pie_exe=False):
     """
     General-purpose AArch64 (ARM64) compiler for Android arm64-v8a:
       - Full arithmetic, [1/[2/[4/[8 & ]1/]2/]4/]8 memory apertures, ? [ ... ] with { ... }
@@ -3363,6 +3367,7 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
         (`Java_<pkg>_<method>`) shifting x2..x7 -> x0..x5.
     """
     param_map = param_map or {}
+    sig_map = sig_map or {}
     code = bytearray()
     rodata = bytearray()
     labels = {}
@@ -3796,14 +3801,30 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
             params = param_map.get(sname)
             if params:
                 for pidx, pname in enumerate(params):
-                    if pidx < 8 and pname in symbols:
+                    if pname not in symbols:
+                        continue
+                    if pidx < 8:
                         if pname in arm64_pinned:
                             pin = arm64_pinned[pname]
                             code.extend(struct.pack('<I', 0xAA0003E0 | (pidx << 16) | pin))  # mov x_pin, x_pidx
                         else:
                             _emit_stur_any(pidx, symbols[pname][0])
+                    else:
+                        # AAPCS64 stack arguments (>8 regs, or >6 JNI args): load from caller stack above saved regs
+                        stk_base_off = (80 if used_pins else 16) + (pidx - 8) * 8
+                        code.extend(_a64_mov_imm64(9, stk_base_off))
+                        code.extend(_a64_add_reg(9, 29, 9))
+                        code.extend(struct.pack('<I', 0xF9400129))  # ldr x9, [x9]
+                        if pname in arm64_pinned:
+                            pin = arm64_pinned[pname]
+                            code.extend(struct.pack('<I', 0xAA0003E0 | (9 << 16) | pin))
+                        else:
+                            _emit_stur_any(9, symbols[pname][0])
             fixups.append((len(code), 'bl', f'sub_{sname}'))
             code.extend(struct.pack('<I', 0xD503201F))
+            # If function returns f64, also move x0 -> d0 (AAPCS64 FP return register!)
+            if sig_map.get(sname, ([], 'i64'))[1] == 'f64':
+                code.extend(struct.pack('<I', 0x9E670000))  # fmov d0, x0
             if a64_frame <= 4080:
                 code.extend(_a64_add_imm(31, 31, a64_frame))
             else:
@@ -3901,9 +3922,9 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
     return bytes(code).ljust(rodata_base, b'\x00'), bytes(rodata), exports_map, symbols
 
 
-def compile_android_arm64(tokens, param_map=None, android_pkg=None, soname='libaxil.so', is_pie_exe=False):
+def compile_android_arm64(tokens, param_map=None, sig_map=None, android_pkg=None, soname='libaxil.so', is_pie_exe=False):
     code_bytes, rodata_bytes, exports_map, symbols = _compile_android_arm64_code(
-        tokens, param_map=param_map, android_pkg=android_pkg, is_pie_exe=is_pie_exe
+        tokens, param_map=param_map, sig_map=sig_map, android_pkg=android_pkg, is_pie_exe=is_pie_exe
     )
     so_bytes, text_off = build_android_elf64_so(
         code_bytes, rodata_bytes, exports_map, arch='arm64', soname=soname, is_pie_exe=is_pie_exe
@@ -3917,3 +3938,337 @@ def compile_android_arm64(tokens, param_map=None, android_pkg=None, soname='liba
         'size': len(so_bytes),
     }
     return so_bytes, meta
+
+
+# =============================================================================
+# Stage 12: Native Android Dalvik Executable Emitter (--target android-dex)
+# Emits a valid `classes.dex` (dex\n035\0) directly from `.axil` with ZERO
+# javac, ZERO kotlinc, and ZERO Android SDK — including `<clinit>()` calling
+# `System.loadLibrary(lib_name)` and typed `ACC_NATIVE` JNI declarations.
+# =============================================================================
+
+def _dex_uleb128(v):
+    out = bytearray()
+    while True:
+        b = v & 0x7F
+        v >>= 7
+        if v:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            break
+    return bytes(out)
+
+
+def _axil_type_to_jni(tname):
+    return {
+        'i64': 'J', 'long': 'J',
+        'i32': 'I', 'int': 'I',
+        'f64': 'D', 'double': 'D',
+        'f32': 'F', 'float': 'F',
+        'bool': 'Z',
+        'void': 'V',
+        'str': 'Ljava/lang/String;',
+        'buf': 'Ljava/nio/ByteBuffer;',
+        'arr': '[B',
+    }.get(tname, 'J')
+
+
+def _jni_shorty(desc):
+    return desc if len(desc) == 1 else 'L'
+
+
+def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_name='axil_engine'):
+    """
+    Compiles `.axil` subroutine signatures directly into a Dalvik Executable (`classes.dex`,
+    magic `dex\\n035\\0`) containing the JNI bridge class with `<clinit>()` calling
+    `java.lang.System.loadLibrary(lib_name)` and `public static native` declarations.
+    """
+    import re
+    import zlib
+    import hashlib
+
+    cls_desc = 'L' + android_pkg.replace('.', '/') + ';'
+
+    # Collect subroutine signatures (preferring @axil_sig from preprocess_source, fallback to regex)
+    sig_map = {}
+    for sm in re.finditer(r'#\s*@axil_sig\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]*)->([A-Za-z0-9_]+)', source_code):
+        sig_map[sm.group(1)] = ([p for p in sm.group(2).split(',') if p], sm.group(3))
+    param_names_map = {}
+    for pm in re.finditer(r'#\s*@axil_params\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]+)', source_code):
+        param_names_map[pm.group(1)] = [p for p in pm.group(2).split(',') if p]
+
+    native_methods = []  # list of (name, [jni_param_descs], jni_ret_desc)
+    seen = set()
+    for m in re.finditer(r'::([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(([^)]*)\))?\s*(?:->\s*([A-Za-z0-9_]+)\s*)?\[', source_code):
+        fn = m.group(1)
+        if fn.startswith('_') or fn in seen:
+            continue
+        seen.add(fn)
+        if fn in sig_map:
+            ptypes, rtype = sig_map[fn]
+            pnames = param_names_map.get(fn, [])
+            if pnames and pnames[0] == 'env':
+                ptypes = ptypes[2:]
+            jni_params = [_axil_type_to_jni(t) for t in ptypes]
+            jni_ret = _axil_type_to_jni(rtype)
+        elif m.group(2) is not None:
+            raw_p = [p.strip() for p in m.group(2).split(',') if p.strip()]
+            rtype = (m.group(3) or 'i64').strip()
+            pnames = []
+            ptypes = []
+            for rp in raw_p:
+                if ':' in rp:
+                    pn, pt = rp.split(':', 1)
+                    pnames.append(pn.strip()); ptypes.append(pt.strip())
+                else:
+                    pnames.append(rp); ptypes.append('i64')
+            if pnames and pnames[0] == 'env':
+                ptypes = ptypes[2:]
+            jni_params = [_axil_type_to_jni(t) for t in ptypes]
+            jni_ret = _axil_type_to_jni(rtype)
+        else:
+            jni_params = ['J']
+            jni_ret = 'J'
+        native_methods.append((fn, jni_params, jni_ret))
+
+    # Build strings, types, protos, methods
+    strings = {
+        cls_desc,
+        'Ljava/lang/Object;',
+        'Ljava/lang/System;',
+        'Ljava/lang/String;',
+        'V',
+        'VL',
+        '<clinit>',
+        'loadLibrary',
+        lib_name,
+    }
+    types = {cls_desc, 'Ljava/lang/Object;', 'Ljava/lang/System;', 'Ljava/lang/String;', 'V'}
+    # protos: set of (ret_desc, tuple(param_descs), shorty)
+    protos = {('V', (), 'V'), ('V', ('Ljava/lang/String;',), 'VL')}
+    for fn, jp, jr in native_methods:
+        strings.add(fn)
+        types.add(jr)
+        strings.add(jr)
+        for pd in jp:
+            types.add(pd)
+            strings.add(pd)
+        shorty = _jni_shorty(jr) + ''.join(_jni_shorty(pd) for pd in jp)
+        strings.add(shorty)
+        protos.add((jr, tuple(jp), shorty))
+
+    sorted_strings = sorted(strings, key=lambda s: s.encode('utf-8'))
+    str_idx = {s: i for i, s in enumerate(sorted_strings)}
+
+    sorted_types = sorted(types, key=lambda t: str_idx[t])
+    type_idx = {t: i for i, t in enumerate(sorted_types)}
+
+    sorted_protos = sorted(
+        protos,
+        key=lambda p: (type_idx[p[0]], tuple(type_idx[x] for x in p[1]))
+    )
+    proto_idx = {(p[0], p[1]): i for i, p in enumerate(sorted_protos)}
+
+    # Methods: System.loadLibrary, <clinit>, plus all native methods
+    method_tuples = [
+        ('Ljava/lang/System;', 'loadLibrary', ('V', ('Ljava/lang/String;',))),
+        (cls_desc, '<clinit>', ('V', ())),
+    ]
+    for fn, jp, jr in native_methods:
+        method_tuples.append((cls_desc, fn, (jr, tuple(jp))))
+
+    sorted_methods = sorted(
+        set(method_tuples),
+        key=lambda mt: (type_idx[mt[0]], str_idx[mt[1]], proto_idx[mt[2]])
+    )
+    method_idx = {mt: i for i, mt in enumerate(sorted_methods)}
+
+    # Calculate header & ID table offsets
+    HEADER_SIZE = 0x70
+    str_ids_off = HEADER_SIZE
+    type_ids_off = str_ids_off + len(sorted_strings) * 4
+    proto_ids_off = type_ids_off + len(sorted_types) * 4
+    method_ids_off = proto_ids_off + len(sorted_protos) * 12
+    class_defs_off = method_ids_off + len(sorted_methods) * 8
+    data_off = class_defs_off + 32  # 1 class_def (32 bytes)
+
+    data_buf = bytearray()
+
+    def _align_data(a):
+        while (data_off + len(data_buf)) % a != 0:
+            data_buf.append(0)
+
+    # 1. type_list items (4-byte aligned) for protos with parameters
+    type_list_offs = {}
+    type_list_start = None
+    type_list_count = 0
+    for ret_d, p_descs, _shorty in sorted_protos:
+        if p_descs:
+            _align_data(4)
+            off = data_off + len(data_buf)
+            if type_list_start is None:
+                type_list_start = off
+            type_list_count += 1
+            type_list_offs[(ret_d, p_descs)] = off
+            data_buf.extend(struct.pack('<I', len(p_descs)))
+            for pd in p_descs:
+                data_buf.extend(struct.pack('<H', type_idx[pd]))
+
+    # 2. code_item for <clinit>() (4-byte aligned):
+    #    const-string v0, lib_name; invoke-static {v0}, System.loadLibrary; return-void
+    _align_data(4)
+    clinit_code_off = data_off + len(data_buf)
+    lib_sidx = str_idx[lib_name]
+    loadlib_midx = method_idx[('Ljava/lang/System;', 'loadLibrary', ('V', ('Ljava/lang/String;',)))]
+    insns = struct.pack('<HHHHHH', 0x001A, lib_sidx, 0x1071, loadlib_midx, 0x0000, 0x000E)
+    data_buf.extend(struct.pack('<HHHHII', 1, 0, 1, 0, 0, len(insns) // 2))
+    data_buf.extend(insns)
+
+    # 3. string_data_item section
+    str_data_start = data_off + len(data_buf)
+    str_data_offs = []
+    for s in sorted_strings:
+        str_data_offs.append(data_off + len(data_buf))
+        b = s.encode('utf-8')
+        data_buf.extend(_dex_uleb128(len(s)))
+        data_buf.extend(b)
+        data_buf.append(0)
+
+    # 4. class_data_item (direct_methods: <clinit> + all static native methods, sorted by method_idx!)
+    class_data_off = data_off + len(data_buf)
+    direct_methods = [
+        (method_idx[(cls_desc, '<clinit>', ('V', ()))], 0x10008, clinit_code_off)  # ACC_STATIC | ACC_CONSTRUCTOR
+    ]
+    for fn, jp, jr in native_methods:
+        mid = method_idx[(cls_desc, fn, (jr, tuple(jp)))]
+        direct_methods.append((mid, 0x0109, 0))  # ACC_PUBLIC | ACC_STATIC | ACC_NATIVE
+    direct_methods.sort(key=lambda x: x[0])
+
+    data_buf.extend(_dex_uleb128(0))  # static_fields_size
+    data_buf.extend(_dex_uleb128(0))  # instance_fields_size
+    data_buf.extend(_dex_uleb128(len(direct_methods)))  # direct_methods_size
+    data_buf.extend(_dex_uleb128(0))  # virtual_methods_size
+    prev_mid = 0
+    for mid, acc, coff in direct_methods:
+        data_buf.extend(_dex_uleb128(mid - prev_mid))
+        data_buf.extend(_dex_uleb128(acc))
+        data_buf.extend(_dex_uleb128(coff))
+        prev_mid = mid
+
+    # 5. map_list (4-byte aligned)
+    _align_data(4)
+    map_off = data_off + len(data_buf)
+    map_items = [
+        (0x0000, 1, 0),
+        (0x0001, len(sorted_strings), str_ids_off),
+        (0x0002, len(sorted_types), type_ids_off),
+        (0x0003, len(sorted_protos), proto_ids_off),
+        (0x0005, len(sorted_methods), method_ids_off),
+        (0x0006, 1, class_defs_off),
+    ]
+    if type_list_count:
+        map_items.append((0x1001, type_list_count, type_list_start))
+    map_items.extend([
+        (0x2001, 1, clinit_code_off),
+        (0x2002, len(sorted_strings), str_data_start),
+        (0x2000, 1, class_data_off),
+        (0x1000, 1, map_off),
+    ])
+    data_buf.extend(struct.pack('<I', len(map_items)))
+    for mtype, mcnt, moff in map_items:
+        data_buf.extend(struct.pack('<HHII', mtype, 0, mcnt, moff))
+
+    # Assemble ID tables
+    str_ids = b''.join(struct.pack('<I', off) for off in str_data_offs)
+    type_ids = b''.join(struct.pack('<I', str_idx[t]) for t in sorted_types)
+    proto_ids = b''.join(
+        struct.pack('<III', str_idx[shorty], type_idx[ret_d], type_list_offs.get((ret_d, p_descs), 0))
+        for ret_d, p_descs, shorty in sorted_protos
+    )
+    method_ids = b''.join(
+        struct.pack('<HHI', type_idx[c_d], proto_idx[p_k], str_idx[m_n])
+        for c_d, m_n, p_k in sorted_methods
+    )
+    # class_def_item (32 bytes): public final class <cls_desc> extends java.lang.Object
+    class_def = struct.pack(
+        '<IIIIIIII',
+        type_idx[cls_desc],
+        0x0011,  # ACC_PUBLIC | ACC_FINAL
+        type_idx['Ljava/lang/Object;'],
+        0,       # interfaces_off
+        0xFFFFFFFF,  # NO_INDEX source_file_idx
+        0,       # annotations_off
+        class_data_off,
+        0,       # static_values_off
+    )
+
+    body = str_ids + type_ids + proto_ids + method_ids + class_def + bytes(data_buf)
+    file_size = HEADER_SIZE + len(body)
+    hdr_tail = struct.pack(
+        '<IIIIIIIIIIIIIIIIIIII',
+        file_size, HEADER_SIZE, 0x12345678,
+        0, 0, map_off,
+        len(sorted_strings), str_ids_off,
+        len(sorted_types), type_ids_off,
+        len(sorted_protos), proto_ids_off,
+        0, 0,
+        len(sorted_methods), method_ids_off,
+        1, class_defs_off,
+        len(data_buf), data_off,
+    )
+    sha1 = hashlib.sha1(hdr_tail + body).digest()
+    checksum = zlib.adler32(sha1 + hdr_tail + body) & 0xFFFFFFFF
+    dex_bytes = b'dex\n035\x00' + struct.pack('<I', checksum) + sha1 + hdr_tail + body
+    meta = {
+        'target': 'android-dex',
+        'class': android_pkg,
+        'lib_name': lib_name,
+        'methods': [m[0] for m in native_methods],
+        'size': len(dex_bytes),
+    }
+    return dex_bytes, meta
+
+
+def validate_dex(data):
+    """Independently validates a Dalvik Executable (`classes.dex`, `dex\\n035\\0`)."""
+    import zlib
+    import hashlib
+    if len(data) < 112 or data[:8] != b'dex\n035\x00':
+        raise ValueError("Invalid DEX magic (expected dex\\n035\\0)")
+    checksum = struct.unpack_from('<I', data, 8)[0]
+    expected_ck = zlib.adler32(data[12:]) & 0xFFFFFFFF
+    if checksum != expected_ck:
+        raise ValueError(f"DEX Adler-32 checksum mismatch: got 0x{checksum:08x}, expected 0x{expected_ck:08x}")
+    sig = data[12:32]
+    expected_sig = hashlib.sha1(data[32:]).digest()
+    if sig != expected_sig:
+        raise ValueError("DEX SHA-1 signature mismatch")
+    file_size, hdr_size, endian = struct.unpack_from('<III', data, 32)
+    if file_size != len(data) or hdr_size != 0x70 or endian != 0x12345678:
+        raise ValueError(f"Invalid DEX header fields: file_size={file_size}, hdr_size={hdr_size}, endian=0x{endian:x}")
+    str_cnt, str_off, typ_cnt, typ_off, pro_cnt, pro_off = struct.unpack_from('<IIIIII', data, 56)
+    met_cnt, met_off, cls_cnt, cls_off = struct.unpack_from('<IIII', data, 88)
+    if cls_cnt < 1 or met_cnt < 1 or str_cnt < 1:
+        raise ValueError("DEX missing required classes/methods/strings")
+
+    # Decode strings and verify strict lexicographical sort order (required by ART dex2oat!)
+    strings = []
+    for i in range(str_cnt):
+        s_off = struct.unpack_from('<I', data, str_off + i * 4)[0]
+        p = s_off
+        while data[p] & 0x80:
+            p += 1
+        p += 1
+        end = data.index(b'\x00', p)
+        strings.append(data[p:end].decode('utf-8'))
+    if strings != sorted(strings, key=lambda s: s.encode('utf-8')):
+        raise ValueError("DEX string_ids not sorted lexicographically")
+
+    return {
+        'format': 'Dalvik DEX (035)',
+        'file_size': file_size,
+        'strings': strings,
+        'class_count': cls_cnt,
+        'method_count': met_cnt,
+    }

@@ -485,8 +485,8 @@ TWO_CHAR_OPS = {
 }
 
 NEGATIVE_ALLOWED_PREV = {
-    'NEWLINE', ':', '[', '|', 'CMP', '>', '+', '-', '*', '/', '%',
-    '&', '^', '||', '<<', '>>', '**', '(', ','
+    'NEWLINE', ':', '[', ']', '{', '}', '|', 'CMP', '>', '+', '-', '*', '/', '%',
+    '/+', '%+', '+f', '-f', '*f', '/f', '&', '^', '||', '<<', '>>', '**', '(', ','
 }
 
 
@@ -618,17 +618,36 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
         if mono_defs:
             expanded = ''.join(mono_defs) + expanded
 
-    # 2b. Desugar multi-argument subroutines `::fn(a, b, c) [ ... ]` and calls `-> fn(x, y, z)`
+    # 2b. Desugar multi-argument subroutines `::fn(a[:type], b[:type]) [-> ret] [ ... ]` and calls `-> fn(x, y)`
     multi_arg_subs = {}
 
     def _collect_multi_sub(m):
         fn_name = m.group(1)
-        params = [p.strip() for p in m.group(2).split(',') if p.strip()]
+        raw_params = [p.strip() for p in m.group(2).split(',') if p.strip()]
+        ret_type = (m.group(3) or 'i64').strip()
+        params = []
+        ptypes = []
+        for rp in raw_params:
+            if ':' in rp:
+                pn, pt = rp.split(':', 1)
+                params.append(pn.strip())
+                ptypes.append(pt.strip())
+            else:
+                params.append(rp)
+                ptypes.append('i64')
         multi_arg_subs[fn_name] = params
         decls = ' ; '.join(f'0 > {p}' for p in params)
-        return f'# @axil_params {fn_name}:{",".join(params)}\n{decls}\n::{fn_name} ['
+        return (
+            f'# @axil_params {fn_name}:{",".join(params)}\n'
+            f'# @axil_sig {fn_name}:{",".join(ptypes)}->{ret_type}\n'
+            f'{decls}\n::{fn_name} ['
+        )
 
-    expanded = re.sub(r'::([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]+)\)\s*\[', _collect_multi_sub, expanded)
+    expanded = re.sub(
+        r'::([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]+)\)\s*(?:->\s*([A-Za-z0-9_]+)\s*)?\[',
+        _collect_multi_sub,
+        expanded,
+    )
 
     if multi_arg_subs:
         def _expand_multi_call(m):
@@ -1604,9 +1623,12 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
         win32_pe = True
     is_shared_lib = win32_dll or android_x86_64_so
     dll_param_map = {}
+    dll_sig_map = {}
     if is_shared_lib:
         for pm in re.finditer(r'#\s*@axil_params\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]+)', source_code):
             dll_param_map[pm.group(1)] = [p for p in pm.group(2).split(',') if p]
+        for sm in re.finditer(r'#\s*@axil_sig\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]*)->([A-Za-z0-9_]+)', source_code):
+            dll_sig_map[sm.group(1)] = ([p for p in sm.group(2).split(',') if p], sm.group(3))
     tokens = lex(source_code)
     if len(tokens) > MAX_TOKENS:
         raise ValueError(f"Token count ({len(tokens)}) exceeds compiler limit ({MAX_TOKENS})")
@@ -1644,12 +1666,16 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
     code_offset = 0x1000 if win32_pe else 192
     asm = Assembler(base_vaddr=0x400000, code_offset=code_offset, win32_pe=win32_pe)
     rodata = bytearray()
+    rodata_cache = {}
 
     def add_rodata_string(s_bytes):
+        if s_bytes in rodata_cache:
+            return rodata_cache[s_bytes]
         off = len(rodata)
         rodata.extend(struct.pack('<Q', len(s_bytes)))
         rodata.extend(s_bytes)
         rodata.append(0)  # NUL terminator for C-string syscall compatibility
+        rodata_cache[s_bytes] = off
         return off
 
     symbols = {
@@ -4428,6 +4454,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             else:
                 asm.emit(b'\x48\x89\xf8', 'mov rax, rdi ; arg0 -> ACC')
             asm.call(f'sub_{sname}')
+            if dll_sig_map.get(sname, ([], 'i64'))[1] == 'f64':
+                asm.emit(b'\x66\x48\x0f\x6e\xc0', 'movq xmm0, rax ; SysV f64 return')
             asm.emit(b'\x48\x89\xec', 'mov rsp, rbp')
             asm.emit(b'\x41\x5f\x41\x5e\x41\x5d\x41\x5c\x5d\x5b\xc3', 'pop callee-saved; ret')
 
@@ -4505,6 +4533,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             else:
                 asm.emit(b'\x48\x89\xc8', 'mov rax, rcx ; arg0 -> ACC')
             asm.call(f'sub_{sname}')
+            if dll_sig_map.get(sname, ([], 'i64'))[1] == 'f64':
+                asm.emit(b'\x66\x48\x0f\x6e\xc0', 'movq xmm0, rax ; SysV f64 return')
             asm.emit(b'\x48\x89\xec', 'mov rsp, rbp')
             asm.emit(b'\x41\x5f\x41\x5e\x41\x5d\x41\x5c\x5f\x5e\x5d\x5b\xc3', 'pop callee-saved; ret')
 
@@ -4773,15 +4803,24 @@ def main():
         elif target in ('android-arm64-so', 'android-arm64'):
             from targets import compile_android_arm64
             pmap = {}
+            smap = {}
             for pm in re.finditer(r'#\s*@axil_params\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]+)', src):
                 pmap[pm.group(1)] = [p for p in pm.group(2).split(',') if p]
+            for sm in re.finditer(r'#\s*@axil_sig\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]*)->([A-Za-z0-9_]+)', src):
+                smap[sm.group(1)] = ([p for p in sm.group(2).split(',') if p], sm.group(3))
             arm_tokens = scope_subroutine_locals(lex(src))
             if opt_level >= 2:
                 arm_tokens = fold_constant_tokens(arm_tokens)
             lib_soname = soname or os.path.basename(output_file)
             binary_bytes, meta = compile_android_arm64(
-                arm_tokens, param_map=pmap, android_pkg=android_pkg,
+                arm_tokens, param_map=pmap, sig_map=smap, android_pkg=android_pkg,
                 soname=lib_soname, is_pie_exe=(target == 'android-arm64')
+            )
+        elif target == 'android-dex':
+            from targets import compile_android_dex
+            lib_name = (soname or 'axil_engine').removeprefix('lib').removesuffix('.so')
+            binary_bytes, meta = compile_android_dex(
+                src, android_pkg=android_pkg or 'com.axil.app.AxilNative', lib_name=lib_name
             )
         elif target == 'wasm32':
             from targets import compile_wasm32

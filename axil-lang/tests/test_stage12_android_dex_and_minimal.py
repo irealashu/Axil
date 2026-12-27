@@ -1,0 +1,201 @@
+"""Stage 12 — Zero-Bloat Android DEX, Direct APK Packager, Full JNIEnv* & Compiler Fixes.
+
+Tests:
+  1. --target android-dex (native Dalvik classes.dex, dex\\n035\\0, Adler-32, SHA-1, <clinit> System.loadLibrary, typed native methods)
+  2. Full JNIEnv* framework bridge in lib/android.axil + fast native android_fnv1a_lower & android_str_contains
+  3. Negative integer literals (-1 > x after { / ] / start), rodata string dedup, and f64 JNI returns (fmov d0,x0 / movq xmm0,rax)
+  4. axilpkg new --template android-minimal (pure Java, Android 15/16 WindowInsets & Predictive Back, R8, ABI splits) + direct `pack-apk` (16 KB-aligned .apk without Gradle!)
+"""
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+from helpers import run_differential_o0_o2, axilc, ROOT_DIR
+
+sys.path.insert(0, os.path.join(ROOT_DIR, 'src'))
+import targets  # noqa: E402
+
+AXILC_PY = os.path.join(ROOT_DIR, 'src', 'axilc.py')
+AXILPKG_PY = os.path.join(ROOT_DIR, 'tools', 'axilpkg.py')
+
+
+class TestAndroidDexAndMinimal(unittest.TestCase):
+    def test_1_native_android_dex_target_and_validator(self):
+        src = """
+        ::fastAdd(a: i64, b: i64) -> i64 [ a | + b ]
+        ::hdrGain(x: f64, g: f64) -> f64 [ x | *f g ]
+        ::processBuf(env, obj, buf: buf, n: i32) -> i64 [ n ]
+        """
+        with tempfile.TemporaryDirectory() as td:
+            sp = os.path.join(td, 'app.axil')
+            dex_p = os.path.join(td, 'classes.dex')
+            with open(sp, 'w', encoding='utf-8') as f:
+                f.write(src)
+            res = subprocess.run(
+                [
+                    sys.executable, AXILC_PY, sp, '-o', dex_p,
+                    '--target', 'android-dex',
+                    '--android-pkg', 'com.axil.demo.AxilBridge',
+                    '--soname', 'libaxil_demo.so',
+                ],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            with open(dex_p, 'rb') as f:
+                dex_bytes = f.read()
+            info = targets.validate_dex(dex_bytes)
+            self.assertEqual(info['format'], 'Dalvik DEX (035)')
+            self.assertLess(info['file_size'], 1024)
+            self.assertIn('Lcom/axil/demo/AxilBridge;', info['strings'])
+            self.assertIn('axil_demo', info['strings'])
+            self.assertIn('loadLibrary', info['strings'])
+            self.assertIn('fastAdd', info['strings'])
+            self.assertIn('hdrGain', info['strings'])
+            self.assertIn('processBuf', info['strings'])
+            self.assertIn('Ljava/nio/ByteBuffer;', info['strings'])
+            self.assertIn('DDD', info['strings'])  # (DD)D shorty for hdrGain
+
+    def test_2_full_jnienv_bridge_and_fast_string_helpers(self):
+        # 1. Test android_fnv1a_lower and android_str_contains differentially (-O0 vs -O2)
+        src_str = """
+        << "lib/android.axil"
+        0x518000 > s1
+        65 | ]1 s1
+        s1 | + 1 > p1 ; 120 | ]1 p1
+        s1 | + 2 > p2 ; 73 | ]1 p2
+        s1 | + 3 > p3 ; 108 | ]1 p3
+
+        0x518020 > s2
+        97 | ]1 s2
+        s2 | + 1 > q1 ; 120 | ]1 q1
+        s2 | + 2 > q2 ; 105 | ]1 q2
+        s2 | + 3 > q3 ; 108 | ]1 q3
+
+        -> android_fnv1a_lower(s1, 4) > h1
+        -> android_fnv1a(s2, 4) > h2
+        h1 | ? [ == h2 : 1 | 0 ] | $
+
+        0x518040 > ndl
+        120 | ]1 ndl
+        ndl | + 1 > n1 ; 105 | ]1 n1
+        -> android_str_contains(s2, 4, ndl, 2) | $
+        90 | ]1 ndl
+        -> android_str_contains(s2, 4, ndl, 2) | $
+        """
+        pre = axilc.preprocess_source(src_str, ROOT_DIR)
+        run_differential_o0_o2(self, pre, "1\n1\n0\n")
+
+        # 2. Compile full JNIEnv* framework calls on both arm64-v8a and x86_64
+        src_jni = """
+        << "lib/android.axil"
+        ::callJavaBridge(env, obj, jstr, fn_log) [
+          -> jni_get_string_utf(env, jstr) > cstr
+          -> android_log_write(fn_log, AndroidLog.INFO, "Axil", cstr)
+          -> jni_release_string_utf(env, jstr, cstr)
+          -> jni_exception_check(env) | ? [ != 0 : -> jni_exception_clear(env) | 0 ]
+          0
+        ]
+        """
+        with tempfile.TemporaryDirectory() as td:
+            sp = os.path.join(td, 'jfull.axil')
+            with open(sp, 'w', encoding='utf-8') as f:
+                f.write(src_jni.replace('lib/android.axil', os.path.join(ROOT_DIR, 'lib', 'android.axil').replace('\\', '/')))
+            for tgt, arch in (('android-arm64-so', 'arm64'), ('android-x86_64-so', 'x86_64')):
+                so_p = os.path.join(td, f'libjfull_{arch}.so')
+                r = subprocess.run(
+                    [sys.executable, AXILC_PY, sp, '-o', so_p, '--target', tgt, '--android-pkg', 'com.axil.Full'],
+                    capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+                with open(so_p, 'rb') as f:
+                    info = targets.validate_android_elf_so(f.read(), arch=arch)
+                self.assertIn('Java_com_axil_Full_callJavaBridge', info['exports'])
+
+    def test_3_negative_literals_rodata_dedup_and_f64_jni_return(self):
+        # 1. Negative literals at expression start, after {, and after ]
+        src_neg = """
+        -1 > err
+        err | $
+        0 > flag
+        flag | ? [ == 0 : { -1 > err | err } | { 1 > err | err } ] | $
+        err | $
+        """
+        run_differential_o0_o2(self, src_neg, "-1\n-1\n-1\n")
+
+        # 2. Rodata string deduplication
+        src_dedup = '"duplicate_tag" | $\n"duplicate_tag" | $\n'
+        _, meta_d = axilc.compile_source(src_dedup, opt_level=2)
+        self.assertEqual(meta_d['rodata'].count(b'duplicate_tag'), 1)
+
+        # 3. f64 JNI return (fmov d0, x0 on ARM64; movq xmm0, rax on x86_64)
+        src_f64 = "::hdrGain(x: f64, g: f64) -> f64 [ x | *f g ]\n"
+        with tempfile.TemporaryDirectory() as td:
+            sp = os.path.join(td, 'f64.axil')
+            with open(sp, 'w', encoding='utf-8') as f:
+                f.write(src_f64)
+            arm_so = os.path.join(td, 'libf64_arm.so')
+            x64_so = os.path.join(td, 'libf64_x64.so')
+            subprocess.run([sys.executable, AXILC_PY, sp, '-o', arm_so, '--target', 'android-arm64-so'], check=True)
+            subprocess.run([sys.executable, AXILC_PY, sp, '-o', x64_so, '--target', 'android-x86_64-so'], check=True)
+            with open(arm_so, 'rb') as f:
+                self.assertIn(struct.pack('<I', 0x9E670000), f.read())  # fmov d0, x0
+            with open(x64_so, 'rb') as f:
+                self.assertIn(b'\x66\x48\x0f\x6e\xc0', f.read())        # movq xmm0, rax
+
+    def test_4_axilpkg_android_minimal_pure_java_and_direct_pack_apk(self):
+        with tempfile.TemporaryDirectory() as td:
+            app_dir = os.path.join(td, 'TinyAndroidApp')
+            r1 = subprocess.run(
+                [sys.executable, AXILPKG_PY, 'new', app_dir, '--template', 'android-minimal'],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+            # Verify pure-Java bridge (zero Kotlin!), R8 rules, WindowInsets & Predictive Back
+            java_bridge = os.path.join(app_dir, 'app', 'src', 'main', 'java', 'com', 'axil', 'app', 'AxilNative.java')
+            main_act = os.path.join(app_dir, 'app', 'src', 'main', 'java', 'com', 'axil', 'app', 'MainActivity.java')
+            r8_file = os.path.join(app_dir, 'app', 'proguard-rules.pro')
+            self.assertTrue(os.path.exists(java_bridge))
+            with open(java_bridge, 'r', encoding='utf-8') as f:
+                jb = f.read()
+            self.assertIn('public static native long fastAdd(long a, long b);', jb)
+            with open(main_act, 'r', encoding='utf-8') as f:
+                ma = f.read()
+            self.assertIn('WindowInsets.Type.systemBars()', ma)
+            self.assertIn('OnBackInvokedDispatcher', ma)
+            with open(r8_file, 'r', encoding='utf-8') as f:
+                self.assertIn('-repackageclasses ""', f.read())
+
+            # Zero-Gradle direct APK packager (`axilpkg pack-apk`)
+            r2 = subprocess.run(
+                [sys.executable, AXILPKG_PY, 'pack-apk', app_dir],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r2.returncode, 0, r2.stderr + r2.stdout)
+            apk_path = os.path.join(app_dir, 'target', 'TinyAndroidApp.apk')
+            self.assertTrue(os.path.exists(apk_path))
+            with zipfile.ZipFile(apk_path, 'r') as zf:
+                names = set(zf.namelist())
+                self.assertEqual(names, {
+                    'AndroidManifest.xml',
+                    'classes.dex',
+                    'lib/arm64-v8a/libaxil_engine.so',
+                    'lib/x86_64/libaxil_engine.so',
+                })
+                # Validate AXML header, DEX, and both 16 KB-aligned uncompressed .so files inside the APK!
+                self.assertEqual(struct.unpack_from('<H', zf.read('AndroidManifest.xml'), 0)[0], 0x0003)
+                targets.validate_dex(zf.read('classes.dex'))
+                targets.validate_android_elf_so(zf.read('lib/arm64-v8a/libaxil_engine.so'), arch='arm64')
+                targets.validate_android_elf_so(zf.read('lib/x86_64/libaxil_engine.so'), arch='x86_64')
+                for so_arc in ('lib/arm64-v8a/libaxil_engine.so', 'lib/x86_64/libaxil_engine.so'):
+                    zi = zf.getinfo(so_arc)
+                    self.assertEqual(zi.compress_type, zipfile.ZIP_STORED)
+                    data_off = zi.header_offset + 30 + len(so_arc.encode('utf-8')) + len(zi.extra)
+                    self.assertEqual(data_off % 0x4000, 0, f"{so_arc} not 16 KB aligned in APK: offset=0x{data_off:x}")
+
+
+if __name__ == '__main__':
+    unittest.main()

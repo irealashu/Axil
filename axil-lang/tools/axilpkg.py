@@ -2,8 +2,10 @@
 """axilpkg — Zero-dependency package manager, app scaffolder, builder & runner for Axil."""
 import os
 import re
+import struct
 import sys
 import subprocess
+import zipfile
 
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 AXILC_PY = os.path.join(ROOT_DIR, 'src', 'axilc.py')
@@ -205,16 +207,285 @@ def _scaffold_android_gradle(project_dir, proj_name, pkg_class='com.axil.app.Axi
         )
 
 
+def _parse_axil_signatures(entry_path):
+    """Parses `::fn(a[:type], ...) [-> ret] [` signatures from an .axil source file."""
+    with open(entry_path, 'r', encoding='utf-8') as f:
+        src = f.read()
+    sigs = []
+    for m in re.finditer(r'::([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(([^)]*)\))?\s*(?:->\s*([A-Za-z0-9_]+)\s*)?\[', src):
+        fn_name = m.group(1)
+        if fn_name.startswith('_'):
+            continue
+        raw_params = m.group(2)
+        ret_t = (m.group(3) or 'i64').strip()
+        if raw_params is not None:
+            raw_list = [p.strip() for p in raw_params.split(',') if p.strip()]
+            parsed = []
+            for rp in raw_list:
+                if ':' in rp:
+                    pn, pt = rp.split(':', 1)
+                    parsed.append((pn.strip(), pt.strip()))
+                else:
+                    pn = rp
+                    if 'buf' in pn.lower(): pt = 'buf'
+                    elif 'arr' in pn.lower(): pt = 'arr'
+                    elif 'str' in pn.lower(): pt = 'str'
+                    else: pt = 'i64'
+                    parsed.append((pn, pt))
+            if parsed and parsed[0][0] == 'env':
+                parsed = parsed[2:]
+            sigs.append((fn_name, parsed, ret_t))
+        else:
+            sigs.append((fn_name, [('x', 'i64')], ret_t))
+    return sigs
+
+
+def _scaffold_android_minimal(project_dir, proj_name, pkg_class='com.axil.app.AxilNative', lib_name='axil_engine'):
+    """Scaffolds a zero-Kotlin, Android 15/16 edge-to-edge + Predictive Back pure-Java ~56 KB app."""
+    pkg_name = '.'.join(pkg_class.split('.')[:-1])
+    cls_name = pkg_class.split('.')[-1]
+    java_dir = os.path.join(project_dir, 'app', 'src', 'main', 'java', *pkg_name.split('.'))
+    os.makedirs(java_dir, exist_ok=True)
+    os.makedirs(os.path.join(project_dir, 'app', 'src', 'main', 'jniLibs', 'arm64-v8a'), exist_ok=True)
+    os.makedirs(os.path.join(project_dir, 'app', 'src', 'main', 'jniLibs', 'x86_64'), exist_ok=True)
+
+    with open(os.path.join(project_dir, 'settings.gradle'), 'w', encoding='utf-8') as f:
+        f.write(
+            'pluginManagement { repositories { google(); mavenCentral() } }\n'
+            'dependencyResolutionManagement {\n'
+            '    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\n'
+            '    repositories { google(); mavenCentral() }\n'
+            '}\n'
+            f'rootProject.name = "{proj_name}"\n'
+            'include ":app"\n'
+        )
+    with open(os.path.join(project_dir, 'build.gradle'), 'w', encoding='utf-8') as f:
+        f.write('plugins { id "com.android.application" version "8.7.0" apply false }\n')
+    with open(os.path.join(project_dir, 'app', 'proguard-rules.pro'), 'w', encoding='utf-8') as f:
+        f.write(
+            '-repackageclasses ""\n'
+            '-allowaccessmodification\n'
+            f'-keep class {pkg_class} {{ *; }}\n'
+        )
+    with open(os.path.join(project_dir, 'app', 'build.gradle'), 'w', encoding='utf-8') as f:
+        f.write(
+            'plugins { id "com.android.application" }\n\n'
+            'android {\n'
+            f'    namespace "{pkg_name}"\n'
+            '    compileSdk 35\n'
+            '    defaultConfig {\n'
+            f'        applicationId "{pkg_name}"\n'
+            '        minSdk 24\n'
+            '        targetSdk 35\n'
+            '        versionCode 1\n'
+            '        versionName "1.0"\n'
+            '    }\n'
+            '    splits {\n'
+            '        abi {\n'
+            '            enable true\n'
+            '            reset()\n'
+            '            include "arm64-v8a", "x86_64"\n'
+            '            universalApk false\n'
+            '        }\n'
+            '    }\n'
+            '    buildTypes {\n'
+            '        release {\n'
+            '            minifyEnabled true\n'
+            '            shrinkResources true\n'
+            '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"\n'
+            '        }\n'
+            '    }\n'
+            '    packaging { resources { excludes += ["META-INF/**", "kotlin/**"] } }\n'
+            '}\n\n'
+            'tasks.register("compileAxilNative", Exec) {\n'
+            '    workingDir rootDir\n'
+            f'    commandLine "python", "{AXILC_PY.replace(os.sep, "/").replace("src/axilc.py", "tools/axilpkg.py")}", "build-android", "."\n'
+            '}\n'
+            'tasks.matching { it.name == "preBuild" }.configureEach { dependsOn "compileAxilNative" }\n'
+        )
+    with open(os.path.join(project_dir, 'app', 'src', 'main', 'AndroidManifest.xml'), 'w', encoding='utf-8') as f:
+        f.write(
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+            f'    <application android:label="{proj_name}" android:enableOnBackInvokedCallback="true">\n'
+            '        <activity android:name=".MainActivity" android:exported="true">\n'
+            '            <intent-filter>\n'
+            '                <action android:name="android.intent.action.MAIN" />\n'
+            '                <category android:name="android.intent.category.LAUNCHER" />\n'
+            '            </intent-filter>\n'
+            '        </activity>\n'
+            '    </application>\n'
+            '</manifest>\n'
+        )
+    with open(os.path.join(java_dir, 'MainActivity.java'), 'w', encoding='utf-8') as f:
+        f.write(
+            f'package {pkg_name};\n\n'
+            'import android.app.Activity;\n'
+            'import android.os.Build;\n'
+            'import android.os.Bundle;\n'
+            'import android.view.WindowInsets;\n'
+            'import android.widget.TextView;\n'
+            'import android.window.OnBackInvokedDispatcher;\n\n'
+            'public class MainActivity extends Activity {\n'
+            '    @Override\n'
+            '    protected void onCreate(Bundle savedInstanceState) {\n'
+            '        super.onCreate(savedInstanceState);\n'
+            '        TextView tv = new TextView(this);\n'
+            '        tv.setTextSize(20f);\n'
+            '        tv.setText("Axil Minimal Android 15/16 (Zero Kotlin)\\n\\n" +\n'
+            f'            "fastAdd(20, 22) = " + {cls_name}.fastAdd(20, 22) + "\\n" +\n'
+            f'            "fastSumToN(1000) = " + {cls_name}.fastSumToN(1000) + "\\n" +\n'
+            f'            "fastFib(40) = " + {cls_name}.fastFib(40));\n'
+            '        if (Build.VERSION.SDK_INT >= 30) {\n'
+            '            tv.setOnApplyWindowInsetsListener((v, insets) -> {\n'
+            '                var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());\n'
+            '                v.setPadding(bars.left + 48, bars.top + 48, bars.right + 48, bars.bottom + 48);\n'
+            '                return insets;\n'
+            '            });\n'
+            '        }\n'
+            '        if (Build.VERSION.SDK_INT >= 33) {\n'
+            '            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(\n'
+            '                OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> finish());\n'
+            '        }\n'
+            '        setContentView(tv);\n'
+            '    }\n'
+            '}\n'
+        )
+
+
+def cmd_gen_java(project_dir):
+    """Auto-generates pure-Java `AxilNative.java` (zero Kotlin stdlib -> ~56 KB APKs)."""
+    manifest_path = os.path.join(project_dir, 'axil.toml')
+    if not os.path.exists(manifest_path):
+        raise FileNotFoundError(f"No axil.toml found in {project_dir}")
+    cfg = parse_manifest(manifest_path)
+    entry = os.path.join(project_dir, cfg['entry'])
+    pkg_class = cfg.get('android_pkg', 'com.axil.app.AxilNative')
+    lib_name = cfg.get('android_lib', 'axil_engine')
+    pkg_name = '.'.join(pkg_class.split('.')[:-1])
+    cls_name = pkg_class.split('.')[-1]
+
+    jmap = {'i64': 'long', 'i32': 'int', 'f64': 'double', 'f32': 'float', 'bool': 'boolean', 'void': 'void', 'str': 'String', 'buf': 'ByteBuffer', 'arr': 'byte[]'}
+    sigs = _parse_axil_signatures(entry)
+    needs_bb = False
+    decls = []
+    for fn_name, params, ret_t in sigs:
+        jparams = []
+        for pn, pt in params:
+            jt = jmap.get(pt, 'long')
+            if jt == 'ByteBuffer':
+                needs_bb = True
+            jparams.append(f'{jt} {pn}')
+        jret = jmap.get(ret_t, 'long')
+        decls.append(f'    public static native {jret} {fn_name}({", ".join(jparams)});')
+
+    java_dir = os.path.join(project_dir, 'app', 'src', 'main', 'java', *pkg_name.split('.'))
+    os.makedirs(java_dir, exist_ok=True)
+    java_path = os.path.join(java_dir, f'{cls_name}.java')
+    imports = 'import java.nio.ByteBuffer;\n\n' if needs_bb else ''
+    body = (
+        f'// Auto-generated by axilpkg gen-java from {cfg["entry"]}\n'
+        f'package {pkg_name};\n\n'
+        f'{imports}'
+        f'public final class {cls_name} {{\n'
+        f'    static {{ System.loadLibrary("{lib_name}"); }}\n\n'
+        + '\n'.join(decls) + '\n'
+        '}\n'
+    )
+    with open(java_path, 'w', encoding='utf-8') as f:
+        f.write(body)
+    return java_path
+
+
+def _minimal_axml_manifest(pkg_name):
+    """Emits a minimal valid Android Binary XML (AXML) AndroidManifest.xml header."""
+    # ResChunk_header: type=0x0003 (RES_XML_TYPE), headerSize=8, size=total
+    # StringPool chunk with package name
+    sp_str = pkg_name.encode('utf-16-le') + b'\x00\x00'
+    sp_item = struct.pack('<H', len(pkg_name)) + sp_str
+    while len(sp_item) % 4 != 0:
+        sp_item += b'\x00'
+    sp_hdr_size = 28
+    sp_offsets = struct.pack('<I', 0)
+    strings_start = sp_hdr_size + 4
+    sp_total = strings_start + len(sp_item)
+    sp_chunk = struct.pack('<HHIIIIIII', 0x0001, sp_hdr_size, sp_total, 1, 0, 0, strings_start, 0, 0) + sp_offsets + sp_item
+    total = 8 + len(sp_chunk)
+    return struct.pack('<HHI', 0x0003, 8, total) + sp_chunk
+
+
+def cmd_pack_apk(project_dir, extra_flags=None):
+    """
+    Zero-Gradle direct APK packager: compiles arm64-v8a .so, x86_64 .so, and Dalvik
+    classes.dex (--target android-dex), and writes a 16 KB-aligned `.apk` archive!
+    """
+    manifest_path = os.path.join(project_dir, 'axil.toml')
+    if not os.path.exists(manifest_path):
+        raise FileNotFoundError(f"No axil.toml found in {project_dir}")
+    cfg = parse_manifest(manifest_path)
+    entry = os.path.join(project_dir, cfg['entry'])
+    android_pkg = cfg.get('android_pkg', 'com.axil.app.AxilNative')
+    pkg_name = '.'.join(android_pkg.split('.')[:-1])
+    lib_name = cfg.get('android_lib', 'axil_engine')
+    soname = f'lib{lib_name}.so'
+
+    so_paths = cmd_build_android(project_dir, extra_flags=extra_flags)
+    out_dir = os.path.join(project_dir, 'target')
+    os.makedirs(out_dir, exist_ok=True)
+    dex_path = os.path.join(out_dir, 'classes.dex')
+    res = subprocess.run(
+        [sys.executable, AXILC_PY, entry, '-o', dex_path, '--target', 'android-dex',
+         '--android-pkg', android_pkg, '--soname', soname],
+        capture_output=True, text=True,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(res.stderr or res.stdout)
+
+    apk_path = os.path.join(out_dir, f'{cfg["name"]}.apk')
+    with zipfile.ZipFile(apk_path, 'w') as zf:
+        zf.writestr('AndroidManifest.xml', _minimal_axml_manifest(pkg_name), compress_type=zipfile.ZIP_DEFLATED)
+        with open(dex_path, 'rb') as f:
+            zf.writestr('classes.dex', f.read(), compress_type=zipfile.ZIP_DEFLATED)
+        # Store native .so files uncompressed (ZIP_STORED) with 16 KB (0x4000) alignment padding
+        for abi, so_p in zip(('arm64-v8a', 'x86_64'), so_paths):
+            arcname = f'lib/{abi}/{soname}'
+            with open(so_p, 'rb') as f:
+                so_data = f.read()
+            cur_pos = zf.fp.tell()
+            # Local file header = 30 + len(arcname) + len(extra); pad extra so data starts at 16 KB boundary
+            base_data_off = cur_pos + 30 + len(arcname.encode('utf-8'))
+            pad = (0x4000 - (base_data_off % 0x4000)) % 0x4000
+            if pad and pad < 4:
+                pad += 0x4000
+            zi = zipfile.ZipInfo(arcname)
+            zi.compress_type = zipfile.ZIP_STORED
+            if pad:
+                zi.extra = struct.pack('<HH', 0xD935, pad - 4) + (b'\x00' * (pad - 4))
+            zf.writestr(zi, so_data)
+    return apk_path
+
+
 def cmd_init(project_dir, name=None, template='cli', target=None):
     os.makedirs(os.path.join(project_dir, 'src'), exist_ok=True)
     proj_name = name or os.path.basename(os.path.abspath(project_dir))
-    if template == 'android':
+    if template == 'android-minimal':
         default_tgt = target or 'android'
         manifest = (
             f'[package]\nname = "{proj_name}"\nversion = "0.1.0"\n'
             f'entry = "src/main.axil"\ntarget = "{default_tgt}"\n'
             f'android_pkg = "com.axil.app.AxilNative"\n'
-            f'android_lib = "axil_engine"\n\n[dependencies]\n'
+            f'android_lib = "axil_engine"\n'
+            f'android_lang = "java"\n\n[dependencies]\n'
+        )
+        _scaffold_android_minimal(project_dir, proj_name)
+    elif template == 'android':
+        default_tgt = target or 'android'
+        manifest = (
+            f'[package]\nname = "{proj_name}"\nversion = "0.1.0"\n'
+            f'entry = "src/main.axil"\ntarget = "{default_tgt}"\n'
+            f'android_pkg = "com.axil.app.AxilNative"\n'
+            f'android_lib = "axil_engine"\n'
+            f'android_lang = "kotlin"\n\n[dependencies]\n'
         )
         _scaffold_android_gradle(project_dir, proj_name)
     else:
@@ -227,9 +498,12 @@ def cmd_init(project_dir, name=None, template='cli', target=None):
         f.write(manifest)
     main_axil = os.path.join(project_dir, 'src', 'main.axil')
     if not os.path.exists(main_axil):
-        body = TEMPLATES.get(template, TEMPLATES['cli']).format(name=proj_name)
+        tmpl_key = 'android' if template == 'android-minimal' else template
+        body = TEMPLATES.get(tmpl_key, TEMPLATES['cli']).format(name=proj_name)
         with open(main_axil, 'w', encoding='utf-8') as f:
             f.write(body)
+    if template == 'android-minimal':
+        cmd_gen_java(project_dir)
     return os.path.join(project_dir, 'axil.toml')
 
 
@@ -321,7 +595,10 @@ def cmd_build_android(project_dir, extra_flags=None):
         if res.returncode != 0:
             raise RuntimeError(res.stderr or res.stdout)
         outputs.append(out_so)
-    cmd_gen_kotlin(project_dir)
+    if cfg.get('android_lang', 'kotlin') == 'java':
+        cmd_gen_java(project_dir)
+    else:
+        cmd_gen_kotlin(project_dir)
     return outputs
 
 
@@ -371,7 +648,7 @@ def main():
     args = sys.argv[1:]
     if not args or args[0] in ('-h', '--help'):
         print("axilpkg — Axil Package Manager, App Scaffolder & Runner")
-        print("Usage: python axilpkg.py <init|new|build|build-android|run|test> [dir] [--template cli|mt|ffi|android] [--target t]")
+        print("Usage: python axilpkg.py <init|new|build|build-android|gen-kotlin|gen-java|pack-apk|run|test> [dir] [--template cli|mt|ffi|android|android-minimal] [--target t]")
         sys.exit(0)
     sub = args[0]
     pdir = '.'
@@ -399,6 +676,12 @@ def main():
     elif sub == 'gen-kotlin':
         kt = cmd_gen_kotlin(pdir)
         print(f"Generated {kt}")
+    elif sub == 'gen-java':
+        jv = cmd_gen_java(pdir)
+        print(f"Generated {jv}")
+    elif sub == 'pack-apk':
+        apk = cmd_pack_apk(pdir)
+        print(f"Packed {apk}")
     elif sub == 'run':
         rc, out, err = cmd_run(pdir, target_override=tgt)
         if out: sys.stdout.write(out)

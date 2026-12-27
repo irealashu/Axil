@@ -26,7 +26,7 @@ const FAQ_ITEMS = [
   {
     question: 'What platforms, security controls, and developer tools are included in v3.0?',
     answer:
-      'v3.0 supports 10 targets (Linux ELF64, Windows .exe & .dll, Android 14–16 Bionic-compliant arm64-v8a/x86_64 .so with x19–x25 regalloc, FP/NEON, raw JNIEnv*/DirectBuffer FFI & Gradle/Kotlin codegen, macOS arm64/x86_64 Mach-O, WASM+WASI), a zero-Python self-hosted axilc.exe that directly emits Linux ELF64, Windows .exe, and Android 14–16 .so binaries, strict W^X segments, static borrow/UAF checking, 79 automated tests across 11 stages, axilpkg, axilfmt, axillint, LSP, and VS Code grammar.'
+      'v3.0 supports 11 targets (Linux ELF64, Windows .exe & .dll, Android 14–16 Bionic arm64-v8a/x86_64 .so + arm64 PIE + native Dalvik classes.dex, macOS arm64/x86_64 Mach-O, WASM+WASI), a zero-Python self-hosted axilc.exe that directly emits Linux ELF64, Windows .exe, and Android .so binaries, full JNIEnv* & direct 16 KB-aligned pack-apk, strict W^X, static borrow/UAF checks, 83 automated tests across 12 stages, axilpkg, axilfmt, axillint, LSP, and VS Code grammar.'
   }
 ];
 
@@ -44,7 +44,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Hero */}
       <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v3.0 · 11-Stage Verified (79/79 Tests) · Zero-Python Native Multi-Target axilc.exe · Linux · Windows · Android 14–16 · macOS · WASM
+          v3.0 · 12-Stage Verified (83/83 Tests) · 11 Targets · Zero-Python axilc.exe · Dalvik DEX & Direct APK · Linux · Windows · Android · macOS · WASM
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -119,16 +119,16 @@ export function HomePage({ onNavigate }: HomePageProps) {
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
-            <h3 className="text-sm font-bold text-[#16202e]">W^X Security &amp; 10 Verified Targets</h3>
+            <h3 className="text-sm font-bold text-[#16202e]">W^X Security &amp; 11 Verified Targets</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Separate <code className="font-mono text-[#16202e]">R-X</code> / <code className="font-mono text-[#16202e]">RW-</code> segments (zero RWX), Windows <code className="font-mono text-[#16202e]">.exe</code> &amp; <code className="font-mono text-[#16202e]">.dll</code>, NDK-free Android <code className="font-mono text-[#16202e]">arm64-v8a</code>/<code className="font-mono text-[#16202e]">x86_64</code> JNI <code className="font-mono text-[#16202e]">.so</code>, SHA-256 Mach-O, WASM+WASI, plus static borrow/UAF checks.
+              Separate <code className="font-mono text-[#16202e]">R-X</code> / <code className="font-mono text-[#16202e]">RW-</code> segments (zero RWX), Windows <code className="font-mono text-[#16202e]">.exe</code> &amp; <code className="font-mono text-[#16202e]">.dll</code>, Android <code className="font-mono text-[#16202e]">arm64-v8a</code>/<code className="font-mono text-[#16202e]">x86_64</code> <code className="font-mono text-[#16202e]">.so</code> + native Dalvik <code className="font-mono text-[#16202e]">classes.dex</code>, SHA-256 Mach-O, WASM+WASI, and static borrow/UAF checks.
             </p>
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
             <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting &amp; Complete App Platform</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Native 53.2 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code> directly compiles Linux ELF64, Windows <code className="font-mono text-[#16202e]">.exe</code>, and Android 14–16 <code className="font-mono text-[#16202e]">.so</code> binaries and bootstraps <code className="font-mono text-[#16202e]">stage2 == stage3</code> bit-for-bit, backed by 79 automated tests, <code className="font-mono text-[#16202e]">axilpkg</code>, <code className="font-mono text-[#16202e]">axilfmt</code>, <code className="font-mono text-[#16202e]">axillint</code>, and LSP.
+              Native 53.2 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code> directly compiles Linux ELF64, Windows <code className="font-mono text-[#16202e]">.exe</code>, and Android 14–16 <code className="font-mono text-[#16202e]">.so</code> binaries and bootstraps <code className="font-mono text-[#16202e]">stage2 == stage3</code> bit-for-bit, backed by 83 automated tests, <code className="font-mono text-[#16202e]">axilpkg pack-apk</code>, <code className="font-mono text-[#16202e]">axilfmt</code>, <code className="font-mono text-[#16202e]">axillint</code>, and LSP.
             </p>
           </article>
         </div>
