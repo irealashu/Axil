@@ -16,7 +16,7 @@ const FAQ_ITEMS = [
   {
     question: 'How does Axil compile native binaries without GCC, LLVM, NDK, or a linker?',
     answer:
-      'Axil lowers source code into a verified 32-bit Linear Stream IR, runs optimizing passes (11-GPR Chaitin register allocation, SCEV, 8× AVX2, cmovcc, GPR-SROA, SPCDD, and middle-end constant folding), and emits standalone Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 16 KB-aligned ET_DYN .so (arm64-v8a & x86_64 with automatic JNI trampolines), macOS Mach-O 64-bit, or WASM+WASI binaries directly to disk.'
+      'Axil lowers source code into a verified 32-bit Linear Stream IR, runs optimizing passes (11-GPR Chaitin register allocation, SCEV, 8× AVX2, cmovcc, GPR-SROA, SPCDD, and middle-end constant folding), and emits standalone Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 16 KB-aligned ET_DYN .so (arm64-v8a & x86_64) + Dalvik classes.dex, or WASM+WASI binaries directly to disk.'
   },
   {
     question: 'How fast is Axil compared to Rust -O?',
@@ -24,9 +24,9 @@ const FAQ_ITEMS = [
       'On 5 interleaved native Windows x86-64 runs against Rust 1.101.0 (rustc -O) with bit-for-bit identical outputs, Axil beats Rust across all 6 compute fronts: 500k × 9^81 (36.2 ms vs 250.7 ms — 6.93× faster), 2,000 × 1000! (263.8 ms vs 445.9 ms — 1.69×), 4-thread parallel 2,000 × 1000! (109.7 ms vs 156.4 ms — 1.43× in 3.5 KB), 2B i64 array sum (1.42×), 2B series (1.27×), and 10-live-var irregular kernel (1.03×).'
   },
   {
-    question: 'What platforms, security controls, and developer tools are included in v3.4.0?',
+    question: 'What platforms, security controls, and developer tools are included in v3.5.0?',
     answer:
-      'v3.4.0 enables 100% Java-free, Kotlin-free, zero-Gradle Android apps by emitting MainActivity (extends Activity), AxilWebViewClient, and AxilWebChromeClient directly into classes.dex alongside lib/android_ui.axil and `axilpkg new --template android-pure-axil`, plus 100% pure-Axil src/ with zero-Python axilc.exe (68.6 KB — arm64-v8a & x86_64 .so + --android-pkg, Windows .exe & .dll, ELF64), axilfmt.exe, axillint.exe, strict W^X, static borrow/UAF checks, and 90 automated tests.'
+      'v3.5.0 focuses cleanly on Linux, Windows, Android, and WebAssembly (9 verified targets, macOS removed), shipping 100% Java-free Android Activity/WebViewClient/WebChromeClient DEX emission + lib/android_ui.axil, 100% pure-Axil src/ with zero-Python axilc.exe (68.6 KB — arm64-v8a & x86_64 .so with typed params + --android-pkg, Windows .exe & .dll, ELF64), axilfmt.exe, axillint.exe, strict W^X, static borrow/UAF checks, and 89 automated tests.'
   }
 ];
 
@@ -44,7 +44,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Hero */}
       <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v3.4.0 · 90/90 Tests Passing · 100% Java-Free Android Activity/WebView DEX & APK · Zero-Python axilc.exe (arm64-v8a/x64 .so, .exe, .dll, ELF64)
+          v3.5.0 · 89/89 Tests Passing · Linux · Windows · Android (100% Java-Free DEX/APK & arm64-v8a/x64 .so) · WASM · Zero-Python axilc.exe
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -52,7 +52,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </h1>
 
         <p className="mt-5 text-[#52637a] text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Axil compiles keyword-free, left-to-right data pipelines straight into standalone Linux ELF64, Windows PE32+ (.exe &amp; .dll), Android 16 KB-aligned JNI .so libraries, macOS Mach-O, and WebAssembly+WASI binaries — no GCC, no NDK, no linker, and no libc.
+          Axil compiles keyword-free, left-to-right data pipelines straight into standalone Linux W^X ELF64, Windows PE32+ (.exe &amp; .dll), Android 16 KB-aligned JNI .so &amp; Java-free Dalvik classes.dex, and WebAssembly+WASI binaries — no GCC, no NDK, no linker, and no libc.
         </p>
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
@@ -119,16 +119,16 @@ export function HomePage({ onNavigate }: HomePageProps) {
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
-            <h3 className="text-sm font-bold text-[#16202e]">W^X Security &amp; 11 Verified Targets</h3>
+            <h3 className="text-sm font-bold text-[#16202e]">W^X Security &amp; 9 Verified Targets</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Separate <code className="font-mono text-[#16202e]">R-X</code> / <code className="font-mono text-[#16202e]">RW-</code> segments (zero RWX), Windows <code className="font-mono text-[#16202e]">.exe</code> &amp; <code className="font-mono text-[#16202e]">.dll</code>, Android <code className="font-mono text-[#16202e]">arm64-v8a</code>/<code className="font-mono text-[#16202e]">x86_64</code> <code className="font-mono text-[#16202e]">.so</code> + native Dalvik <code className="font-mono text-[#16202e]">classes.dex</code>, SHA-256 Mach-O, WASM+WASI, and static borrow/UAF checks.
+              Separate <code className="font-mono text-[#16202e]">R-X</code> / <code className="font-mono text-[#16202e]">RW-</code> segments (zero RWX), Windows <code className="font-mono text-[#16202e]">.exe</code> &amp; <code className="font-mono text-[#16202e]">.dll</code>, Android <code className="font-mono text-[#16202e]">arm64-v8a</code>/<code className="font-mono text-[#16202e]">x86_64</code> <code className="font-mono text-[#16202e]">.so</code> + Java-free Dalvik <code className="font-mono text-[#16202e]">classes.dex</code>, WASM+WASI, and static borrow/UAF checks.
             </p>
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
             <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting &amp; Complete App Platform</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              100% pure-Axil <code className="font-mono text-[#16202e]">src/</code> with native 68.6 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code>, Java-free <code className="font-mono text-[#16202e]">Activity</code>/<code className="font-mono text-[#16202e]">WebViewClient</code>/<code className="font-mono text-[#16202e]">WebChromeClient</code> DEX emission + <code className="font-mono text-[#16202e]">lib/android_ui.axil</code>, reproducible <code className="font-mono text-[#16202e]">stage2 == stage3</code> bootstrap, <code className="font-mono text-[#16202e]">axilfmt.exe</code>, <code className="font-mono text-[#16202e]">axillint.exe</code>, and 90 automated tests.
+              100% pure-Axil <code className="font-mono text-[#16202e]">src/</code> with native 68.6 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code>, Java-free <code className="font-mono text-[#16202e]">Activity</code>/<code className="font-mono text-[#16202e]">WebViewClient</code>/<code className="font-mono text-[#16202e]">WebChromeClient</code> DEX emission + <code className="font-mono text-[#16202e]">lib/android_ui.axil</code>, reproducible <code className="font-mono text-[#16202e]">stage2 == stage3</code> bootstrap, <code className="font-mono text-[#16202e]">axilfmt.exe</code>, <code className="font-mono text-[#16202e]">axillint.exe</code>, and 89 automated tests.
             </p>
           </article>
         </div>
@@ -150,7 +150,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <thead>
                 <tr className="border-b border-slate-300/60 text-[#52637a]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil v3.4.0</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil v3.5.0</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Speedup</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>

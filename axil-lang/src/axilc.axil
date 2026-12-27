@@ -4404,8 +4404,14 @@
   -> a64_store_ident
 ]
 
+::a64_skip_type_ann [
+  # Skip `: <type_ident>` inside `(a: i64, b: i64)`
+  -> next_tok
+  1 > tmp
+]
+
 ::a64_parse_params [
-  # Parses optional `(p0, p1, ...)` and stores AAPCS64/JNI arg regs into local slots
+  # Parses optional `(p0[:type], p1[:type], ...)` and stores AAPCS64/JNI arg regs into local slots
   -> next_tok
   0 > a64_pidx
   0 > neg_flag
@@ -4415,6 +4421,7 @@
     t_type | ? [
       24 : 0 > tmp
       25 : 1 > tmp
+      22 : -> a64_skip_type_ann
       4 : -> a64_bind_one_param
       _ : 1 > tmp
     ]
@@ -4462,8 +4469,14 @@
   t_val | + 2 | [1 | ? [ == 118 : 1 > neg_flag | 0 ]
 ]
 
+::a64_skip_ret_type [
+  # Skip optional `-> <ret_type>` before `[`
+  -> next_tok
+  -> next_tok
+]
+
 ::a64_compile_subdef [
-  # :: name [(params)] [ body ]
+  # :: name [(params)] [-> ret] [ body ]
   -> next_tok
   t_type | ? [ != 4 : "Error: ARM64 expected sub name after ::\n" | !$ | 0 ]
   t_val > s_ptr
@@ -4483,9 +4496,11 @@
   0x910003FD | -> emit4
   0xD11003FF | -> emit4
 
-  # Optional (p0, p1, ...) parameter list
+  # Optional (p0[:t], p1[:t], ...) parameter list and optional `-> ret_type`
   -> peek_tok
   t_type | ? [ == 23 : -> a64_parse_params | -> a64_no_params ]
+  -> peek_tok
+  t_type | ? [ == 17 : -> a64_skip_ret_type | 0 ]
 
   -> next_tok
   t_type | ? [ != 20 : "Error: ARM64 expected '[' after ::name\n" | !$ | 0 ]

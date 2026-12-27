@@ -10,9 +10,9 @@ export interface PageSeoMeta {
 
 export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
   home: {
-    title: 'Axil v3.4.0 — 100% Java-Free Android & Zero-Python Self-Hosting Systems Language',
+    title: 'Axil v3.5.0 — 100% Java-Free Android & Zero-Python Compiler for Linux, Windows & Android',
     description:
-      'Emit Java-free Android Activity, WebViewClient & WebChromeClient directly into classes.dex alongside zero-Python axilc.exe (arm64-v8a & x86_64 .so, Windows .exe & .dll, ELF64) — up to 6.93× faster than Rust -O.',
+      'Emit Java-free Android Activity, WebViewClient & WebChromeClient directly into classes.dex alongside zero-Python axilc.exe (arm64-v8a & x86_64 .so, Windows .exe & .dll, Linux ELF64) — up to 6.93× faster than Rust -O.',
     breadcrumbName: 'Home',
     hashPath: ''
   },
@@ -24,23 +24,23 @@ export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
     hashPath: '#/studio'
   },
   docs: {
-    title: 'Axil Documentation — v3.2.0 Specification, Examples & Operators',
+    title: 'Axil Documentation — v3.5.0 Specification, Examples & Operators',
     description:
-      'Learn Axil v3.2.0 syntax with worked examples, the complete formal language specification, W^X memory model, and operator reference for streams, SIMD, subroutines, and syscalls.',
+      'Learn Axil v3.5.0 syntax with worked examples, the complete formal language specification, W^X memory model, and operator reference for streams, SIMD, subroutines, and syscalls.',
     breadcrumbName: 'Documentation',
     hashPath: '#/docs'
   },
   toolkit: {
-    title: 'Axil Toolkit — v3.4.0 Java-Free Android DEX/APK & Zero-Python axilc.exe',
+    title: 'Axil Toolkit — v3.5.0 Java-Free Android DEX/APK & Zero-Python axilc.exe',
     description:
-      'Build 100% Java-free Android Activity/WebView APKs with `axilpkg new --template android-pure-axil`, emit arm64-v8a/x64 .so & Windows .exe/.dll with zero-Python axilc.exe, and run all 90 automated tests.',
+      'Build 100% Java-free Android Activity/WebView APKs with `axilpkg new --template android-pure-axil`, emit arm64-v8a/x64 .so & Windows .exe/.dll with zero-Python axilc.exe, and run all 89 automated tests.',
     breadcrumbName: 'Toolkit',
     hashPath: '#/toolkit'
   },
   'whats-new': {
-    title: 'Axil Changelog — v3.4.0, v3.3.0, v3.2.0, v3.1.0, v3.0, v2.0, v1.3, v1.2, v1.1 & v1.0',
+    title: 'Axil Changelog — v3.5.0, v3.4.0, v3.3.0, v3.2.0, v3.1.0, v3.0, v2.0, v1.3, v1.2, v1.1 & v1.0',
     description:
-      'Explore Axil compiler milestones across v3.4.0 (100% Java-free Android Activity/WebViewClient/WebChromeClient DEX & lib/android_ui.axil, 90/90 tests), v3.3.0, v3.2.0, v3.1.0, v3.0, v2.0, v1.3, v1.2, v1.1, and v1.0.',
+      'Explore Axil compiler milestones across v3.5.0 (focused Linux/Windows/Android/WASM platform, ARM64 typed-signature fix, 89/89 tests), v3.4.0, v3.3.0, v3.2.0, v3.1.0, and v3.0.',
     breadcrumbName: 'Changelog',
     hashPath: '#/whats-new'
   }

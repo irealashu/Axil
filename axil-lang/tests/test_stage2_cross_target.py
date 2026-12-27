@@ -54,13 +54,18 @@ CONFORMANCE_PROGRAMS = [
 
 class TestCrossTargetConformance(unittest.TestCase):
     def test_target_registry_complete(self):
-        expected = {'linux-x86_64', 'windows-x86_64-native', 'windows-x86_64', 'darwin-arm64', 'darwin-x86_64', 'wasm32'}
-        self.assertTrue(expected.issubset(set(targets.TARGET_REGISTRY.keys())))
+        expected = {
+            'linux-x86_64', 'windows-x86_64-native', 'windows-x86_64-dll', 'windows-x86_64',
+            'android-arm64-so', 'android-x86_64-so', 'android-arm64', 'android-dex', 'wasm32',
+        }
+        self.assertEqual(set(targets.TARGET_REGISTRY.keys()), expected)
+        self.assertNotIn('darwin-arm64', targets.TARGET_REGISTRY)
+        self.assertNotIn('darwin-x86_64', targets.TARGET_REGISTRY)
         for name, info in targets.TARGET_REGISTRY.items():
             self.assertTrue(info['general_purpose'], f"Target {name} not marked general_purpose")
             self.assertTrue(callable(info['validator']))
 
-    def test_conformance_across_all_6_targets(self):
+    def test_conformance_across_supported_targets(self):
         for prog_name, src, expected in CONFORMANCE_PROGRAMS:
             with self.subTest(program=prog_name):
                 toks = axilc.lex(src)
@@ -97,27 +102,6 @@ class TestCrossTargetConformance(unittest.TestCase):
                 rc_wa, out_wa = run_wasm32(wasm_bytes)
                 self.assertEqual(rc_wa, 0)
                 self.assertEqual(out_wa, expected)
-
-                # 5. macOS Mach-O arm64 (general-purpose codegen + SHA-256 CodeDirectory validation)
-                m_arm, meta_arm = targets.compile_darwin_macho64(toks, arch='arm64')
-                info_arm = targets.validate_macho64(m_arm, expected_arch='arm64')
-                self.assertEqual(info_arm['arch'], 'arm64')
-                self.assertGreater(meta_arm['code_size'], 16)
-
-                # 6. macOS Mach-O x86_64 (general-purpose codegen + SHA-256 CodeDirectory validation)
-                m_x64, meta_x64 = targets.compile_darwin_macho64(toks, arch='x86_64')
-                info_x64 = targets.validate_macho64(m_x64, expected_arch='x86_64')
-                self.assertEqual(info_x64['arch'], 'x86_64')
-                self.assertGreater(meta_x64['code_size'], 16)
-
-    def test_macho_subroutine_and_loop_general_purpose(self):
-        src = '::dbl [ * 2 ]\n21 | -> dbl | $\n'
-        toks = axilc.lex(src)
-        for arch in ('arm64', 'x86_64'):
-            macho, meta = targets.compile_darwin_macho64(toks, arch=arch)
-            info = targets.validate_macho64(macho, expected_arch=arch)
-            self.assertEqual(info['arch'], arch)
-            self.assertGreater(meta['code_size'], 40)
 
 
 if __name__ == '__main__':

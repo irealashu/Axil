@@ -235,7 +235,7 @@ IDENT           = ( letter | "_" ) { letter | digit | "_" } ;`
     num: 11,
     title: 'Compiler CLI, Diagnostics & Error Reference',
     summary: 'Command-line flags, binary introspection tools, and compile-time error diagnostics.',
-    body: 'As of v3.2.0, the self-hosted native axilc.exe (59.9 KB, zero Python) compiles directly to Linux W^X ELF64, Windows PE32+ (.exe and .dll), and Android 14–16 Bionic .so. The Stage 0 bootstrap CLI (axil-lang/bootstrap/axilc.py) adds 11-target emission including Dalvik classes.dex, macOS Mach-O, WASM+WASI, and full inspection flags.',
+    body: 'As of v3.5.0, the self-hosted native axilc.exe (68.6 KB, zero Python) compiles directly to Linux W^X ELF64, Windows PE32+ (.exe and .dll), and Android 14–16 Bionic arm64-v8a & x86_64 .so with --android-pkg. The Stage 0 bootstrap CLI (axil-lang/bootstrap/axilc.py) adds 9-target emission including Java-free Dalvik classes.dex, WASM+WASI, and full inspection flags.',
     codeSnippet: `# Zero-Python native compiler (Win64 .exe, .dll, Android .so, or Linux ELF64)
 ./axil-lang/bin/axilc.exe program.axil -o program.exe
 ./axil-lang/bin/axilc.exe mathlib.axil -o mathlib.dll
@@ -255,12 +255,12 @@ python3 axil-lang/bootstrap/axilc.py program.axil --dump-tokens --dump-asm --rea
   },
   {
     num: 12,
-    title: 'Multi-Target Systems Architecture (v3.2.0)',
-    summary: 'Delivered self-hosting, W^X memory safety, 11-target binary emission, and zero-Python CLI tools.',
-    body: 'Axil v3.2.0 ships as a complete, self-hosting multi-target systems and mobile platform with 100% pure-Axil compiler source in axil-lang/src/ and 87/87 automated tests.',
+    title: 'Multi-Target Systems Architecture (v3.5.0)',
+    summary: 'Delivered self-hosting, W^X memory safety, 9-target binary emission across Linux, Windows, Android & WASM, and zero-Python CLI tools.',
+    body: 'Axil v3.5.0 ships as a complete, self-hosting multi-target systems and mobile platform with 100% pure-Axil compiler source in axil-lang/src/ and 89/89 automated tests.',
     details: [
-      { label: 'Zero-Python Native Toolchain', text: 'Standalone axilc.exe (59.9 KB), axilfmt.exe (3.1 KB), and axillint.exe (3.6 KB) compile and verify Axil programs without Python, GCC, LLVM, or NDK.' },
-      { label: '11 Verified Binary Targets', text: 'Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 14–16 16 KB-aligned .so (arm64-v8a & x86_64) + arm64 PIE + Dalvik classes.dex, macOS Mach-O, and WASM+WASI.' },
+      { label: 'Zero-Python Native Toolchain', text: 'Standalone axilc.exe (68.6 KB), axilfmt.exe (3.1 KB), and axillint.exe (3.6 KB) compile and verify Axil programs without Python, GCC, LLVM, or NDK.' },
+      { label: '9 Verified Binary Targets', text: 'Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 14–16 16 KB-aligned .so (arm64-v8a & x86_64) + arm64 PIE + Java-free Dalvik classes.dex, and WASM+WASI.' },
       { label: 'Static Safety & Concurrency', text: 'Optional --safe ud2 hardware traps, --strict borrow (&/&!) / UAF / double-free checks, reclaiming free-list heap, and native OS multithreading.' },
       { label: 'Reproducible 3-Stage Bootstrap', text: 'Self-hosted axilc.axil compiles itself to a bit-for-bit fixed point (stage2 == stage3) with Stage 0 Python isolated in axil-lang/bootstrap/.' }
     ]

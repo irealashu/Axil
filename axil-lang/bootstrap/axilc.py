@@ -11,7 +11,7 @@ import struct
 import re
 import array
 
-VERSION = "3.4.0"
+VERSION = "3.5.0"
 
 
 # ---------------------------------------------------------------------------
@@ -4733,7 +4733,7 @@ def main():
         print("Usage: python3 axilc.py <source.axil> [-o <output_binary>] [flags]")
         print("\nOptions:")
         print("  -o <binary>      Specify output binary name (default: <basename>)")
-        print("  --target <t>     Target: linux-x86_64, wasm32, windows-x86_64, darwin-arm64, darwin-x86_64")
+        print("  --target <t>     Target: linux-x86_64, windows-x86_64-native, windows-x86_64-dll, windows-x86_64, android-arm64-so, android-x86_64-so, android-arm64, android-dex, wasm32")
         print("  -O0, -O2         Optimization level (-O0: unoptimized baseline, -O2: full optimizations, default)")
         print("  --debug          Emit companion <output>.axildbg.json source-line & symbol debug map")
         print("  --verify-ir      Run IR verifier and print verification status")
@@ -4872,12 +4872,6 @@ def main():
         elif target == 'windows-x86_64':
             from targets import compile_windows_pe32plus
             binary_bytes, meta = compile_windows_pe32plus(lex(src))
-        elif target == 'darwin-arm64':
-            from targets import compile_darwin_macho64
-            binary_bytes, meta = compile_darwin_macho64(lex(src), arch='arm64')
-        elif target == 'darwin-x86_64':
-            from targets import compile_darwin_macho64
-            binary_bytes, meta = compile_darwin_macho64(lex(src), arch='x86_64')
         else:
             sys.stderr.write(f"Error: unknown target '{target}'\n")
             sys.exit(1)

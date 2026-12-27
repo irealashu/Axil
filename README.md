@@ -2,14 +2,14 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v3.4.0](https://img.shields.io/badge/Version-v3.4.0%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
-[![Targets: ELF64 | PE32+ | Mach-O | WASM](https://img.shields.io/badge/Targets-ELF64%20%7C%20PE32%2B%20%7C%20Mach--O%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
+[![Version: v3.5.0](https://img.shields.io/badge/Version-v3.5.0%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Targets: Linux | Windows | Android | WASM](https://img.shields.io/badge/Targets-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
 [![Syscalls: Direct 0F 05](https://img.shields.io/badge/Syscalls-Direct%200F%2005-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
 
 **Axil** is a self-hosting, keyword-free, stream-directional systems programming language and toolchain that compiles directly into standalone Linux x86-64 ELF64 executables with zero external dependencies — no GCC, no Clang, no LLVM, and no libc.
 
-As of **v3.4.0**, Axil enables **100% Java-free, Kotlin-free, zero-Gradle Android apps**: `--target android-dex` emits real Dalvik subclasses (`MainActivity extends android.app.Activity`, `AxilWebViewClient`, `AxilWebChromeClient`) directly into `classes.dex`, paired with `lib/android_ui.axil` and `axilpkg new --template android-pure-axil` + `pack-apk`. Meanwhile, `axil-lang/src/` is **100% pure Axil** (`axilc.axil` only, Stage 0 Python isolated in `axil-lang/bootstrap/`), and the standalone **zero-Python `axilc.exe` (`68.6 KB`)** directly compiles `.axil` source to **Linux W^X ELF64**, **Windows PE32+ `.exe` & `.dll`**, and **Android 14–16 Bionic `arm64-v8a` & `x86_64` `.so`** (with `--target android-arm64-so`, `--android-pkg` JNI mangling, and `blr x16` IP0 FFI), backed by **90/90 automated tests**, a reproducible **3-stage bootstrap fixed point** (`stage2 == stage3`), and verified **1.03×–6.93× speedups over Rust 1.101.0 (`rustc -O`)** + **22.3× faster compile latency**.
+As of **v3.5.0**, Axil focuses cleanly on **Linux, Windows, Android, and WebAssembly** (9 verified targets) and enables **100% Java-free, Kotlin-free, zero-Gradle Android apps**: `--target android-dex` emits real Dalvik subclasses (`MainActivity extends android.app.Activity`, `AxilWebViewClient`, `AxilWebChromeClient`) directly into `classes.dex`, paired with `lib/android_ui.axil` and `axilpkg new --template android-pure-axil` + `pack-apk`. Meanwhile, `axil-lang/src/` is **100% pure Axil** (`axilc.axil` only, Stage 0 Python isolated in `axil-lang/bootstrap/`), and the standalone **zero-Python `axilc.exe` (`68.6 KB`)** directly compiles `.axil` source to **Linux W^X ELF64**, **Windows PE32+ `.exe` & `.dll`**, and **Android 14–16 Bionic `arm64-v8a` & `x86_64` `.so`** (with `--target android-arm64-so`, `--android-pkg` JNI mangling, typed params, and `blr x16` IP0 FFI), backed by **89/89 automated tests**, a reproducible **3-stage bootstrap fixed point** (`stage2 == stage3`), and verified **1.03×–6.93× speedups over Rust 1.101.0 (`rustc -O`)** + **22.3× faster compile latency**.
 
 ---
 
@@ -17,7 +17,7 @@ As of **v3.4.0**, Axil enables **100% Java-free, Kotlin-free, zero-Gradle Androi
 
 - **Faster Than Rust `-O` Across All 6 Benchmark Fronts (Up to 6.93×)**: Outer-Loop Radix-Power Batching, `SPCDD`, 8×-unrolled 256-bit AVX2 (`ymm0–ymm7`, `+`/`^`/`||`/`&`/`+f`), 11-GPR pinning + 2-address in-place ALU, 16-token LTO inlining, PGO/cold-error branch layout, and native OS multithreading (`CreateThread`/`WaitForSingleObject` via `56 | $$ (&worker, arg)`) beat Rust `1.101.0 -O` with bit-for-bit identical outputs: **`500k × 9^81`** (`6.93×`), **`2,000 × 1000!`** (`1.69×`), **4-Thread Parallel `2,000 × 1000!`** (`1.43×` in `3.5 KB`), **`2B i64` Array Sum** (`1.42×`), **`2B` Series** (`1.27×`), and **10-Live-Var Irregular Kernel** (`1.03×`).
 - **Stage 1 Correctness & IR Verification**: `verify_ir()` structural/liveness IR checker, `-O0` vs `-O2` differential test suite, formal v2.1/v3.0 specification (`axil-lang/docs/SPECIFICATION.md`), and 29 Stage 1 tests.
-- **Multi-Target Direct Emitters (`axil-lang/bootstrap/targets.py`)**: General-purpose emitters for `linux-x86_64`, `windows-x86_64-native`, `windows-x86_64-dll`, `windows-x86_64`, `android-arm64-so`, `android-x86_64-so`, `android-arm64`, `android-dex`, `darwin-arm64`, `darwin-x86_64`, and `wasm32`, plus `TARGET_REGISTRY` and independent ELF64/PE32+/Mach-O/WASM/DEX format validators.
+- **Multi-Target Direct Emitters (`axil-lang/bootstrap/targets.py`)**: General-purpose emitters for `linux-x86_64`, `windows-x86_64-native`, `windows-x86_64-dll`, `windows-x86_64`, `android-arm64-so`, `android-x86_64-so`, `android-arm64`, `android-dex`, and `wasm32`, plus `TARGET_REGISTRY` and independent ELF64/PE32+/WASM/DEX format validators.
 - **Stage 3 W^X Security & Hardening**: Separate `R-X` (code/rodata) and `RW-` (2 MB `.bss`) ELF64 `PT_LOAD` segments (zero `RWX`), `--safe` (`ud2` traps), `--strict`, `--unsafe`, `--no-raw-syscall`, compiler capacity guards, and 200-input fuzzing.
 - **Stage 4 Native Self-Hosting (`axilc.exe` & `axilc.axil`)**: Standalone `29,696 B` Windows native self-hosted compiler (zero Python at runtime), Python-vs-Native parity suite, and reproducible `stage2 == stage3` SHA-256 bootstrap (`F7F2C5678DC2CBAD433E2425B7FC904B7EFEF0586BC5B56F4DB79D109844B80B`).
 - **v3.2.0 Pure-Axil Toolchain, Dalvik DEX & Direct APK Platform**: 100% pure-Axil `axil-lang/src/` (Stage 0 Python isolated in `bootstrap/`), standalone `59.9 KB` zero-Python `axilc.exe` directly emitting Linux ELF64, Windows PE32+ `.exe` & `.dll`, and Android 14–16 Bionic `.so` (`stage2 == stage3`), zero-Python `axilfmt.exe` (`3.1 KB`) & `axillint.exe` (`3.6 KB`), native Dalvik `classes.dex` emitter (`--target android-dex`), full 28-entry `JNIEnv*` bridge + Logcat + `android_fnv1a_lower`/`android_str_contains` in `lib/android.axil`, `axilpkg gen-java` + `android-minimal` + zero-Gradle 16 KB-aligned `pack-apk`, 12-arg direct FFI, borrow/UAF checking, generics, and **87/87 passing tests**.
@@ -39,7 +39,7 @@ bash axil-lang/bootstrap_test.sh
 
 - **Fixed point**: `stage2 == stage3` (bit-for-bit identical)
 - **Self-compile footprint**: `5,798,527` x86-64 instructions executed (down from unoptimized `35,804 B` binary)
-- **Cross-platform verification**: Includes [`axil-lang/bootstrap/elf64_run.py`](axil-lang/bootstrap/elf64_run.py), a strict x86-64 ELF64 Linux-syscall executor for running compiled binaries on Windows/macOS.
+- **Cross-platform verification**: Includes [`axil-lang/bootstrap/elf64_run.py`](axil-lang/bootstrap/elf64_run.py), a strict x86-64 ELF64 Linux-syscall executor for running compiled binaries on Windows.
 
 ---
 

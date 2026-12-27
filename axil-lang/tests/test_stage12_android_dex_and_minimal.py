@@ -233,7 +233,7 @@ class TestAndroidDexAndMinimal(unittest.TestCase):
         dex_b, _ = targets.compile_android_dex(pre, android_pkg='com.axil.Abi', lib_name='abi')
         dinfo = targets.validate_dex(dex_b)
         self.assertIn('getVersion', dinfo['strings'])
-        self.assertEqual(axilc.VERSION, '3.4.0')
+        self.assertEqual(axilc.VERSION, '3.5.0')
 
     def test_6_java_free_pure_axil_android_activity_webview_dex_and_apk(self):
         with tempfile.TemporaryDirectory() as td:

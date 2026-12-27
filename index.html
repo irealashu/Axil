@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Axil — Self-Hosting Stream Language for Linux, Windows, Android, macOS &amp; WASM</title>
+    <title>Axil — Self-Hosting Stream Language for Linux, Windows, Android &amp; WASM</title>
     <meta
       name="description"
-      content="Compile keyword-free stream pipelines directly to standalone Linux W^X ELF64, Windows PE32+ (.exe &amp; .dll), NDK-free Android JNI .so (arm64-v8a &amp; x86_64), macOS Mach-O, and WASM+WASI binaries — up to 6.93× faster than Rust -O."
+      content="Compile keyword-free stream pipelines directly to standalone Linux W^X ELF64, Windows PE32+ (.exe &amp; .dll), NDK-free Android JNI .so (arm64-v8a &amp; x86_64) &amp; Java-free Dalvik classes.dex, and WASM+WASI binaries — up to 6.93× faster than Rust -O."
     />
     <meta
       name="keywords"
@@ -28,10 +28,10 @@
     <meta property="og:site_name" content="Axil" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:url" content="https://irealashu.github.io/Axil/" />
-    <meta property="og:title" content="Axil — Self-Hosting Stream Language for Linux, Windows, Android, macOS &amp; WASM" />
+    <meta property="og:title" content="Axil — Self-Hosting Stream Language for Linux, Windows, Android &amp; WASM" />
     <meta
       property="og:description"
-      content="Compile keyword-free stream pipelines directly to standalone Linux W^X ELF64, Windows PE32+ (.exe &amp; .dll), NDK-free Android JNI .so (arm64-v8a &amp; x86_64), macOS Mach-O, and WASM+WASI binaries — up to 6.93× faster than Rust -O."
+      content="Compile keyword-free stream pipelines directly to standalone Linux W^X ELF64, Windows PE32+ (.exe &amp; .dll), NDK-free Android JNI .so (arm64-v8a &amp; x86_64) &amp; Java-free Dalvik classes.dex, and WASM+WASI binaries — up to 6.93× faster than Rust -O."
     />
     <meta property="og:image" content="./og-image.png" />
     <meta property="og:image:type" content="image/png" />
@@ -39,20 +39,20 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Axil v3.4.0 — 100% Java-free Android Activity/WebView DEX & zero-Python self-hosting multi-target language"
+      content="Axil v3.5.0 — 100% Java-free Android Activity/WebView DEX & zero-Python self-hosting compiler for Linux, Windows, Android & WASM"
     />
 
     <!-- Twitter / X -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Axil — Self-Hosting Stream Language for Linux, Windows, Android, macOS &amp; WASM" />
+    <meta name="twitter:title" content="Axil — Self-Hosting Stream Language for Linux, Windows, Android &amp; WASM" />
     <meta
       name="twitter:description"
-      content="Compile keyword-free stream pipelines directly to standalone Linux W^X ELF64, Windows PE32+ (.exe &amp; .dll), NDK-free Android JNI .so (arm64-v8a &amp; x86_64), macOS Mach-O, and WASM+WASI binaries — up to 6.93× faster than Rust -O."
+      content="Compile keyword-free stream pipelines directly to standalone Linux W^X ELF64, Windows PE32+ (.exe &amp; .dll), NDK-free Android JNI .so (arm64-v8a &amp; x86_64) &amp; Java-free Dalvik classes.dex, and WASM+WASI binaries — up to 6.93× faster than Rust -O."
     />
     <meta name="twitter:image" content="./og-image.png" />
     <meta
       name="twitter:image:alt"
-      content="Axil v3.4.0 — 100% Java-free Android Activity/WebView DEX & zero-Python self-hosting multi-target language"
+      content="Axil v3.5.0 — 100% Java-free Android Activity/WebView DEX & zero-Python self-hosting compiler for Linux, Windows, Android & WASM"
     />
 
     <!-- Structured Data (Schema.org JSON-LD) -->
@@ -78,13 +78,13 @@
             "name": "Axil Compiler Toolchain (axilc)",
             "applicationCategory": "DeveloperApplication",
             "applicationSubCategory": "Compiler",
-            "operatingSystem": "Linux x86-64, Windows x86-64, Android arm64-v8a/x86_64, macOS arm64/x86-64, WebAssembly WASI, Web Browser",
-            "softwareVersion": "3.4.0",
+            "operatingSystem": "Linux x86-64, Windows x86-64, Android arm64-v8a/x86_64, WebAssembly WASI, Web Browser",
+            "softwareVersion": "3.5.0",
             "license": "https://www.apache.org/licenses/LICENSE-2.0",
             "isAccessibleForFree": true,
             "codeRepository": "https://github.com/irealashu/Axil",
             "programmingLanguage": ["Axil", "x86-64 Assembly", "ARM64 Assembly", "Dalvik Bytecode"],
-            "description": "Self-hosting, zero-dependency compiler (59.9 KB native axilc.exe + 100% pure-Axil src/) that translates keyword-free Axil stream pipelines directly into standalone Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 14–16 Bionic .so & Dalvik classes.dex, macOS Mach-O, and WASM+WASI binaries.",
+            "description": "Self-hosting, zero-dependency compiler (68.6 KB native axilc.exe + 100% pure-Axil src/) that translates keyword-free Axil stream pipelines directly into standalone Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 14–16 Bionic .so & Java-free Dalvik classes.dex, and WASM+WASI binaries.",
             "featureList": [
               "Keyword-free left-to-right stream evaluation",
               "Direct Linux x86-64 ELF64 machine-code emission",
@@ -173,11 +173,11 @@
     <div id="root"></div>
     <noscript>
       <main style="max-width: 760px; margin: 48px auto; padding: 0 24px; font-family: system-ui, sans-serif; color: #16202e; line-height: 1.6;">
-        <h1>Axil — Self-Hosting Multi-Target Stream Language &amp; Native Compiler (v3.4.0)</h1>
+        <h1>Axil — Self-Hosting Multi-Target Stream Language &amp; Native Compiler (v3.5.0)</h1>
         <p>
           Axil compiles left-to-right, keyword-free stream pipelines straight into standalone Linux W^X ELF64,
-          Windows PE32+ (.exe &amp; .dll), Android 14–16 Bionic .so &amp; Dalvik classes.dex, macOS Mach-O, and WASM+WASI
-          binaries — with zero Python at runtime (59.9 KB axilc.exe), no GCC, no Clang, no NDK, no linker, and no libc.
+          Windows PE32+ (.exe &amp; .dll), Android 14–16 Bionic .so &amp; Java-free Dalvik classes.dex, and WASM+WASI
+          binaries — with zero Python at runtime (68.6 KB axilc.exe), no GCC, no Clang, no NDK, no linker, and no libc.
         </p>
         <h2>Core Capabilities</h2>
         <ul>

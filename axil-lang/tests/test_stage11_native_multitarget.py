@@ -164,7 +164,7 @@ class TestNativeZeroPythonMultiTarget(unittest.TestCase):
     def test_7_native_axilc_exe_emits_android_arm64_so_with_jni_pkg_and_blr_x16(self):
         import struct
         src = (
-            '::fastAdd(a, b) [\n'
+            '::fastAdd(a: i64, b: i64) -> i64 [\n'
             '  a | + b\n'
             ']\n'
             '::sumToN(n) [\n'

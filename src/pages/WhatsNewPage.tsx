@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '3.5.0',
+      title: 'Focused Linux / Windows / Android / WASM Platform (macOS Removed) & ARM64 Typed-Signature Audit Fix',
+      items: [
+        'Removed macOS (darwin-arm64, darwin-x86_64, Mach-O) backend and validators (~722 lines removed from bootstrap/targets.py), focusing Axil cleanly on 9 verified targets across Linux, Windows, Android, and WebAssembly.',
+        'Fixed typed subroutine signature parsing (`::fn(a: i64, b: i64) -> i64 [ ... ]`) in pure-Axil axilc.axil ARM64 codegen (`--target android-arm64-so`) so zero-Python axilc.exe handles both untyped and typed Android signatures seamlessly.',
+        'Rebuilt axilc.exe & axilc_stage1, synced website/README/llms.txt, and verified 89/89 automated tests passing with bit-for-bit stage2 == stage3 bootstrap.'
+      ]
+    },
+    {
       version: '3.4.0',
       title: '100% Java-Free Android UI: Dalvik Activity / WebViewClient / WebChromeClient DEX & lib/android_ui.axil',
       items: [
