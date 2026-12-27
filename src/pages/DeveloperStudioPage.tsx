@@ -480,14 +480,15 @@ export function DeveloperStudioPage({
 
             {activeDockTab === 'cli' && (
               <div className="neu-inset-sm rounded-xl p-3.5 space-y-2 text-[#334155]">
-                <div className="text-[#16202e] font-semibold">python3 axil-lang/src/axilc.py &lt;source.axil&gt; [options]</div>
+                <div className="text-[#16202e] font-semibold">./axil-lang/bin/axilc.exe &lt;source.axil&gt; -o &lt;out.exe|.dll|.so&gt; <span className="text-[#52637a] font-normal">(zero Python)</span></div>
+                <div className="text-[11px] text-[#52637a]">Stage 0 multi-target CLI: <span className="text-[#16202e]">python3 axil-lang/bootstrap/axilc.py &lt;source.axil&gt; [options]</span></div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
-                  <div><span className="text-[#0369a1] font-semibold">-o &lt;binary&gt;</span> — output executable path</div>
-                  <div><span className="text-[#0369a1] font-semibold">--readelf</span> — decode ELF64 headers</div>
-                  <div><span className="text-[#0369a1] font-semibold">--dump-asm</span> — print x86-64 assembly</div>
-                  <div><span className="text-[#0369a1] font-semibold">--dump-hex</span> — print binary hex dump</div>
-                  <div><span className="text-[#0369a1] font-semibold">--dump-tokens</span> — print lexical tokens</div>
-                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version</div>
+                  <div><span className="text-[#0369a1] font-semibold">-o &lt;binary&gt;</span> — output executable / .dll / .so / .dex</div>
+                  <div><span className="text-[#0369a1] font-semibold">--target &lt;t&gt;</span> — ELF64, Win64, Android .so/.dex, Mach-O, WASM</div>
+                  <div><span className="text-[#0369a1] font-semibold">--safe / --strict</span> — ud2 traps + borrow/UAF/div0 checks</div>
+                  <div><span className="text-[#0369a1] font-semibold">--readelf / --dump-asm</span> — decode headers &amp; x86-64 assembly</div>
+                  <div><span className="text-[#0369a1] font-semibold">--dump-hex / --dump-tokens</span> — binary hex &amp; lexical tokens</div>
+                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version (3.2.0)</div>
                 </div>
               </div>
             )}

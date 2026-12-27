@@ -24,7 +24,7 @@ const FAQ_ITEMS = [
       'On 5 interleaved native Windows x86-64 runs against Rust 1.101.0 (rustc -O) with bit-for-bit identical outputs, Axil beats Rust across all 6 compute fronts: 500k × 9^81 (36.2 ms vs 250.7 ms — 6.93× faster), 2,000 × 1000! (263.8 ms vs 445.9 ms — 1.69×), 4-thread parallel 2,000 × 1000! (109.7 ms vs 156.4 ms — 1.43× in 3.5 KB), 2B i64 array sum (1.42×), 2B series (1.27×), and 10-live-var irregular kernel (1.03×).'
   },
   {
-    question: 'What platforms, security controls, and developer tools are included in v3.0?',
+    question: 'What platforms, security controls, and developer tools are included in v3.2.0?',
     answer:
       'v3.2.0 makes axil-lang/src/ 100% pure Axil (isolating Stage 0 Python in bootstrap/) and ships native zero-Python axilc.exe (59.9 KB — directly emitting Linux ELF64, Windows .exe & .dll, and Android 14–16 Bionic .so), axilfmt.exe (3.1 KB), and axillint.exe (3.6 KB), alongside 11 targets (including Dalvik classes.dex & direct 16 KB-aligned pack-apk), strict W^X, static borrow/UAF checks, 87 automated tests, axilpkg, LSP, and VS Code grammar.'
   }
@@ -150,7 +150,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <thead>
                 <tr className="border-b border-slate-300/60 text-[#52637a]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil v3.0</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil v3.2.0</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Speedup</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>
@@ -198,6 +198,20 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   <td className="py-2.5 px-4 text-[#52637a]">68.0 ms</td>
                   <td className="py-2.5 px-4 text-[#047857] font-semibold">1.03× faster</td>
                   <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 5.08 MB (1,986×)</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">Compile Latency (Win64 .exe)</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">7.74 ms (zero-Python axilc.exe)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">172.6 ms (rustc -O + lld)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">22.3× faster</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">1,536 B vs 5.06 MB (3,297×)</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">Compile Latency (Win64 .dll / Android .so)</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">7.82 ms (.dll) · 11.36 ms (.so)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">External linker / Android NDK</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">Zero SDK / Zero Linker</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">1,536 B (.dll) · 17,008 B (.so)</td>
                 </tr>
               </tbody>
             </table>

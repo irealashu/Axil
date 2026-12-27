@@ -16,18 +16,18 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
   };
 
   const testStages = [
-    { stage: 'Stage 1 (v2.1-alpha)', suite: 'test_stage1_{lexer_parser,ir_and_opt,semantics_and_stress}.py', scope: 'Lexer/parser diagnostics, verify_ir(), -O0 vs -O2 differential, stress', count: '29 / 29', status: 'Pass' },
-    { stage: 'Stage 2 (v2.1-beta)', suite: 'test_stage2_cross_target.py', scope: '6-target conformance (ELF64, PE32+, Mach-O arm64/x64, WASM) & validators', count: '3 / 3', status: 'Pass' },
-    { stage: 'Stage 3 (v2.1-rc)', suite: 'test_stage3_security_and_fuzz.py', scope: 'W^X ELF64 (0 RWX), --safe ud2 traps, --strict/--no-raw-syscall, 200-fuzz', count: '6 / 6', status: 'Pass' },
-    { stage: 'Stage 4 (v2.2)', suite: 'test_stage4_selfhost_parity.py', scope: 'Python vs native axilc.exe parity & reproducible stage2 == stage3 SHA-256', count: '2 / 2', status: 'Pass' },
-    { stage: 'Stage 5 (v3.0)', suite: 'test_stage5_stdlib_and_tooling.py', scope: 'std.axil, axilfmt, axillint, axil_lsp, VS Code grammar, threads, benchmarks', count: '7 / 7', status: 'Pass' },
-    { stage: 'Stage 6 (Ecosystem)', suite: 'test_stage6_ecosystem_and_ffi.py', scope: 'UAF/double-free, typed structs, multi-arg subs, Heap/Vec/HashMap/Mutex, W^X self-host, Win64 C FFI, axilpkg', count: '6 / 6', status: 'Pass' },
-    { stage: 'Stage 7 (Complete Platform)', suite: 'test_stage7_complete_platform.py', scope: 'Borrow/aliasing checker (&/&!), tagged enums, monomorphized generics, reclaiming free-list heap, UTF-8 strings, Result, constant folding, Winsock FFI, axilpkg templates', count: '6 / 6', status: 'Pass' },
-    { stage: 'Stage 8 (Win64 Systems)', suite: 'test_stage8_windows_systems.py', scope: 'PE32+ DLL (--target windows-x86_64-dll), 12-arg direct FFI, [2/]2 + rep movsb + AVX2 UTF-16 pack, { } branch blocks, local scopes (4096 vars), [base+disp], GetCommandLineW UTF-8', count: '6 / 6', status: 'Pass' },
-    { stage: 'Stage 9 (Android Native)', suite: 'test_stage9_android.py', scope: 'NDK-free Android arm64-v8a & x86_64 16 KB-aligned ET_DYN .so + automatic JNI trampolines, arm64 PIE CLI, lib/android.axil, axilpkg Gradle+Kotlin scaffolder', count: '6 / 6', status: 'Pass' },
-    { stage: 'Stage 10 (Android 14–16 Pro)', suite: 'test_stage10_android_pro.py', scope: 'Bionic ELF64 section headers (e_shentsize=64), ARM64 x19–x25 regalloc + local scopes, f64 + NEON SIMD ([16/]16/+v/+vf), raw JNIEnv*/DirectBuffer FFI (blr x9), Gradle compileAxilNative + Kotlin codegen', count: '5 / 5', status: 'Pass' },
-    { stage: 'v3.2.0 (Zero-Python Native)', suite: 'test_stage11_native_multitarget.py', scope: 'Pure-Axil axilc.exe directly emits working Windows PE32+ .exe & .dll (live ctypes), Android 14–16 Bionic .so, and W^X ELF64; zero-Python axilfmt.exe & axillint.exe; 100% pure-Axil src/ (Stage 0 isolated in bootstrap/)', count: '6 / 6', status: 'Pass' },
-    { stage: 'v3.1.0 (Android DEX & ABI)', suite: 'test_stage12_android_dex_and_minimal.py', scope: 'Native Dalvik classes.dex (--target android-dex), full JNIEnv* + Logcat + fnv1a_lower/str_contains, negative literals, rodata dedup, f64 C/JNI params & returns, 0-arg subs, axilpkg gen-java / android-minimal / pack-apk', count: '5 / 5', status: 'Pass' }
+    { stage: 'v2.1-alpha (Correctness)', suite: 'test_stage1_{lexer_parser,ir_and_opt,semantics_and_stress}.py', scope: 'Lexer/parser diagnostics, verify_ir(), -O0 vs -O2 differential, stress', count: '29 / 29', status: 'Pass' },
+    { stage: 'v2.1-beta (Multi-Target)', suite: 'test_stage2_cross_target.py', scope: '6-target conformance (ELF64, PE32+, Mach-O arm64/x64, WASM) & validators', count: '3 / 3', status: 'Pass' },
+    { stage: 'v2.1-rc (W^X Security)', suite: 'test_stage3_security_and_fuzz.py', scope: 'W^X ELF64 (0 RWX), --safe ud2 traps, --strict/--no-raw-syscall, 200-fuzz', count: '6 / 6', status: 'Pass' },
+    { stage: 'v2.2 (Self-Hosting)', suite: 'test_stage4_selfhost_parity.py', scope: 'Python vs native axilc.exe parity & reproducible stage2 == stage3 SHA-256', count: '2 / 2', status: 'Pass' },
+    { stage: 'v3.0 (Stdlib & Tooling)', suite: 'test_stage5_stdlib_and_tooling.py', scope: 'std.axil, axilfmt, axillint, axil_lsp, VS Code grammar, threads, benchmarks', count: '7 / 7', status: 'Pass' },
+    { stage: 'v3.0 (Ecosystem & FFI)', suite: 'test_stage6_ecosystem_and_ffi.py', scope: 'UAF/double-free, typed structs, multi-arg subs, Heap/Vec/HashMap/Mutex, W^X self-host, Win64 C FFI, axilpkg', count: '6 / 6', status: 'Pass' },
+    { stage: 'v3.0 (Safety & Generics)', suite: 'test_stage7_complete_platform.py', scope: 'Borrow/aliasing checker (&/&!), tagged enums, monomorphized generics, reclaiming free-list heap, UTF-8 strings, Result, constant folding, Winsock FFI, axilpkg templates', count: '6 / 6', status: 'Pass' },
+    { stage: 'v3.0 (Win64 Systems)', suite: 'test_stage8_windows_systems.py', scope: 'PE32+ DLL (--target windows-x86_64-dll), 12-arg direct FFI, [2/]2 + rep movsb + AVX2 UTF-16 pack, { } branch blocks, local scopes (4096 vars), [base+disp], GetCommandLineW UTF-8', count: '6 / 6', status: 'Pass' },
+    { stage: 'v3.0 (Android Native)', suite: 'test_stage9_android.py', scope: 'NDK-free Android arm64-v8a & x86_64 16 KB-aligned ET_DYN .so + automatic JNI trampolines, arm64 PIE CLI, lib/android.axil, axilpkg Gradle+Kotlin scaffolder', count: '6 / 6', status: 'Pass' },
+    { stage: 'v3.0 (Android 14–16 Pro)', suite: 'test_stage10_android_pro.py', scope: 'Bionic ELF64 section headers (e_shentsize=64), ARM64 x19–x25 regalloc + local scopes, f64 + NEON SIMD ([16/]16/+v/+vf), raw JNIEnv*/DirectBuffer FFI (blr x9), Gradle compileAxilNative + Kotlin codegen', count: '5 / 5', status: 'Pass' },
+    { stage: 'v3.1.0 (Android DEX & ABI)', suite: 'test_stage12_android_dex_and_minimal.py', scope: 'Native Dalvik classes.dex (--target android-dex), full JNIEnv* + Logcat + fnv1a_lower/str_contains, negative literals, rodata dedup, f64 C/JNI params & returns, 0-arg subs, axilpkg gen-java / android-minimal / pack-apk', count: '5 / 5', status: 'Pass' },
+    { stage: 'v3.2.0 (Zero-Python Native)', suite: 'test_stage11_native_multitarget.py', scope: 'Pure-Axil axilc.exe directly emits working Windows PE32+ .exe & .dll (live ctypes), Android 14–16 Bionic .so, and W^X ELF64; zero-Python axilfmt.exe & axillint.exe; 100% pure-Axil src/ (Stage 0 isolated in bootstrap/)', count: '6 / 6', status: 'Pass' }
   ];
 
   return (
@@ -37,7 +37,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#16202e]">Toolkit</h1>
           <p className="mt-1 text-xs sm:text-sm text-[#52637a]">
-            Self-extracting <code className="font-mono text-[#16202e]">setup_axil.sh</code> installer for the pure Python 3 native ELF compiler.
+            Zero-Python native toolchain (<code className="font-mono text-[#16202e]">axilc.exe</code>, <code className="font-mono text-[#16202e]">axilfmt.exe</code>, <code className="font-mono text-[#16202e]">axillint.exe</code>) and <code className="font-mono text-[#16202e]">setup_axil.sh</code> installer.
           </p>
         </div>
 
@@ -91,7 +91,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <table className="w-full text-left text-xs font-mono border-collapse">
             <thead>
               <tr className="border-b border-slate-300/60 text-[#52637a]">
-                <th scope="col" className="py-2.5 px-4 font-semibold">Stage</th>
+                <th scope="col" className="py-2.5 px-4 font-semibold">Release / Suite</th>
                 <th scope="col" className="py-2.5 px-4 font-semibold hidden md:table-cell">Suite</th>
                 <th scope="col" className="py-2.5 px-4 font-semibold">Verified Coverage</th>
                 <th scope="col" className="py-2.5 px-4 font-semibold hidden sm:table-cell">Tests</th>

@@ -10,9 +10,9 @@ export interface PageSeoMeta {
 
 export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
   home: {
-    title: 'Axil — Self-Hosting Stream Language for Linux, Windows, Android, macOS & WASM',
+    title: 'Axil v3.2.0 — Self-Hosting Stream Language for Linux, Windows, Android, macOS & WASM',
     description:
-      'Compile keyword-free stream pipelines directly to standalone Linux W^X ELF64, Windows PE32+ (.exe & .dll), NDK-free Android JNI .so (arm64-v8a & x86_64), macOS Mach-O, and WASM+WASI binaries — up to 6.93× faster than Rust -O.',
+      '100% pure-Axil compiler src/ with zero-Python axilc.exe (.exe, .dll, Android .so, ELF64), axilfmt.exe, axillint.exe, Dalvik classes.dex, and 11 targets — up to 6.93× faster than Rust -O and 22.3× faster compile latency.',
     breadcrumbName: 'Home',
     hashPath: ''
   },
@@ -24,9 +24,9 @@ export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
     hashPath: '#/studio'
   },
   docs: {
-    title: 'Axil Documentation — v3.0 Specification, Examples & Operators',
+    title: 'Axil Documentation — v3.2.0 Specification, Examples & Operators',
     description:
-      'Learn Axil v3.0 syntax with worked examples, the complete formal language specification, W^X memory model, and operator reference for streams, SIMD, subroutines, and syscalls.',
+      'Learn Axil v3.2.0 syntax with worked examples, the complete formal language specification, W^X memory model, and operator reference for streams, SIMD, subroutines, and syscalls.',
     breadcrumbName: 'Documentation',
     hashPath: '#/docs'
   },

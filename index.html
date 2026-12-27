@@ -39,7 +39,7 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Axil v3.0 — Self-hosting multi-target stream language compiled directly to W^X ELF64, PE32+, Mach-O, and WASM+WASI"
+      content="Axil v3.2.0 — Zero-Python self-hosting multi-target stream language compiled directly to W^X ELF64, PE32+ (.exe/.dll), Android .so/.dex, Mach-O, and WASM+WASI"
     />
 
     <!-- Twitter / X -->
@@ -52,7 +52,7 @@
     <meta name="twitter:image" content="./og-image.png" />
     <meta
       name="twitter:image:alt"
-      content="Axil v3.0 — Self-hosting multi-target stream language compiled directly to W^X ELF64, PE32+, Mach-O, and WASM+WASI"
+      content="Axil v3.2.0 — Zero-Python self-hosting multi-target stream language compiled directly to W^X ELF64, PE32+ (.exe/.dll), Android .so/.dex, Mach-O, and WASM+WASI"
     />
 
     <!-- Structured Data (Schema.org JSON-LD) -->
@@ -78,13 +78,13 @@
             "name": "Axil Compiler Toolchain (axilc)",
             "applicationCategory": "DeveloperApplication",
             "applicationSubCategory": "Compiler",
-            "operatingSystem": "Linux x86-64, Windows x86-64, macOS arm64/x86-64, WebAssembly WASI, Web Browser",
-            "softwareVersion": "3.0",
+            "operatingSystem": "Linux x86-64, Windows x86-64, Android arm64-v8a/x86_64, macOS arm64/x86-64, WebAssembly WASI, Web Browser",
+            "softwareVersion": "3.2.0",
             "license": "https://www.apache.org/licenses/LICENSE-2.0",
             "isAccessibleForFree": true,
             "codeRepository": "https://github.com/irealashu/Axil",
-            "programmingLanguage": ["Axil", "Python", "x86-64 Assembly"],
-            "description": "Zero-dependency pure Python 3 compiler that translates keyword-free, left-to-right Axil stream pipelines directly into standalone Linux x86-64 ELF64 executables.",
+            "programmingLanguage": ["Axil", "x86-64 Assembly", "ARM64 Assembly", "Dalvik Bytecode"],
+            "description": "Self-hosting, zero-dependency compiler (59.9 KB native axilc.exe + 100% pure-Axil src/) that translates keyword-free Axil stream pipelines directly into standalone Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 14–16 Bionic .so & Dalvik classes.dex, macOS Mach-O, and WASM+WASI binaries.",
             "featureList": [
               "Keyword-free left-to-right stream evaluation",
               "Direct Linux x86-64 ELF64 machine-code emission",
@@ -118,7 +118,7 @@
                 "@type": "HowToStep",
                 "position": 2,
                 "name": "Compile an .axil source file",
-                "text": "Run python3 axil-lang/src/axilc.py main.axil -o main to pack a standalone ELF64 executable directly from Python 3."
+                "text": "Run ./axil-lang/bin/axilc.exe main.axil -o main.exe (zero Python) or python3 axil-lang/bootstrap/axilc.py main.axil -o main to pack a standalone executable."
               },
               {
                 "@type": "HowToStep",
@@ -173,10 +173,11 @@
     <div id="root"></div>
     <noscript>
       <main style="max-width: 760px; margin: 48px auto; padding: 0 24px; font-family: system-ui, sans-serif; color: #16202e; line-height: 1.6;">
-        <h1>Axil — Self-Hosting Multi-Target Stream Language &amp; Native Compiler (v3.0)</h1>
+        <h1>Axil — Self-Hosting Multi-Target Stream Language &amp; Native Compiler (v3.2.0)</h1>
         <p>
-          Axil compiles left-to-right, keyword-free stream pipelines straight into standalone Linux x86-64 ELF64
-          executables using pure Python 3 — with no GCC, no Clang, no assembler, no linker, and no libc.
+          Axil compiles left-to-right, keyword-free stream pipelines straight into standalone Linux W^X ELF64,
+          Windows PE32+ (.exe &amp; .dll), Android 14–16 Bionic .so &amp; Dalvik classes.dex, macOS Mach-O, and WASM+WASI
+          binaries — with zero Python at runtime (59.9 KB axilc.exe), no GCC, no Clang, no NDK, no linker, and no libc.
         </p>
         <h2>Core Capabilities</h2>
         <ul>

@@ -173,8 +173,8 @@ i | @ [ > 0 : i | $ | i | - 1 > i ]`,
   {
     num: 8,
     title: 'Complete Formal EBNF Grammar',
-    summary: 'Concise formal EBNF production rules governing the entire Axil v1.1 syntax.',
-    body: 'Every valid Axil v1.1 program conforms to the following Extended Backus-Naur Form (EBNF) grammar:',
+    summary: 'Concise formal EBNF production rules governing the core Axil v3.2.0 syntax.',
+    body: 'Every valid Axil core pipeline conforms to the following Extended Backus-Naur Form (EBNF) grammar:',
     codeSnippet: `program         = { statement ( "\\n" | ";" ) } ;
 statement       = stream_head { pipe_op | store_op } ;
 stream_head     = literal | IDENT ;
@@ -235,12 +235,13 @@ IDENT           = ( letter | "_" ) { letter | digit | "_" } ;`
     num: 11,
     title: 'Compiler CLI, Diagnostics & Error Reference',
     summary: 'Command-line flags, binary introspection tools, and compile-time error diagnostics.',
-    body: 'axilc.py is a pure Python 3 CLI requiring zero third-party packages. Flags may be supplied in any order relative to the source file, enabling instant disassembly, ELF header decoding, token inspection, and hexadecimal dumps.',
-    codeSnippet: `# Compile to a custom output binary
-python3 axil-lang/src/axilc.py program.axil -o bin/program
+    body: 'As of v3.2.0, the self-hosted native axilc.exe (59.9 KB, zero Python) compiles directly to Linux W^X ELF64, Windows PE32+ (.exe and .dll), and Android 14–16 Bionic .so. The Stage 0 bootstrap CLI (axil-lang/bootstrap/axilc.py) adds 11-target emission including Dalvik classes.dex, macOS Mach-O, WASM+WASI, and full inspection flags.',
+    codeSnippet: `# Zero-Python native compiler (Win64 .exe, .dll, Android .so, or Linux ELF64)
+./axil-lang/bin/axilc.exe program.axil -o program.exe
+./axil-lang/bin/axilc.exe mathlib.axil -o mathlib.dll
 
-# Inspect tokens, generated x86-64 assembly, ELF64 headers, and hex bytes
-python3 axil-lang/src/axilc.py program.axil --dump-tokens --dump-asm --readelf --dump-hex`,
+# Stage 0 multi-target & inspection flags
+python3 axil-lang/bootstrap/axilc.py program.axil --dump-tokens --dump-asm --readelf --dump-hex`,
     tableHeaders: ['Flag / Error', 'Type', 'Behavior / Cause'],
     tableRows: [
       ['-o <path>', 'CLI Option', 'Sets output ELF binary path (defaults to source basename)'],
@@ -254,14 +255,14 @@ python3 axil-lang/src/axilc.py program.axil --dump-tokens --dump-asm --readelf -
   },
   {
     num: 12,
-    title: 'Language Roadmap & Systems Architecture',
-    summary: 'Planned compiler milestones for explicit memory safety, sized types, and multi-architecture backends.',
-    body: 'Beyond the v1.1 Linux x86-64 compiler, Axil is designed to evolve into a multi-target bare-metal systems language while preserving its zero-dependency, keyword-free core.',
+    title: 'Multi-Target Systems Architecture (v3.2.0)',
+    summary: 'Delivered self-hosting, W^X memory safety, 11-target binary emission, and zero-Python CLI tools.',
+    body: 'Axil v3.2.0 ships as a complete, self-hosting multi-target systems and mobile platform with 100% pure-Axil compiler source in axil-lang/src/ and 87/87 automated tests.',
     details: [
-      { label: 'Explicit Sized Types', text: 'Native width qualifiers (u8, u16, u32, u64, i64, f64) for binary protocol and hardware register mapping.' },
-      { label: 'String Interpolation', text: 'Compile-time formatted stream emission such as "Result: {total}\\n" | $ without runtime format parsers.' },
-      { label: 'Linear Memory Scopes', text: 'Deterministic region allocation backed directly by Linux mmap (9) and munmap (11) syscalls.' },
-      { label: 'Multi-Target IR', text: 'Decoupled SSA intermediate representation targeting x86-64, ARM64 (AArch64), RISC-V, and WebAssembly.' }
+      { label: 'Zero-Python Native Toolchain', text: 'Standalone axilc.exe (59.9 KB), axilfmt.exe (3.1 KB), and axillint.exe (3.6 KB) compile and verify Axil programs without Python, GCC, LLVM, or NDK.' },
+      { label: '11 Verified Binary Targets', text: 'Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 14–16 16 KB-aligned .so (arm64-v8a & x86_64) + arm64 PIE + Dalvik classes.dex, macOS Mach-O, and WASM+WASI.' },
+      { label: 'Static Safety & Concurrency', text: 'Optional --safe ud2 hardware traps, --strict borrow (&/&!) / UAF / double-free checks, reclaiming free-list heap, and native OS multithreading.' },
+      { label: 'Reproducible 3-Stage Bootstrap', text: 'Self-hosted axilc.axil compiles itself to a bit-for-bit fixed point (stage2 == stage3) with Stage 0 Python isolated in axil-lang/bootstrap/.' }
     ]
   }
 ];
