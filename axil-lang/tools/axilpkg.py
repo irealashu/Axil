@@ -8,8 +8,8 @@ import subprocess
 import zipfile
 
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-AXILC_PY = os.path.join(ROOT_DIR, 'src', 'axilc.py')
-ELF_RUN = os.path.join(ROOT_DIR, 'src', 'elf64_run.py')
+AXILC_PY = os.path.join(ROOT_DIR, 'bootstrap', 'axilc.py')
+ELF_RUN = os.path.join(ROOT_DIR, 'bootstrap', 'elf64_run.py')
 
 TEMPLATES = {
     'cli': (
@@ -142,7 +142,7 @@ def _scaffold_android_gradle(project_dir, proj_name, pkg_class='com.axil.app.Axi
             '// First-class Axil Gradle task: compiles src/*.axil -> jniLibs/{arm64-v8a,x86_64} & regenerates Kotlin bridge\n'
             'val compileAxilNative by tasks.registering(Exec::class) {\n'
             '    workingDir = rootDir\n'
-            f'    commandLine("python", "{AXILC_PY.replace(os.sep, "/").replace("src/axilc.py", "tools/axilpkg.py")}", "build-android", ".")\n'
+            f'    commandLine("python", "{AXILC_PY.replace(os.sep, "/").replace("bootstrap/axilc.py", "tools/axilpkg.py")}", "build-android", ".")\n'
             '}\n'
             'tasks.matching { it.name == "preBuild" }.configureEach {\n'
             '    dependsOn(compileAxilNative)\n'
@@ -299,7 +299,7 @@ def _scaffold_android_minimal(project_dir, proj_name, pkg_class='com.axil.app.Ax
             '}\n\n'
             'tasks.register("compileAxilNative", Exec) {\n'
             '    workingDir rootDir\n'
-            f'    commandLine "python", "{AXILC_PY.replace(os.sep, "/").replace("src/axilc.py", "tools/axilpkg.py")}", "build-android", "."\n'
+            f'    commandLine "python", "{AXILC_PY.replace(os.sep, "/").replace("bootstrap/axilc.py", "tools/axilpkg.py")}", "build-android", "."\n'
             '}\n'
             'tasks.matching { it.name == "preBuild" }.configureEach { dependsOn "compileAxilNative" }\n'
         )

@@ -13,7 +13,7 @@ import unittest
 
 from helpers import ROOT_DIR, elf64_run
 
-sys.path.insert(0, os.path.join(ROOT_DIR, 'src'))
+sys.path.insert(0, os.path.join(ROOT_DIR, 'bootstrap'))
 import targets  # noqa: E402
 
 NATIVE_EXE = os.path.join(ROOT_DIR, 'bin', 'axilc.exe')
@@ -96,6 +96,69 @@ class TestNativeZeroPythonMultiTarget(unittest.TestCase):
             run_res = subprocess.run([app_exe], capture_output=True, text=True, timeout=15)
             self.assertEqual(run_res.returncode, 0)
             self.assertEqual(run_res.stdout, "42\n")
+
+    @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(NATIVE_EXE), "Requires native Windows axilc.exe")
+    def test_4_native_axilc_exe_emits_working_windows_dll(self):
+        import ctypes
+        src = (
+            '::double_it [ * 2 ]\n'
+            '::triple_it [ * 3 ]\n'
+            '0\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            src_path = os.path.join(td, 'mathlib.axil')
+            dll_path = os.path.join(td, 'mathlib.dll')
+            with open(src_path, 'w', encoding='utf-8') as f:
+                f.write(src)
+            # Compile with pure-Axil axilc.exe (ZERO Python!)
+            c_res = subprocess.run([NATIVE_EXE, src_path, '-o', dll_path], capture_output=True, text=True, timeout=15)
+            self.assertEqual(c_res.returncode, 0, c_res.stderr + c_res.stdout)
+            dll = ctypes.CDLL(dll_path)
+            try:
+                dll.double_it.argtypes = [ctypes.c_int64]
+                dll.double_it.restype = ctypes.c_int64
+                dll.triple_it.argtypes = [ctypes.c_int64]
+                dll.triple_it.restype = ctypes.c_int64
+                self.assertEqual(dll.double_it(21), 42)
+                self.assertEqual(dll.triple_it(14), 42)
+            finally:
+                ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(dll._handle))
+
+    @unittest.skipUnless(sys.platform == 'win32', "Requires Windows native CLI tools")
+    def test_5_native_zero_python_axilfmt_and_axillint_exe(self):
+        fmt_exe = os.path.join(ROOT_DIR, 'bin', 'axilfmt.exe')
+        lint_exe = os.path.join(ROOT_DIR, 'bin', 'axillint.exe')
+        self.assertTrue(os.path.exists(fmt_exe), "axilfmt.exe missing")
+        self.assertTrue(os.path.exists(lint_exe), "axillint.exe missing")
+        with tempfile.TemporaryDirectory() as td:
+            dirty_path = os.path.join(td, 'dirty.axil')
+            with open(dirty_path, 'wb') as f:
+                f.write(b'10 | + 32 > x   \r\nx | $ \t\r\n')
+            # Run pure-Axil axilfmt.exe in-place (-w)
+            f_res = subprocess.run([fmt_exe, '-w', dirty_path], capture_output=True, text=True, timeout=15)
+            self.assertEqual(f_res.returncode, 0, f_res.stderr + f_res.stdout)
+            with open(dirty_path, 'rb') as f:
+                cleaned = f.read()
+            self.assertEqual(cleaned, b'10 | + 32 > x\nx | $\n')
+
+            # Run pure-Axil axillint.exe on clean file -> exit 0
+            l_ok = subprocess.run([lint_exe, dirty_path], capture_output=True, text=True, timeout=15)
+            self.assertEqual(l_ok.returncode, 0, l_ok.stderr + l_ok.stdout)
+            self.assertIn('OK', l_ok.stdout)
+
+            # Run pure-Axil axillint.exe on buggy file (/ 0 and unbalanced '[') -> exit 1
+            bad_path = os.path.join(td, 'bad.axil')
+            with open(bad_path, 'w', encoding='utf-8') as f:
+                f.write('10 | / 0\n5 | ? [ > 0 : 1\n')
+            l_bad = subprocess.run([lint_exe, bad_path], capture_output=True, text=True, timeout=15)
+            self.assertEqual(l_bad.returncode, 1, l_bad.stderr + l_bad.stdout)
+
+    def test_6_src_directory_is_100_percent_pure_axil(self):
+        src_dir = os.path.join(ROOT_DIR, 'src')
+        entries = [e for e in os.listdir(src_dir) if e != '__pycache__']
+        py_files = [e for e in entries if e.endswith('.py')]
+        self.assertEqual(py_files, [], f"Found .py files in src/: {py_files}")
+        self.assertEqual(entries, ['axilc.axil'])
 
 
 if __name__ == '__main__':

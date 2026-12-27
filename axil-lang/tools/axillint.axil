@@ -1,0 +1,48 @@
+# ============================================================================
+# axillint.axil — Zero-Python Native Axil Static Linter (v3.2.0)
+# Usage: axillint <file.axil>
+#   Checks for unbalanced [ / ] brackets and literal / 0 or % 0 division-by-zero.
+#   Exits 0 if clean, 1 if lint errors found.
+# ============================================================================
+
+argc | ? [ < 2 : "Usage: axillint <file.axil>\n" | !$ | 0 ]
+
+257 | $$ (-100, arg1, 0, 0) > fd
+fd | ? [ < 0 : "Error: cannot open input file\n" | !$ | 0 ]
+0 | $$ (fd, 0x500000, 262144, 0) > n
+3 | $$ (fd, 0, 0, 0)
+
+0 > i
+0 > depth
+0 > errs
+0 > in_str
+0 > in_cmt
+0 > saw_div
+
+i | @ [ < n :
+  0x500000 | + i | [1 > ch
+  in_cmt | ? [ == 1 :
+    ch | ? [ == 10 : 0 > in_cmt | 0 ]
+    |
+    in_str | ? [ == 1 :
+      ch | ? [ == 92 : { i | + 1 > i } | ch | ? [ == 34 : 0 > in_str | 0 ] ]
+      |
+      {
+        ch | ? [ == 35 : 1 > in_cmt | 0 ]
+        ch | ? [ == 34 : 1 > in_str | 0 ]
+        ch | ? [ == 91 : { depth | + 1 > depth | 0 > saw_div } | 0 ]
+        ch | ? [ == 93 : { depth | - 1 > depth | 0 > saw_div } | 0 ]
+        # Detect literal `/ 0` or `% 0`
+        saw_div | ? [ == 1 :
+          ch | ? [ == 48 : { "Lint error: division or modulo by zero\n" | $ | errs | + 1 > errs | 0 > saw_div } | ch | ? [ != 32 : ch | ? [ != 43 : 0 > saw_div | 0 ] | 0 ] ]
+          |
+          ch | ? [ == 47 : 1 > saw_div | ch | ? [ == 37 : 1 > saw_div | 0 ] ]
+        ]
+      }
+    ]
+  ]
+  i | + 1 > i
+]
+
+depth | ? [ != 0 : { "Lint error: unbalanced [ ] brackets\n" | $ | errs | + 1 > errs } | 0 ]
+errs | ? [ == 0 : { "axillint: OK\n" | $ | 0 | !! } | { 1 | !! } ]

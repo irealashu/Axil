@@ -26,7 +26,7 @@ const FAQ_ITEMS = [
   {
     question: 'What platforms, security controls, and developer tools are included in v3.0?',
     answer:
-      'v3.1.0 supports 11 targets (Linux ELF64, Windows .exe & .dll, Android 14–16 Bionic arm64-v8a/x86_64 .so + arm64 PIE + native Dalvik classes.dex, macOS arm64/x86_64 Mach-O, WASM+WASI), a zero-Python self-hosted axilc.exe that directly emits Linux ELF64, Windows .exe, and Android .so binaries, full JNIEnv* & direct 16 KB-aligned pack-apk, strict W^X, static borrow/UAF checks, 84 automated tests, axilpkg, axilfmt, axillint, LSP, and VS Code grammar.'
+      'v3.2.0 makes axil-lang/src/ 100% pure Axil (isolating Stage 0 Python in bootstrap/) and ships native zero-Python axilc.exe (59.9 KB — directly emitting Linux ELF64, Windows .exe & .dll, and Android 14–16 Bionic .so), axilfmt.exe (3.1 KB), and axillint.exe (3.6 KB), alongside 11 targets (including Dalvik classes.dex & direct 16 KB-aligned pack-apk), strict W^X, static borrow/UAF checks, 87 automated tests, axilpkg, LSP, and VS Code grammar.'
   }
 ];
 
@@ -44,7 +44,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Hero */}
       <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v3.1.0 · 84/84 Tests Passing · 11 Targets · Zero-Python axilc.exe · Dalvik DEX & Direct APK · Linux · Windows · Android · macOS · WASM
+          v3.2.0 · 87/87 Tests Passing · 100% Pure-Axil src/ · Zero-Python axilc.exe (.exe/.dll/.so/ELF64), axilfmt.exe & axillint.exe · 11 Targets
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -128,7 +128,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
           <article className="neu-raised rounded-2xl p-6 space-y-2">
             <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting &amp; Complete App Platform</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Native 53.2 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code> directly compiles Linux ELF64, Windows <code className="font-mono text-[#16202e]">.exe</code>, and Android 14–16 <code className="font-mono text-[#16202e]">.so</code> binaries and bootstraps <code className="font-mono text-[#16202e]">stage2 == stage3</code> bit-for-bit, backed by 84 automated tests, <code className="font-mono text-[#16202e]">axilpkg pack-apk</code>, <code className="font-mono text-[#16202e]">axilfmt</code>, <code className="font-mono text-[#16202e]">axillint</code>, and LSP.
+              100% pure-Axil <code className="font-mono text-[#16202e]">src/</code> with native 59.9 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code> directly emitting Linux ELF64, Windows <code className="font-mono text-[#16202e]">.exe</code> &amp; <code className="font-mono text-[#16202e]">.dll</code>, and Android 14–16 <code className="font-mono text-[#16202e]">.so</code> (<code className="font-mono text-[#16202e]">stage2 == stage3</code>), plus native <code className="font-mono text-[#16202e]">axilfmt.exe</code>, <code className="font-mono text-[#16202e]">axillint.exe</code>, <code className="font-mono text-[#16202e]">axilpkg pack-apk</code>, LSP, and 87 automated tests.
             </p>
           </article>
         </div>

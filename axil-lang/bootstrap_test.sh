@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="${SCRIPT_DIR}/src/axilc.axil"
-PY_COMPILER="${SCRIPT_DIR}/src/axilc.py"
+PY_COMPILER="${SCRIPT_DIR}/bootstrap/axilc.py"
 BIN_DIR="${SCRIPT_DIR}/bin"
 mkdir -p "${BIN_DIR}"
 

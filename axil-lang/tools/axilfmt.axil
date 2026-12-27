@@ -1,0 +1,73 @@
+# ============================================================================
+# axilfmt.axil — Zero-Python Native Axil Source Formatter (v3.2.0)
+# Usage: axilfmt <file.axil> [-w]   or   axilfmt -w <file.axil>
+#   Strips CR (\r), trims trailing spaces/tabs per line, ensures trailing LF.
+# ============================================================================
+
+argc | ? [ < 2 : "Usage: axilfmt [-w] <file.axil> [-w]\n" | !$ | 0 ]
+
+# Support both `axilfmt -w <file>` and `axilfmt <file> -w`
+0 > write_inplace
+arg1 > target_path
+argc | ? [ >= 3 :
+  {
+    arg1 | [1 | ? [ == 45 : arg1 | + 1 | [1 | ? [ == 119 : { 1 > write_inplace | arg2 > target_path } | 0 ] | 0 ]
+    arg2 | [1 | ? [ == 45 : arg2 | + 1 | [1 | ? [ == 119 : 1 > write_inplace | 0 ] | 0 ]
+  }
+  | 0
+]
+
+# Open and read input file into 0x500000 (up to 256 KB)
+257 | $$ (-100, target_path, 0, 0) > fd
+fd | ? [ < 0 : "Error: cannot open input file\n" | !$ | 0 ]
+0 | $$ (fd, 0x500000, 262144, 0) > n
+3 | $$ (fd, 0, 0, 0)
+
+# Format from 0x500000 -> 0x540000
+0 > i
+0x540000 > outp
+0 > last_non_ws
+0x540000 > line_start
+
+i | @ [ < n :
+  0x500000 | + i | [1 > ch
+  ch | ? [ == 13 :
+    0
+    |
+    ch | ? [ == 10 :
+      {
+        # Trim trailing spaces/tabs on current line
+        line_start | ? [ < last_non_ws : last_non_ws > outp | line_start > outp ]
+        10 | ]1 outp
+        outp | + 1 > outp
+        outp > line_start
+        outp > last_non_ws
+      }
+      |
+      {
+        ch | ]1 outp
+        outp | + 1 > outp
+        ch | ? [ != 32 : ch | ? [ != 9 : outp > last_non_ws | 0 ] | 0 ]
+      }
+    ]
+  ]
+  i | + 1 > i
+]
+
+# Finalize last line (trim trailing ws & ensure trailing LF if non-empty)
+line_start | ? [ < last_non_ws : { last_non_ws > outp | 10 | ]1 outp | outp | + 1 > outp } | { line_start > outp } ]
+
+outp | - 0x540000 > out_len
+
+# Write in-place if -w was specified, else write to stdout
+write_inplace | ? [ == 1 :
+  {
+    257 | $$ (-100, target_path, 577, 420) > ofd
+    1 | $$ (ofd, 0x540000, out_len, 0)
+    3 | $$ (ofd, 0, 0, 0)
+  }
+  |
+  {
+    1 | $$ (1, 0x540000, out_len, 0)
+  }
+]

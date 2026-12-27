@@ -3,6 +3,16 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '3.2.0',
+      title: '100% Pure-Axil src/, Native axilc.exe .dll Emitter, & Zero-Python CLI Tools',
+      items: [
+        'Isolated Stage 0 Python bootstrap scripts (axilc.py, targets.py, elf64_run.py) into axil-lang/bootstrap/, making axil-lang/src/ 100% pure Axil (axilc.axil only).',
+        'Ported native Windows PE32+ .dll emission (DllMain, Win64 C ABI export wrappers, lexicographically sorted Export Directory) directly into self-hosted axilc.axil -> axilc.exe (59.9 KB), verified live via ctypes.CDLL with zero Python.',
+        'Wrote pure-Axil native CLI tools axilfmt.axil -> axilfmt.exe (3,072 B, CRLF/whitespace normalizer with -w in-place support) and axillint.axil -> axillint.exe (3,584 B, static bracket & div-by-zero checker).',
+        'Updated all test, tool, benchmark, and bootstrap scripts to reference bootstrap/ and verified 87/87 automated tests passing with bit-for-bit stage2 == stage3 reproducibility.'
+      ]
+    },
+    {
       version: '3.1.0',
       title: 'Dalvik DEX Emitter, Zero-Gradle Direct APK, Full JNIEnv*, & f64/0-Arg C/JNI ABI Fixes',
       items: [

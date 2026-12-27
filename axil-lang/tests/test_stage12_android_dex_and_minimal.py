@@ -16,10 +16,10 @@ import zipfile
 
 from helpers import run_differential_o0_o2, axilc, ROOT_DIR
 
-sys.path.insert(0, os.path.join(ROOT_DIR, 'src'))
+sys.path.insert(0, os.path.join(ROOT_DIR, 'bootstrap'))
 import targets  # noqa: E402
 
-AXILC_PY = os.path.join(ROOT_DIR, 'src', 'axilc.py')
+AXILC_PY = os.path.join(ROOT_DIR, 'bootstrap', 'axilc.py')
 AXILPKG_PY = os.path.join(ROOT_DIR, 'tools', 'axilpkg.py')
 
 
@@ -233,7 +233,7 @@ class TestAndroidDexAndMinimal(unittest.TestCase):
         dex_b, _ = targets.compile_android_dex(pre, android_pkg='com.axil.Abi', lib_name='abi')
         dinfo = targets.validate_dex(dex_b)
         self.assertIn('getVersion', dinfo['strings'])
-        self.assertEqual(axilc.VERSION, '3.1.0')
+        self.assertEqual(axilc.VERSION, '3.2.0')
 
 
 if __name__ == '__main__':

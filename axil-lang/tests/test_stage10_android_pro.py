@@ -16,10 +16,10 @@ import unittest
 
 from helpers import ROOT_DIR
 
-sys.path.insert(0, os.path.join(ROOT_DIR, 'src'))
+sys.path.insert(0, os.path.join(ROOT_DIR, 'bootstrap'))
 import targets  # noqa: E402
 
-AXILC_PY = os.path.join(ROOT_DIR, 'src', 'axilc.py')
+AXILC_PY = os.path.join(ROOT_DIR, 'bootstrap', 'axilc.py')
 AXILPKG_PY = os.path.join(ROOT_DIR, 'tools', 'axilpkg.py')
 
 

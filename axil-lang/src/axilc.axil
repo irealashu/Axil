@@ -1126,7 +1126,11 @@
 # ============================================================================
 
 ::emit_sys [
-  out_mode | ? [ == 1 : -> emit_sys_win | -> emit_sys_linux ]
+  out_mode | ? [
+    1 : -> emit_sys_win
+    3 : -> emit_sys_win
+    _ : -> emit_sys_linux
+  ]
 ]
 
 ::emit_sys_linux [
@@ -1148,8 +1152,16 @@
     0 : -> emit_prologue_elf
     1 : -> emit_prologue_win
     2 : -> emit_prologue_so
+    3 : -> emit_prologue_dll
     _ : -> emit_prologue_elf
   ]
+]
+
+::emit_prologue_dll [
+  # DllMain: mov eax, 1; ret (B8 01 00 00 00 C3)
+  0xB8 | -> emit1
+  1 | -> emit4
+  0xC3 | -> emit1
 ]
 
 ::emit_prologue_so [
@@ -1308,7 +1320,74 @@
 ]
 
 ::emit_epilogue [
-  out_mode | ? [ == 2 : -> emit_so_wrappers | -> emit_epilogue_exit ]
+  out_mode | ? [
+    2 : -> emit_so_wrappers
+    3 : -> emit_dll_wrappers
+    _ : -> emit_epilogue_exit
+  ]
+]
+
+::emit_dll_wrappers [
+  # Emit Win64 C ABI export wrapper for each defined subroutine in SUB_TAB (0x610000)
+  0 > k
+  k | @ [ < sub_cnt :
+    k | * 32 | + 0x610018 | [8 | ? [ == 1 : -> emit_one_dll_wrap | 0 ]
+    k | + 1 > k
+  ]
+]
+
+::emit_one_dll_wrap [
+  out_ptr | - 0x5400C0 > tmp
+  k | * 8 | + 0x698000 > e_addr
+  tmp | ]8 e_addr
+  # push rbx,rbp,rsi,rdi,r12..r15 (53 55 56 57 41 54 41 55 41 56 41 57)
+  0x53 | -> emit1
+  0x55 | -> emit1
+  0x56 | -> emit1
+  0x57 | -> emit1
+  0x41 | -> emit1
+  0x54 | -> emit1
+  0x41 | -> emit1
+  0x55 | -> emit1
+  0x41 | -> emit1
+  0x56 | -> emit1
+  0x41 | -> emit1
+  0x57 | -> emit1
+  # mov rbp, rsp; sub rsp, 1024; mov rax, rcx (Win64 arg0 -> ACC)
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xE5 | -> emit1
+  0x48 | -> emit1
+  0x81 | -> emit1
+  0xEC | -> emit1
+  1024 | -> emit4
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xC8 | -> emit1
+  # call sub_<k>
+  0xE8 | -> emit1
+  out_ptr > tmp
+  1 > tmp2
+  k > tmp3
+  -> add_fixup
+  0 | -> emit4
+  # mov rsp, rbp; pop r15..r12,rdi,rsi,rbp,rbx; ret
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xEC | -> emit1
+  0x41 | -> emit1
+  0x5F | -> emit1
+  0x41 | -> emit1
+  0x5E | -> emit1
+  0x41 | -> emit1
+  0x5D | -> emit1
+  0x41 | -> emit1
+  0x5C | -> emit1
+  0x5F | -> emit1
+  0x5E | -> emit1
+  0x5D | -> emit1
+  0x5B | -> emit1
+  0xC3 | -> emit1
 ]
 
 ::emit_epilogue_exit [
@@ -3856,8 +3935,289 @@
   arg2 | + 1 | [1 | ? [ == 111 : arg3 > out_path | 0 ]
 ]
 
+::sort_export_indices [
+  # Initialize 0x699000[i] = i for i in 0..sub_cnt-1, then bubble-sort lexicographically by SUB_TAB name
+  0 > k
+  k | @ [ < sub_cnt :
+    k | * 8 | + 0x699000 > e_addr
+    k | ]8 e_addr
+    k | + 1 > k
+  ]
+  0 > k
+  k | @ [ < sub_cnt :
+    0 > j
+    sub_cnt | - 1 > tmp3
+    j | @ [ < tmp3 :
+      -> cmp_exp_pair
+      match_ok | ? [ > 0 : -> swap_exp_pair | 0 ]
+      j | + 1 > j
+    ]
+    k | + 1 > k
+  ]
+]
+
+::cmp_exp_pair [
+  # Compare SUB_TAB[order[j]] vs SUB_TAB[order[j+1]] -> match_ok > 0 if order[j] > order[j+1]
+  j | * 8 | + 0x699000 | [8 | * 32 | + 0x610000 > e_addr
+  e_addr | [8 > p_a
+  e_addr | + 8 | [8 > s_len
+  j | + 1 | * 8 | + 0x699000 | [8 | * 32 | + 0x610000 > e_addr
+  e_addr | [8 > p_b
+  e_addr | + 8 | [8 > tmp2
+  0 > match_ok
+  0 > tmp
+  1 > neg_flag
+  neg_flag | @ [ == 1 :
+    tmp | ? [ >= s_len : -> cmp_exp_end_a | -> cmp_exp_chk_b ]
+    neg_flag
+  ]
+]
+
+::cmp_exp_end_a [
+  0 > neg_flag
+  tmp | ? [ < tmp2 : -1 > match_ok | 0 > match_ok ]
+]
+
+::cmp_exp_chk_b [
+  tmp | ? [ >= tmp2 : -> cmp_exp_end_b | -> cmp_exp_bytes ]
+]
+
+::cmp_exp_end_b [
+  0 > neg_flag
+  1 > match_ok
+]
+
+::cmp_exp_bytes [
+  p_a | + tmp | [1 > b_a
+  p_b | + tmp | [1 > b_b
+  b_a | - b_b > match_ok
+  match_ok | ? [ != 0 : 0 > neg_flag | tmp | + 1 > tmp ]
+]
+
+::swap_exp_pair [
+  j | * 8 | + 0x699000 > e_addr
+  e_addr | [8 > tmp
+  e_addr | + 8 | [8 > tmp2
+  tmp2 | ]8 e_addr
+  e_addr | + 8 > e_addr
+  tmp | ]8 e_addr
+]
+
+::write_pe_dll [
+  # Package .text+.rodata (0x5400C0..out_ptr) into standalone PE32+ .dll at 0x6A0000
+  -> sort_export_indices
+  out_ptr | - 0x5400C0 > s_len
+  s_len | + 511 | & -512 > pe_txt_sz
+  # Compute total .rdata size: 0xE8 + sub_cnt*10 + 10 ("axil.dll\0" aligned) + sum(name_len+1)
+  0xE8 | + 12 > tmp
+  sub_cnt | * 10 | + tmp > tmp
+  0 > k
+  k | @ [ < sub_cnt :
+    k | * 32 | + 0x610008 | [8 | + 1 | + tmp > tmp
+    k | + 1 > k
+  ]
+  tmp | + 511 | & -512 > pe_rd_sz
+  tmp | - 0xC0 > so_dyn_len
+  0x6A0000 > pkg_ptr
+
+  # DOS Header (64B)
+  0x5A4D | -> pkg2
+  0x6A003C | -> pkg_zero_to
+  64 | -> pkg4
+
+  # PE Signature + COFF Header: AMD64, 3 sections, opt=240, chars=0x2022 (IMAGE_FILE_DLL)
+  0x00004550 | -> pkg4
+  0x8664 | -> pkg2
+  3 | -> pkg2
+  0 | -> pkg4
+  0 | -> pkg4
+  0 | -> pkg4
+  240 | -> pkg2
+  0x2022 | -> pkg2
+
+  # Optional Header PE32+ (240B): ImageBase=0x10000000, EntryPoint=0x1000 (DllMain)
+  0x020B | -> pkg2
+  0 | -> pkg2
+  pe_txt_sz | -> pkg4
+  0 | -> pkg4
+  0 | -> pkg4
+  0x1000 | -> pkg4
+  0x1000 | -> pkg4
+  0x10000000 | -> pkg8
+  0x1000 | -> pkg4
+  0x200 | -> pkg4
+  6 | -> pkg2
+  0 | -> pkg2
+  0 | -> pkg4
+  6 | -> pkg2
+  0 | -> pkg2
+  0 | -> pkg4
+  0x300000 | -> pkg4
+  0x200 | -> pkg4
+  0 | -> pkg4
+  3 | -> pkg2
+  0 | -> pkg2
+  0x100000 | -> pkg8
+  0x1000 | -> pkg8
+  0x100000 | -> pkg8
+  0x1000 | -> pkg8
+  0 | -> pkg4
+  16 | -> pkg4
+  # Data Directories: [0] Export=0x200C0/so_dyn_len, [1] Import=0x20000/40, [12] IAT=0x20050/40
+  0x200C0 | -> pkg4
+  so_dyn_len | -> pkg4
+  0x20000 | -> pkg4
+  40 | -> pkg4
+  0x6A0128 | -> pkg_zero_to
+  0x20050 | -> pkg4
+  40 | -> pkg4
+  0x6A0148 | -> pkg_zero_to
+
+  # Section 0: .text (W^X: CODE|EXECUTE|READ = 0x60000020)
+  0x7865742E | -> pkg4
+  0x00000074 | -> pkg4
+  0x1F000 | -> pkg4
+  0x1000 | -> pkg4
+  pe_txt_sz | -> pkg4
+  0x200 | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg4
+  0x60000020 | -> pkg4
+
+  # Section 1: .rdata
+  0x6164722E | -> pkg4
+  0x00006174 | -> pkg4
+  0xE0000 | -> pkg4
+  0x20000 | -> pkg4
+  pe_rd_sz | -> pkg4
+  0x200 | + pe_txt_sz | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg4
+  0x40000040 | -> pkg4
+
+  # Section 2: .bss
+  0x7373622E | -> pkg4
+  0x00000073 | -> pkg4
+  0x200000 | -> pkg4
+  0x100000 | -> pkg4
+  0 | -> pkg4
+  0 | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg4
+  0xC0000080 | -> pkg4
+
+  # Pad headers to 0x200
+  0x6A0200 | -> pkg_zero_to
+
+  # Copy .text + .rodata
+  0 > k
+  k | @ [ < s_len :
+    0x5400C0 | + k | [1 | -> pkg1
+    k | + 1 > k
+  ]
+  0x6A0200 | + pe_txt_sz | -> pkg_zero_to
+
+  # .rdata: Import Table (0x00..0xBB) + Export Directory (0xC0..)
+  pkg_ptr > p_a
+  0x20028 | -> pkg4
+  0 | -> pkg4
+  0 | -> pkg4
+  0x200AE | -> pkg4
+  0x20050 | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg8
+  0 | -> pkg4
+  0x20078 | -> pkg8
+  0x20088 | -> pkg8
+  0x20094 | -> pkg8
+  0x200A2 | -> pkg8
+  0 | -> pkg8
+  0x20078 | -> pkg8
+  0x20088 | -> pkg8
+  0x20094 | -> pkg8
+  0x200A2 | -> pkg8
+  0 | -> pkg8
+  0 | -> pkg2
+  0x53746547 | -> pkg4
+  0x61486474 | -> pkg4
+  0x656C646E | -> pkg4
+  0 | -> pkg2
+  0 | -> pkg2
+  0x74697257 | -> pkg4
+  0x6C694665 | -> pkg4
+  0x0065 | -> pkg2
+  0 | -> pkg2
+  0x74697845 | -> pkg4
+  0x636F7250 | -> pkg4
+  0x00737365 | -> pkg4
+  0 | -> pkg2
+  0x64616552 | -> pkg4
+  0x656C6946 | -> pkg4
+  0 | -> pkg2
+  0x6E72656B | -> pkg4
+  0x32336C65 | -> pkg4
+  0x6C6C642E | -> pkg4
+  0 | -> pkg1
+  p_a | + 0xC0 | -> pkg_zero_to
+
+  # Export Directory at +0xC0 (40 bytes -> tables start at +0xE8)
+  # EAT = 0x200E8, ENPT = 0x200E8 + sub_cnt*4, EOT = 0x200E8 + sub_cnt*8, dll_name = EOT + sub_cnt*2 (aligned4)
+  sub_cnt | * 10 | + 0xE8 | + 3 | & -4 > so_str_off
+  0 | -> pkg8
+  0 | -> pkg4
+  0x20000 | + so_str_off | -> pkg4
+  1 | -> pkg4
+  sub_cnt | -> pkg4
+  sub_cnt | -> pkg4
+  0x200E8 | -> pkg4
+  sub_cnt | * 4 | + 0x200E8 | -> pkg4
+  sub_cnt | * 8 | + 0x200E8 | -> pkg4
+
+  # EAT: sub_cnt * 4 bytes (RVA = 0x1000 + wrapper_off[order[k]])
+  0 > k
+  k | @ [ < sub_cnt :
+    k | * 8 | + 0x699000 | [8 | * 8 | + 0x698000 | [8 | + 0x1000 | -> pkg4
+    k | + 1 > k
+  ]
+  # ENPT: sub_cnt * 4 bytes (name RVAs starting after "axil.dll\0" = so_str_off + 9)
+  0x20000 | + so_str_off | + 9 > tmp
+  0 > k
+  k | @ [ < sub_cnt :
+    tmp | -> pkg4
+    k | * 8 | + 0x699000 | [8 | * 32 | + 0x610008 | [8 | + 1 | + tmp > tmp
+    k | + 1 > k
+  ]
+  # EOT: sub_cnt * 2 bytes (ordinals 0..sub_cnt-1)
+  0 > k
+  k | @ [ < sub_cnt :
+    k | -> pkg2
+    k | + 1 > k
+  ]
+  p_a | + so_str_off | -> pkg_zero_to
+  # "axil.dll\0" (9 bytes)
+  0x6C697861 | -> pkg4
+  0x6C6C642E | -> pkg4
+  0 | -> pkg1
+  # Exported names in sorted order
+  0 > k
+  k | @ [ < sub_cnt :
+    k | * 8 | + 0x699000 | [8 | * 32 | + 0x610000 > e_addr
+    e_addr | [8 > p_b
+    e_addr | + 8 | [8 > tmp2
+    0 > j
+    j | @ [ < tmp2 :
+      p_b | + j | [1 | -> pkg1
+      j | + 1 > j
+    ]
+    0 | -> pkg1
+    k | + 1 > k
+  ]
+  p_a | + pe_rd_sz | -> pkg_zero_to
+  pkg_ptr | - 0x6A0000 > pkg_len
+]
+
 ::detect_out_mode [
-  # Auto-detect target from output filename extension: .exe -> 1 (Win64 PE), .so -> 2 (Android ELF64 .so)
+  # Auto-detect target from output extension: .exe -> 1, .so -> 2, .dll -> 3, else 0 (ELF64)
   0 > out_mode
   0 > k
   out_path | + k | [1 | @ [ != 0 :
@@ -3865,7 +4225,28 @@
     out_path | + k | [1
   ]
   k | ? [ >= 4 : -> check_ext_exe | 0 ]
+  out_mode | ? [ == 0 : -> check_ext_dll_len | 0 ]
   out_mode | ? [ == 0 : -> check_ext_so_len | 0 ]
+]
+
+::check_ext_dll_len [
+  k | ? [ >= 4 : -> check_ext_d1 | 0 ]
+]
+
+::check_ext_d1 [
+  out_path | + k | - 4 | [1 | ? [ == 46 : -> check_ext_d2 | 0 ]
+]
+
+::check_ext_d2 [
+  out_path | + k | - 3 | [1 | ? [ == 100 : -> check_ext_d3 | 0 ]
+]
+
+::check_ext_d3 [
+  out_path | + k | - 2 | [1 | ? [ == 108 : -> check_ext_d4 | 0 ]
+]
+
+::check_ext_d4 [
+  out_path | + k | - 1 | [1 | ? [ == 108 : 3 > out_mode | 0 ]
 ]
 
 ::check_ext_exe [
@@ -3933,8 +4314,16 @@
   3 | $$ (k, 0, 0, 0)
 ]
 
-# 1. Check CLI arguments & detect output target (.exe / .so / ELF64)
-argc | ? [ < 2 : "Usage: axilc <input.axil> [-o <output[.exe|.so]>]\n" | !$ | 0 ]
+::finish_dll [
+  -> write_pe_dll
+  -> open_custom_out
+  k | ? [ < 0 : "Error: cannot open output file\n" | !$ | 0 ]
+  1 | $$ (k, 0x6A0000, pkg_len, 0)
+  3 | $$ (k, 0, 0, 0)
+]
+
+# 1. Check CLI arguments & detect output target (.exe / .dll / .so / ELF64)
+argc | ? [ < 2 : "Usage: axilc <input.axil> [-o <output[.exe|.dll|.so]>]\n" | !$ | 0 ]
 0 > out_path
 argc | ? [ >= 4 : -> check_out_arg | 0 ]
 out_path | ? [ != 0 : -> detect_out_mode | 0 ]
@@ -3955,7 +4344,11 @@ k | ? [ < 0 : "Error: cannot open input file\n" | !$ | 0 ]
 -> compile_block_body
 -> emit_epilogue
 need_print_int | ? [ == 1 : -> emit_print_int | 0 ]
-out_mode | ? [ == 1 : -> emit_win_syscall | 0 ]
+out_mode | ? [
+  1 : -> emit_win_syscall
+  3 : -> emit_win_syscall
+  _ : 0
+]
 
 # 5. Resolve fixups, append .rodata, package & write output binary
 -> resolve_fixups
@@ -3963,5 +4356,6 @@ out_mode | ? [ == 1 : -> emit_win_syscall | 0 ]
 out_mode | ? [
   1 : -> finish_pe
   2 : -> finish_so
+  3 : -> finish_dll
   _ : -> finish_elf
 ]
