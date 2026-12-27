@@ -11,7 +11,7 @@ import struct
 import re
 import array
 
-VERSION = "2.0"
+VERSION = "3.1.0"
 
 
 # ---------------------------------------------------------------------------
@@ -637,14 +637,15 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
                 ptypes.append('i64')
         multi_arg_subs[fn_name] = params
         decls = ' ; '.join(f'0 > {p}' for p in params)
+        decl_line = f'{decls}\n' if decls else ''
         return (
             f'# @axil_params {fn_name}:{",".join(params)}\n'
             f'# @axil_sig {fn_name}:{",".join(ptypes)}->{ret_type}\n'
-            f'{decls}\n::{fn_name} ['
+            f'{decl_line}::{fn_name} ['
         )
 
     expanded = re.sub(
-        r'::([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]+)\)\s*(?:->\s*([A-Za-z0-9_]+)\s*)?\[',
+        r'::([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_]+)\s*)?\[',
         _collect_multi_sub,
         expanded,
     )
@@ -658,10 +659,12 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
             args_raw = [a.strip() for a in m.group(2).split(',') if a.strip()]
             if len(args_raw) != len(params):
                 raise SyntaxError(f"Subroutine '::{fn_name}' expects {len(params)} arguments, got {len(args_raw)}")
+            if not params:
+                return f'-> {fn_name}'
             assigns = ' ; '.join(f'{arg} > {param}' for arg, param in zip(args_raw, params))
             return f'{assigns} ; -> {fn_name}'
 
-        expanded = re.sub(r'->\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]+)\)', _expand_multi_call, expanded)
+        expanded = re.sub(r'->\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)', _expand_multi_call, expanded)
 
     # 3. Substitute Name.field with integer literal offsets (skipping string literals)
     if structs:
@@ -4429,20 +4432,30 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             asm.emit(b'\x48\x89\xe5', 'mov rbp, rsp')
             asm.emit(b'\x48\x81\xec' + struct.pack('<I', frame_size), f'sub rsp, {frame_size}')
             params = dll_param_map.get(sname)
+            ptypes_sig = dll_sig_map.get(sname, ([], 'i64'))[0]
             if params:
-                # Save SysV args rdi, rsi, rdx, rcx, r8, r9 to [rsp..rsp+40]
+                # Save SysV integer args rdi, rsi, rdx, rcx, r8, r9 to [rsp..rsp+40]
                 asm.emit(b'\x48\x89\x3c\x24', 'mov [rsp], rdi')
                 asm.emit(b'\x48\x89\x74\x24\x08', 'mov [rsp+8], rsi')
                 asm.emit(b'\x48\x89\x54\x24\x10', 'mov [rsp+16], rdx')
                 asm.emit(b'\x48\x89\x4c\x24\x18', 'mov [rsp+24], rcx')
                 asm.emit(b'\x4c\x89\x44\x24\x20', 'mov [rsp+32], r8')
                 asm.emit(b'\x4c\x89\x4c\x24\x28', 'mov [rsp+40], r9')
+                int_i = 0
+                fp_i = 0
                 for pidx, pname in enumerate(params):
-                    if pidx < 6:
-                        asm.emit(b'\x48\x8b\x44\x24' + struct.pack('<B', pidx * 8), f'mov rax, [rsp+{pidx*8}] ; sysv_arg{pidx}')
+                    ptype = ptypes_sig[pidx] if pidx < len(ptypes_sig) else 'i64'
+                    if ptype == 'f64' and fp_i < 8:
+                        # movq rax, xmm<fp_i> (66 48 0F 7E C0 | (fp_i << 3))
+                        asm.emit(bytes([0x66, 0x48, 0x0F, 0x7E, 0xC0 | (fp_i << 3)]), f'movq rax, xmm{fp_i} ; f64 param {pname}')
+                        fp_i += 1
+                    elif int_i < 6:
+                        asm.emit(b'\x48\x8b\x44\x24' + struct.pack('<B', int_i * 8), f'mov rax, [rsp+{int_i*8}] ; sysv_arg{int_i}')
+                        int_i += 1
                     else:
-                        c_off = 0x38 + (pidx - 6) * 8
-                        asm.emit(b'\x48\x8b\x45' + struct.pack('<B', c_off), f'mov rax, [rbp+0x{c_off:x}] ; sysv_arg{pidx}')
+                        c_off = 0x38 + (int_i - 6) * 8
+                        asm.emit(b'\x48\x8b\x45' + struct.pack('<B', c_off), f'mov rax, [rbp+0x{c_off:x}] ; sysv_arg{int_i}')
+                        int_i += 1
                     if pname in pinned_map:
                         rname, rnum = pinned_map[pname]
                         rex = 0x49 if rnum >= 8 else 0x48
@@ -4511,13 +4524,18 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             asm.emit(b'\x48\x81\xec' + struct.pack('<I', frame_size), f'sub rsp, {frame_size}')
             # Bind Win64 C ABI arguments (rcx, rdx, r8, r9, [rbp+0x68], ...) to Axil params
             params = dll_param_map.get(sname)
+            ptypes_sig = dll_sig_map.get(sname, ([], 'i64'))[0]
             if params:
                 asm.emit(b'\x48\x89\x0c\x24', 'mov [rsp], rcx')
                 asm.emit(b'\x48\x89\x54\x24\x08', 'mov [rsp+8], rdx')
                 asm.emit(b'\x4c\x89\x44\x24\x10', 'mov [rsp+16], r8')
                 asm.emit(b'\x4c\x89\x4c\x24\x18', 'mov [rsp+24], r9')
                 for pidx, pname in enumerate(params):
-                    if pidx < 4:
+                    ptype = ptypes_sig[pidx] if pidx < len(ptypes_sig) else 'i64'
+                    if ptype == 'f64' and pidx < 4:
+                        # Win64 ABI passes f64 arg k (0..3) in xmm<k>
+                        asm.emit(bytes([0x66, 0x48, 0x0F, 0x7E, 0xC0 | (pidx << 3)]), f'movq rax, xmm{pidx} ; win64 f64 {pname}')
+                    elif pidx < 4:
                         asm.emit(b'\x48\x8b\x44\x24' + struct.pack('<B', pidx * 8), f'mov rax, [rsp+{pidx*8}] ; c_arg{pidx}')
                     else:
                         c_off = 0x68 + (pidx - 4) * 8

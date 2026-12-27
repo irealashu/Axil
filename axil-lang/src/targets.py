@@ -3439,8 +3439,8 @@ def _compile_android_arm64_code(tokens, param_map=None, sig_map=None, android_pk
             off, slen = add_str(tok.val)
             fixups.append((len(code), 'adr_rodata', (reg, off)))
             code.extend(struct.pack('<I', 0xD503201F))
-            code.extend(_a64_mov_imm64(2, slen))
             if reg == 0:
+                code.extend(_a64_mov_imm64(2, slen))
                 last_int_const[0] = None
             return 'STRING'
         elif tok.type == 'IDENT':
@@ -3799,19 +3799,33 @@ def _compile_android_arm64_code(tokens, param_map=None, sig_map=None, android_pk
                 code.extend(_a64_mov_imm64(9, a64_frame))
                 code.extend(struct.pack('<I', 0xCB2963FF))  # sub sp, sp, x9
             params = param_map.get(sname)
+            ptypes_sig = sig_map.get(sname, ([], 'i64'))[0]
             if params:
+                int_i = 0
+                fp_i = 0
                 for pidx, pname in enumerate(params):
                     if pname not in symbols:
                         continue
-                    if pidx < 8:
+                    ptype = ptypes_sig[pidx] if pidx < len(ptypes_sig) else 'i64'
+                    if ptype == 'f64' and fp_i < 8:
+                        # AAPCS64 passes f64 params in d0..d7 -> fmov x9, d<fp_i>
+                        code.extend(struct.pack('<I', 0x9E660009 | (fp_i << 5)))
+                        fp_i += 1
                         if pname in arm64_pinned:
                             pin = arm64_pinned[pname]
-                            code.extend(struct.pack('<I', 0xAA0003E0 | (pidx << 16) | pin))  # mov x_pin, x_pidx
+                            code.extend(struct.pack('<I', 0xAA0003E0 | (9 << 16) | pin))
                         else:
-                            _emit_stur_any(pidx, symbols[pname][0])
+                            _emit_stur_any(9, symbols[pname][0])
+                    elif int_i < 8:
+                        if pname in arm64_pinned:
+                            pin = arm64_pinned[pname]
+                            code.extend(struct.pack('<I', 0xAA0003E0 | (int_i << 16) | pin))  # mov x_pin, x_int_i
+                        else:
+                            _emit_stur_any(int_i, symbols[pname][0])
+                        int_i += 1
                     else:
                         # AAPCS64 stack arguments (>8 regs, or >6 JNI args): load from caller stack above saved regs
-                        stk_base_off = (80 if used_pins else 16) + (pidx - 8) * 8
+                        stk_base_off = (80 if used_pins else 16) + (int_i - 8) * 8
                         code.extend(_a64_mov_imm64(9, stk_base_off))
                         code.extend(_a64_add_reg(9, 29, 9))
                         code.extend(struct.pack('<I', 0xF9400129))  # ldr x9, [x9]
@@ -3820,6 +3834,7 @@ def _compile_android_arm64_code(tokens, param_map=None, sig_map=None, android_pk
                             code.extend(struct.pack('<I', 0xAA0003E0 | (9 << 16) | pin))
                         else:
                             _emit_stur_any(9, symbols[pname][0])
+                        int_i += 1
             fixups.append((len(code), 'bl', f'sub_{sname}'))
             code.extend(struct.pack('<I', 0xD503201F))
             # If function returns f64, also move x0 -> d0 (AAPCS64 FP return register!)
@@ -4131,7 +4146,8 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
     for s in sorted_strings:
         str_data_offs.append(data_off + len(data_buf))
         b = s.encode('utf-8')
-        data_buf.extend(_dex_uleb128(len(s)))
+        utf16_len = len(s.encode('utf-16-le')) // 2
+        data_buf.extend(_dex_uleb128(utf16_len))
         data_buf.extend(b)
         data_buf.append(0)
 

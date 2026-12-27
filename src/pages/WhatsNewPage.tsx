@@ -3,6 +3,16 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '3.1.0',
+      title: 'Dalvik DEX Emitter, Zero-Gradle Direct APK, Full JNIEnv*, & f64/0-Arg C/JNI ABI Fixes',
+      items: [
+        'Added native Dalvik Executable emitter (--target android-dex, dex\\n035\\0, < 1 KB) with valid Adler-32, SHA-1, <clinit> calling System.loadLibrary, and typed ACC_NATIVE declarations — zero javac, zero kotlinc, zero Android SDK.',
+        'Expanded axil-lang/lib/android.axil with 28 64-bit JNINativeInterface vtable offsets (FindClass, GetMethodID, Call*Method, NewStringUTF, Release*, DeleteLocalRef, GlobalRef, ExceptionCheck/Clear), Logcat wrapper, android_fnv1a_lower, and android_str_contains.',
+        'Added axilpkg gen-java (pure-Java bridge, zero Kotlin stdlib), axilpkg new --template android-minimal (Android 15/16 WindowInsets, Android 16 Predictive Back, per-ABI splits, R8 rules), and zero-Gradle 16 KB-aligned axilpkg pack-apk.',
+        'Fixed f64 C/JNI parameter ABI across ARM64 (d0..d7), SysV x86-64 (xmm0..xmm7), and Win64 DLL (xmm0..xmm3), fixed ARM64 FFI string x2 clobber, added 0-arg ::fn() support, fixed negative literals after { / ], added .rodata deduplication, and verified 84/84 tests passing.'
+      ]
+    },
+    {
       version: '3.0',
       title: '5-Stage Roadmap Complete: SPCDD, W^X Security, General-Purpose Mach-O, Parity & Tooling',
       items: [

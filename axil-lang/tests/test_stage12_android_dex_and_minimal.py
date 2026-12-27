@@ -196,6 +196,45 @@ class TestAndroidDexAndMinimal(unittest.TestCase):
                     data_off = zi.header_offset + 30 + len(so_arc.encode('utf-8')) + len(zi.extra)
                     self.assertEqual(data_off % 0x4000, 0, f"{so_arc} not 16 KB aligned in APK: offset=0x{data_off:x}")
 
+    def test_5_audit_f64_abi_live_dll_and_zero_arg_subs(self):
+        # 1. Verify 0-arg subroutine `::getVersion() -> i64 [ 310 ]` + `f64` params/returns LIVE on Win64 DLL
+        src = """
+        ::getVersion() -> i64 [ 310 ]
+        ::hdrGain(x: f64, g: f64) -> f64 [ x | *f g ]
+        """
+        pre = axilc.preprocess_source(src, ROOT_DIR)
+        if sys.platform == 'win32':
+            import ctypes
+            dll_bytes, meta = axilc.compile_source(pre, win32_dll=True, opt_level=2)
+            with tempfile.TemporaryDirectory() as td:
+                dp = os.path.join(td, 'f64_abi.dll')
+                with open(dp, 'wb') as f:
+                    f.write(dll_bytes)
+                dll = ctypes.CDLL(dp)
+                dll.getVersion.argtypes = []
+                dll.getVersion.restype = ctypes.c_int64
+                dll.hdrGain.argtypes = [ctypes.c_double, ctypes.c_double]
+                dll.hdrGain.restype = ctypes.c_double
+                self.assertEqual(dll.getVersion(), 310)
+                self.assertAlmostEqual(dll.hdrGain(2.5, 3.0), 7.5, places=9)
+                ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(dll._handle))
+
+        # 2. Verify ARM64 fmov x9, d0 (0x9E660009) & fmov x9, d1 (0x9E660029) + x86_64 movq rax, xmm0/xmm1
+        so_x64, _ = axilc.compile_source(pre, android_x86_64_so=True, android_pkg='com.axil.Abi', opt_level=2)
+        self.assertIn(b'\x66\x48\x0f\x7e\xc0', so_x64)  # movq rax, xmm0
+        self.assertIn(b'\x66\x48\x0f\x7e\xc8', so_x64)  # movq rax, xmm1
+        pmap = {'getVersion': [], 'hdrGain': ['x', 'g']}
+        smap = {'getVersion': ([], 'i64'), 'hdrGain': (['f64', 'f64'], 'f64')}
+        so_arm, _ = targets.compile_android_arm64(axilc.lex(pre), param_map=pmap, sig_map=smap, android_pkg='com.axil.Abi')
+        self.assertIn(struct.pack('<I', 0x9E660009), so_arm)  # fmov x9, d0
+        self.assertIn(struct.pack('<I', 0x9E660029), so_arm)  # fmov x9, d1
+
+        # 3. Verify 0-arg method in DEX
+        dex_b, _ = targets.compile_android_dex(pre, android_pkg='com.axil.Abi', lib_name='abi')
+        dinfo = targets.validate_dex(dex_b)
+        self.assertIn('getVersion', dinfo['strings'])
+        self.assertEqual(axilc.VERSION, '3.1.0')
+
 
 if __name__ == '__main__':
     unittest.main()
