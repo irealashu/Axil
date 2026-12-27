@@ -3139,13 +3139,13 @@ def build_android_elf64_so(code_bytes, rodata_bytes, exports_map, arch='arm64', 
     rodata_off = text_off + len(code_bytes)
     rx_end = rodata_off + len(rodata_bytes)
 
-    # 3. Build .dynsym with resolved RVAs (text_off + func_off_in_code)
+    # 3. Build .dynsym with resolved RVAs (text_off + func_off_in_code; st_shndx=4 -> .text)
     dynsym_bytes = bytearray(24)  # STN_UNDEF
     for idx, (sname, code_off) in enumerate(sorted_exports):
         st_name = sym_name_offs[idx]
         st_info = 0x12  # (STB_GLOBAL << 4) | STT_FUNC
         st_other = 0
-        st_shndx = 1
+        st_shndx = 4    # .text section index
         st_value = text_off + code_off
         st_size = 16
         dynsym_bytes.extend(struct.pack('<IBBHQQ', st_name, st_info, st_other, st_shndx, st_value, st_size))
@@ -3166,7 +3166,37 @@ def build_android_elf64_so(code_bytes, rodata_bytes, exports_map, arch='arm64', 
     rw_filesz = len(dynamic_bytes)
     rw_memsz = _align_up(rw_filesz, PAGE) + 0x200000  # 2 MB .bss arena
 
-    # 5. ELF64 Header (ET_DYN = 3)
+    # 5. Build Bionic / Android 14-16 compliant .shstrtab + 7-entry Section Header Table
+    #    Sections: [0] NULL, [1] .hash, [2] .dynsym, [3] .dynstr, [4] .text, [5] .dynamic, [6] .shstrtab
+    shstrtab = bytearray(b'\x00')
+    sh_name_offs = {}
+    for sec_name in ('.hash', '.dynsym', '.dynstr', '.text', '.dynamic', '.shstrtab'):
+        sh_name_offs[sec_name] = len(shstrtab)
+        shstrtab.extend(sec_name.encode('ascii') + b'\x00')
+
+    shstrtab_off = _align_up(rw_off + rw_filesz, 8)
+    shoff = _align_up(shstrtab_off + len(shstrtab), 8)
+    shnum = 7
+    shstrndx = 6
+
+    def _shdr(name_off, sh_type, sh_flags, sh_addr, sh_offset, sh_size, sh_link, sh_info, sh_addralign, sh_entsize):
+        return struct.pack(
+            '<IIQQQQIIQQ',
+            name_off, sh_type, sh_flags, sh_addr, sh_offset, sh_size,
+            sh_link, sh_info, sh_addralign, sh_entsize,
+        )
+
+    shdrs = b''.join([
+        _shdr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+        _shdr(sh_name_offs['.hash'], 5, 2, hash_off, hash_off, len(hash_bytes), 2, 0, 8, 4),
+        _shdr(sh_name_offs['.dynsym'], 11, 2, dynsym_off, dynsym_off, len(dynsym_bytes), 3, 1, 8, 24),
+        _shdr(sh_name_offs['.dynstr'], 3, 2, dynstr_off, dynstr_off, len(dynstr), 0, 0, 1, 0),
+        _shdr(sh_name_offs['.text'], 1, 6, text_off, text_off, len(code_bytes) + len(rodata_bytes), 0, 0, 16, 0),
+        _shdr(sh_name_offs['.dynamic'], 6, 3, rw_off, rw_off, rw_filesz, 3, 0, 8, 16),
+        _shdr(sh_name_offs['.shstrtab'], 3, 0, 0, shstrtab_off, len(shstrtab), 0, 0, 1, 0),
+    ])
+
+    # 6. ELF64 Header (ET_DYN = 3, e_shentsize = 64, valid e_shoff/e_shnum/e_shstrndx)
     e_entry = text_off if is_pie_exe else 0
     ehdr = struct.pack(
         '<16sHHIQQQIHHHHHH',
@@ -3176,17 +3206,17 @@ def build_android_elf64_so(code_bytes, rodata_bytes, exports_map, arch='arm64', 
         1,
         e_entry,
         64,         # e_phoff
-        0,          # e_shoff
+        shoff,      # e_shoff (Android 14-16 Bionic & Gradle stripDebugSymbols compliant!)
         0,
         64,         # e_ehsize
         56,         # e_phentsize
         phnum,
-        0,
-        0,
-        0,
+        64,         # e_shentsize
+        shnum,      # e_shnum
+        shstrndx,   # e_shstrndx
     )
 
-    # 6. Program Headers
+    # 7. Program Headers
     ph_rx = struct.pack('<IIQQQQQQ', 1, 5, 0, 0, 0, rx_end, rx_end, PAGE)
     ph_rw = struct.pack('<IIQQQQQQ', 1, 6, rw_off, rw_off, rw_off, rw_filesz, rw_memsz, PAGE)
     ph_dyn = struct.pack('<IIQQQQQQ', 2, 6, rw_off, rw_off, rw_off, rw_filesz, rw_filesz, 8)
@@ -3204,6 +3234,10 @@ def build_android_elf64_so(code_bytes, rodata_bytes, exports_map, arch='arm64', 
     out.extend(rodata_bytes)
     out.extend(b'\x00' * (rw_off - len(out)))
     out.extend(dynamic_bytes)
+    out.extend(b'\x00' * (shstrtab_off - len(out)))
+    out.extend(shstrtab)
+    out.extend(b'\x00' * (shoff - len(out)))
+    out.extend(shdrs)
     return bytes(out), text_off
 
 
@@ -3220,10 +3254,28 @@ def validate_android_elf_so(data, arch='arm64', is_pie_exe=False):
     expected_mach = 183 if arch == 'arm64' else 62
     if e_type != 3 or e_machine != expected_mach:
         raise ValueError(f"Expected ET_DYN(3)/machine({expected_mach}), got type={e_type} machine={e_machine}")
-    e_entry, e_phoff = struct.unpack_from('<QQ', data, 24)
-    e_phentsize, e_phnum = struct.unpack_from('<HH', data, 54)
+    e_entry, e_phoff, e_shoff = struct.unpack_from('<QQQ', data, 24)
+    e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from('<HHHHH', data, 54)
     if is_pie_exe and e_entry == 0:
         raise ValueError("Android PIE executable must have non-zero e_entry")
+    if e_shentsize != 64 or e_shoff == 0 or e_shnum < 7 or e_shstrndx >= e_shnum:
+        raise ValueError(
+            f"Android 14-16 Bionic requires valid ELF64 section headers (e_shentsize=64, e_shoff>0, e_shnum>=7), "
+            f"got shentsize={e_shentsize} shoff={e_shoff} shnum={e_shnum} shstrndx={e_shstrndx}"
+        )
+    # Parse section header names from .shstrtab
+    shstr_off = struct.unpack_from('<Q', data, e_shoff + e_shstrndx * 64 + 24)[0]
+    sec_names = []
+    for s_i in range(e_shnum):
+        sname_off = struct.unpack_from('<I', data, e_shoff + s_i * 64)[0]
+        if sname_off == 0:
+            sec_names.append('')
+        else:
+            s_end = data.index(b'\x00', shstr_off + sname_off)
+            sec_names.append(data[shstr_off + sname_off:s_end].decode('ascii'))
+    for req_sec in ('.hash', '.dynsym', '.dynstr', '.text', '.dynamic', '.shstrtab'):
+        if req_sec not in sec_names:
+            raise ValueError(f"Missing required ELF64 section header '{req_sec}'")
 
     has_dynamic = False
     has_gnu_stack_nx = False
@@ -3297,6 +3349,7 @@ def validate_android_elf_so(data, arch='arm64', is_pie_exe=False):
         'format': 'ELF64 PIE' if is_pie_exe else 'ELF64 ET_DYN (.so)',
         'arch': arch,
         'page_align': 0x4000,
+        'sections': sec_names,
         'exports': exports,
     }
 
@@ -3317,8 +3370,21 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
     symbols = {}  # name -> (stack_off, type)
     defined_subs = []
     stream_type = ['INT']
+    last_int_const = [None]
     needs_print_int = [False]
     lbl_id = [0]
+
+    # Frequency-based ARM64 callee-saved GPR allocator (x19..x25, 7 hot pinned registers!)
+    var_freq = {}
+    sub_names_all = set()
+    for ti, tk in enumerate(tokens):
+        if tk.type == '::' and ti + 1 < len(tokens) and tokens[ti + 1].type == 'IDENT':
+            sub_names_all.add(tokens[ti + 1].val)
+        elif tk.type == 'IDENT' and tk.val not in sub_names_all:
+            if not (ti > 0 and tokens[ti - 1].type in ('::', '->')):
+                var_freq[tk.val] = var_freq.get(tk.val, 0) + 1
+    hot_vars = [v for v, _ in sorted(var_freq.items(), key=lambda kv: (-kv[1], kv[0]))[:7]]
+    arm64_pinned = {v: 19 + idx for idx, v in enumerate(hot_vars)}  # x19..x25
 
     def gen_lbl(p='L'):
         lbl_id[0] += 1
@@ -3361,51 +3427,87 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
     def emit_load_reg(reg, tok):
         if tok.type == 'INT':
             code.extend(_a64_mov_imm64(reg, tok.val))
+            if reg == 0:
+                last_int_const[0] = tok.val
             return 'INT'
         elif tok.type == 'STRING':
             off, slen = add_str(tok.val)
             fixups.append((len(code), 'adr_rodata', (reg, off)))
             code.extend(struct.pack('<I', 0xD503201F))
             code.extend(_a64_mov_imm64(2, slen))
+            if reg == 0:
+                last_int_const[0] = None
             return 'STRING'
         elif tok.type == 'IDENT':
             if tok.val not in symbols:
                 raise NameError(f"Undefined identifier '{tok.val}' at line {tok.line}:{tok.col}")
             off, stype = symbols[tok.val]
-            _emit_ldur_any(reg, off)
+            if tok.val in arm64_pinned:
+                pin = arm64_pinned[tok.val]
+                if pin != reg:
+                    code.extend(struct.pack('<I', 0xAA0003E0 | (pin << 16) | reg))  # mov x_reg, x_pin
+            else:
+                _emit_ldur_any(reg, off)
+            if reg == 0:
+                last_int_const[0] = None
             return stype
         raise SyntaxError(f"Unexpected token {tok.type} at line {tok.line}:{tok.col}")
 
     def emit_store(id_tok):
         off, _ = ensure_sym(id_tok.val, stream_type[0])
         symbols[id_tok.val] = (off, stream_type[0])
-        _emit_stur_any(0, off)
+        if id_tok.val in arm64_pinned:
+            pin = arm64_pinned[id_tok.val]
+            code.extend(struct.pack('<I', 0xAA0003E0 | pin))  # mov x_pin, x0
+        else:
+            _emit_stur_any(0, off)
 
     def emit_binop(op, val_tok):
-        emit_load_reg(1, val_tok)
-        if op == '+': code.extend(_a64_add_reg(0, 0, 1))
-        elif op == '-': code.extend(_a64_sub_reg(0, 0, 1))
-        elif op == '*': code.extend(_a64_mul_reg(0, 0, 1))
-        elif op == '/': code.extend(_a64_sdiv_reg(0, 0, 1))
+        last_int_const[0] = None
+        # Direct 3-operand ALU when RHS is pinned in x19..x25 (0 load instructions!)
+        if val_tok.type == 'IDENT' and val_tok.val in arm64_pinned and val_tok.val in symbols and op in ('+', '-', '*', '&', '||', '^'):
+            rhs = arm64_pinned[val_tok.val]
+        else:
+            emit_load_reg(1, val_tok)
+            rhs = 1
+        if op == '+': code.extend(_a64_add_reg(0, 0, rhs))
+        elif op == '-': code.extend(_a64_sub_reg(0, 0, rhs))
+        elif op == '*': code.extend(_a64_mul_reg(0, 0, rhs))
+        elif op == '/': code.extend(_a64_sdiv_reg(0, 0, rhs))
         elif op == '%':
-            code.extend(_a64_sdiv_reg(3, 0, 1))
-            code.extend(_a64_msub(0, 3, 1, 0))
-        elif op == '/+': code.extend(_a64_udiv_reg(0, 0, 1))
+            code.extend(_a64_sdiv_reg(3, 0, rhs))
+            code.extend(_a64_msub(0, 3, rhs, 0))
+        elif op == '/+': code.extend(_a64_udiv_reg(0, 0, rhs))
         elif op == '%+':
-            code.extend(_a64_udiv_reg(3, 0, 1))
-            code.extend(_a64_msub(0, 3, 1, 0))
-        elif op == '&': code.extend(_a64_and_reg(0, 0, 1))
-        elif op == '||': code.extend(_a64_orr_reg(0, 0, 1))
-        elif op == '^': code.extend(_a64_eor_reg(0, 0, 1))
-        elif op == '<<': code.extend(_a64_lslv(0, 0, 1))
-        elif op == '>>': code.extend(_a64_asrv(0, 0, 1))
+            code.extend(_a64_udiv_reg(3, 0, rhs))
+            code.extend(_a64_msub(0, 3, rhs, 0))
+        elif op == '&': code.extend(_a64_and_reg(0, 0, rhs))
+        elif op == '||': code.extend(_a64_orr_reg(0, 0, rhs))
+        elif op == '^': code.extend(_a64_eor_reg(0, 0, rhs))
+        elif op == '<<': code.extend(_a64_lslv(0, 0, rhs))
+        elif op == '>>': code.extend(_a64_asrv(0, 0, rhs))
+        elif op in ('+f', '-f', '*f', '/f'):
+            # Hardware IEEE-754 f64 arithmetic on AArch64 d0 / d1
+            code.extend(struct.pack('<I', 0x9E670000))  # fmov d0, x0
+            code.extend(struct.pack('<I', 0x9E670021))  # fmov d1, x1
+            fp_op = {'+f': 0x1E612800, '-f': 0x1E613800, '*f': 0x1E610800, '/f': 0x1E611800}[op]
+            code.extend(struct.pack('<I', fp_op))
+            code.extend(struct.pack('<I', 0x9E660000))  # fmov x0, d0
+        elif op in ('+v', '+vf'):
+            # Hardware ARM64 NEON 128-bit vector op: v0 = v0 op [x1]
+            code.extend(struct.pack('<I', 0x3DC00021))  # ldr q1, [x1]
+            vec_op = 0x4EE18400 if op == '+v' else 0x4E21D400  # add.2d / fadd.4s
+            code.extend(struct.pack('<I', vec_op))
         stream_type[0] = 'INT'
 
     def emit_mem_read(op):
+        last_int_const[0] = None
         if op == '[1': code.extend(struct.pack('<I', 0x39400000))    # ldrb w0, [x0]
         elif op == '[2': code.extend(struct.pack('<I', 0x79400000))  # ldrh w0, [x0]
         elif op == '[4': code.extend(struct.pack('<I', 0xB9400000))  # ldr  w0, [x0]
         elif op == '[8': code.extend(struct.pack('<I', 0xF9400000))  # ldr  x0, [x0]
+        elif op == '[16': code.extend(struct.pack('<I', 0x3DC00000)) # ldr  q0, [x0] (NEON 128-bit)
+        elif op == '[32': code.extend(struct.pack('<I', 0xAD400400)) # ldp  q0, q1, [x0] (NEON 256-bit)
         stream_type[0] = 'INT'
 
     def emit_mem_write(op, addr_tok):
@@ -3414,6 +3516,24 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
         elif op == ']2': code.extend(struct.pack('<I', 0x79000020))  # strh w0, [x1]
         elif op == ']4': code.extend(struct.pack('<I', 0xB9000020))  # str  w0, [x1]
         elif op == ']8': code.extend(struct.pack('<I', 0xF9000020))  # str  x0, [x1]
+        elif op == ']16': code.extend(struct.pack('<I', 0x3D800020)) # str  q0, [x1] (NEON 128-bit)
+        elif op == ']32': code.extend(struct.pack('<I', 0xAD000420)) # stp  q0, q1, [x1] (NEON 256-bit)
+
+    def emit_arm64_syscall_or_ffi(s_args):
+        if last_int_const[0] == 302 and len(s_args) >= 1:
+            # Direct AAPCS64 indirect C ABI / JNI vtable / dlopen-dlsym FFI call: `302 | $$ (fn_ptr, a1..a8)`
+            emit_load_reg(9, s_args[0])  # x9 = fn_ptr (caller-saved scratch)
+            for aidx, at in enumerate(s_args[1:9]):
+                emit_load_reg(aidx, at)  # x0..x7
+            code.extend(struct.pack('<I', 0xD63F0120))  # blr x9
+        else:
+            # Android ARM64 raw Linux syscall: x8=num (current x0), x0..x5=args, svc #0
+            code.extend(struct.pack('<I', 0xAA0003E8))  # mov x8, x0
+            for aidx, at in enumerate(s_args[:6]):
+                emit_load_reg(aidx, at)
+            code.extend(_a64_svc(0))
+        last_int_const[0] = None
+        stream_type[0] = 'INT'
 
     def emit_sink():
         if stream_type[0] == 'STRING':
@@ -3476,11 +3596,11 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
             elif tk.type == '->':
                 fixups.append((len(code), 'bl', f'sub_{seq[i + 1].val}'))
                 code.extend(struct.pack('<I', 0xD503201F)); i += 2
-            elif tk.type in ('[1', '[2', '[4', '[8'):
+            elif tk.type in ('[1', '[2', '[4', '[8', '[16', '[32'):
                 emit_mem_read(tk.type); i += 1
-            elif tk.type in (']1', ']2', ']4', ']8'):
+            elif tk.type in (']1', ']2', ']4', ']8', ']16', ']32'):
                 emit_mem_write(tk.type, seq[i + 1]); i += 2
-            elif tk.type in ('+', '-', '*', '/', '%', '/+', '%+', '&', '||', '^', '<<', '>>'):
+            elif tk.type in ('+', '-', '*', '/', '%', '/+', '%+', '&', '||', '^', '<<', '>>', '+f', '-f', '*f', '/f', '+v', '+vf'):
                 emit_binop(tk.type, seq[i + 1]); i += 2
             elif tk.type == '++':
                 code.extend(_a64_add_imm(0, 0, 1)); i += 1
@@ -3492,8 +3612,6 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
                 code.extend(struct.pack('<I', 0xF100001F))          # cmp x0, #0
                 code.extend(struct.pack('<I', 0x9A9F17E0)); i += 1  # cset x0, eq
             elif tk.type == '$$':
-                # Android ARM64 raw Linux syscall: x8=num (current x0), x0..x5=args, svc #0
-                code.extend(struct.pack('<I', 0xAA0003E8))  # mov x8, x0
                 i += 2  # skip $$ (
                 s_args = []
                 while i < len(seq) and seq[i].type != ')':
@@ -3501,10 +3619,7 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
                         s_args.append(seq[i])
                     i += 1
                 i += 1  # skip )
-                for aidx, at in enumerate(s_args[:6]):
-                    emit_load_reg(aidx, at)
-                code.extend(_a64_svc(0))
-                stream_type[0] = 'INT'
+                emit_arm64_syscall_or_ffi(s_args)
             elif tk.type == '?':
                 # Nested ? inside seq
                 i += 2  # skip ? [
@@ -3572,11 +3687,11 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
                 consume('$'); emit_sink(); continue
             if t.type == '!!':
                 consume('!!'); code.extend(_a64_movz(8, 93)); code.extend(_a64_svc(0)); continue
-            if t.type in ('[1', '[2', '[4', '[8'):
+            if t.type in ('[1', '[2', '[4', '[8', '[16', '[32'):
                 emit_mem_read(consume().type); continue
-            if t.type in (']1', ']2', ']4', ']8'):
+            if t.type in (']1', ']2', ']4', ']8', ']16', ']32'):
                 op_t = consume().type; emit_mem_write(op_t, consume()); continue
-            if t.type in ('+', '-', '*', '/', '%', '/+', '%+', '&', '||', '^', '<<', '>>'):
+            if t.type in ('+', '-', '*', '/', '%', '/+', '%+', '&', '||', '^', '<<', '>>', '+f', '-f', '*f', '/f', '+v', '+vf'):
                 op_t = consume().type; emit_binop(op_t, consume()); continue
             if t.type == '++':
                 consume(); code.extend(_a64_add_imm(0, 0, 1)); continue
@@ -3591,16 +3706,12 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
                 continue
             if t.type == '$$':
                 consume('$$'); consume('(')
-                code.extend(struct.pack('<I', 0xAA0003E8))  # mov x8, x0
                 s_args = []
                 while peek() and peek().type != ')':
                     if peek().type == ',': consume(',')
                     else: s_args.append(consume())
                 consume(')')
-                for aidx, at in enumerate(s_args[:6]):
-                    emit_load_reg(aidx, at)
-                code.extend(_a64_svc(0))
-                stream_type[0] = 'INT'
+                emit_arm64_syscall_or_ffi(s_args)
                 continue
             if t.type == '?':
                 consume('?'); consume('[')
@@ -3664,13 +3775,19 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
     exports_map = {}
     if not is_pie_exe:
         a64_frame = max(1024, ((len(symbols) * 8 + 15) // 16) * 16)
+        used_pins = sorted(set(arm64_pinned.values()))
         for sname in defined_subs:
             c_lbl = f'c_exp_{sname}'
             labels[c_lbl] = len(code)
             exports_map[sname] = labels[c_lbl]
-            # Standard AAPCS64 frame: stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #a64_frame
-            code.extend(struct.pack('<I', 0xA9BF7BFD))
-            code.extend(struct.pack('<I', 0x910003FD))
+            # Preserve AAPCS64 callee-saved GPRs x19..x26 + frame pointer x29/x30
+            if used_pins:
+                code.extend(struct.pack('<I', 0xA9BF53F3))  # stp x19, x20, [sp, #-16]!
+                code.extend(struct.pack('<I', 0xA9BF5BF5))  # stp x21, x22, [sp, #-16]!
+                code.extend(struct.pack('<I', 0xA9BF63F7))  # stp x23, x24, [sp, #-16]!
+                code.extend(struct.pack('<I', 0xA9BF6BF9))  # stp x25, x26, [sp, #-16]!
+            code.extend(struct.pack('<I', 0xA9BF7BFD))      # stp x29, x30, [sp, #-16]!
+            code.extend(struct.pack('<I', 0x910003FD))      # mov x29, sp
             if a64_frame <= 4080:
                 code.extend(_a64_sub_imm(31, 31, a64_frame))
             else:
@@ -3680,28 +3797,42 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
             if params:
                 for pidx, pname in enumerate(params):
                     if pidx < 8 and pname in symbols:
-                        _emit_stur_any(pidx, symbols[pname][0])
+                        if pname in arm64_pinned:
+                            pin = arm64_pinned[pname]
+                            code.extend(struct.pack('<I', 0xAA0003E0 | (pidx << 16) | pin))  # mov x_pin, x_pidx
+                        else:
+                            _emit_stur_any(pidx, symbols[pname][0])
             fixups.append((len(code), 'bl', f'sub_{sname}'))
             code.extend(struct.pack('<I', 0xD503201F))
             if a64_frame <= 4080:
                 code.extend(_a64_add_imm(31, 31, a64_frame))
             else:
                 code.extend(struct.pack('<I', 0x910003BF))  # mov sp, x29
-            code.extend(struct.pack('<I', 0xA8C17BFD))
-            code.extend(struct.pack('<I', 0xD65F03C0))  # ret (result in x0)
+            code.extend(struct.pack('<I', 0xA8C17BFD))      # ldp x29, x30, [sp], #16
+            if used_pins:
+                code.extend(struct.pack('<I', 0xA8C16BF9))  # ldp x25, x26, [sp], #16
+                code.extend(struct.pack('<I', 0xA8C163F7))  # ldp x23, x24, [sp], #16
+                code.extend(struct.pack('<I', 0xA8C15BF5))  # ldp x21, x22, [sp], #16
+                code.extend(struct.pack('<I', 0xA8C153F3))  # ldp x19, x20, [sp], #16
+            code.extend(struct.pack('<I', 0xD65F03C0))      # ret (result in x0)
 
             if android_pkg:
                 jni_name = jni_mangle_name(android_pkg, sname)
                 exports_map[jni_name] = len(code)
-                # JNI AAPCS64 trampoline: skip x0 (JNIEnv*) & x1 (jclass/jobject) -> shift x2..x7 to x0..x5
-                code.extend(struct.pack('<I', 0xAA0203E0))  # mov x0, x2
-                code.extend(struct.pack('<I', 0xAA0303E1))  # mov x1, x3
-                code.extend(struct.pack('<I', 0xAA0403E2))  # mov x2, x4
-                code.extend(struct.pack('<I', 0xAA0503E3))  # mov x3, x5
-                code.extend(struct.pack('<I', 0xAA0603E4))  # mov x4, x6
-                code.extend(struct.pack('<I', 0xAA0703E5))  # mov x5, x7
-                fixups.append((len(code), 'b', c_lbl))
-                code.extend(struct.pack('<I', 0xD503201F))
+                # Raw JNI passthrough when first parameter is `env` (passes JNIEnv*, jclass/jobject, args... intact!)
+                if params and params[0] == 'env':
+                    fixups.append((len(code), 'b', c_lbl))
+                    code.extend(struct.pack('<I', 0xD503201F))
+                else:
+                    # Standard JNI AAPCS64 trampoline: skip x0 (JNIEnv*) & x1 (jclass/jobject) -> shift x2..x7 to x0..x5
+                    code.extend(struct.pack('<I', 0xAA0203E0))  # mov x0, x2
+                    code.extend(struct.pack('<I', 0xAA0303E1))  # mov x1, x3
+                    code.extend(struct.pack('<I', 0xAA0403E2))  # mov x2, x4
+                    code.extend(struct.pack('<I', 0xAA0503E3))  # mov x3, x5
+                    code.extend(struct.pack('<I', 0xAA0603E4))  # mov x4, x6
+                    code.extend(struct.pack('<I', 0xAA0703E5))  # mov x5, x7
+                    fixups.append((len(code), 'b', c_lbl))
+                    code.extend(struct.pack('<I', 0xD503201F))
 
     if needs_print_int[0]:
         labels['print_int'] = len(code)

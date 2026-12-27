@@ -754,15 +754,25 @@ def lex(src):
         three = src[i:i + 3]
         prev_type = tokens[-1].type if tokens else None
         is_sub_open = len(tokens) >= 2 and tokens[-2].type == '::'
-        if three == '[32' and prev_type not in ('?', '@') and not is_sub_open and (i + 3 >= n or not src[i + 3].isdigit()):
-            tokens.append(Token('[32', '[32', line, col))
+        if three in ('[16', '[32') and prev_type not in ('?', '@') and not is_sub_open and (i + 3 >= n or not src[i + 3].isdigit()):
+            tokens.append(Token(three, three, line, col))
             i += 3
             col += 3
             continue
-        if three == ']32' and (i + 3 >= n or not src[i + 3].isdigit()):
-            tokens.append(Token(']32', ']32', line, col))
+        if three in (']16', ']32') and (i + 3 >= n or not src[i + 3].isdigit()):
+            tokens.append(Token(three, three, line, col))
             i += 3
             col += 3
+            continue
+        if three == '+vf':
+            tokens.append(Token('+vf', '+vf', line, col))
+            i += 3
+            col += 3
+            continue
+        if two == '+v':
+            tokens.append(Token('+v', '+v', line, col))
+            i += 2
+            col += 2
             continue
 
         # Memory read/write apertures: [1, [2, [4, [8, ]1, ]2, ]4, ]8
@@ -2439,6 +2449,35 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             asm.emit(b'\x81\xe2\xaa\xaa\x00\x00', 'and edx, 0xAAAA ; mask of 0x8000..0xFFFF')
             asm.emit(b'\x09\xd0', 'or eax, edx ; 0 iff pure ASCII')
             asm.emit(b'\x5b\x5e\x5f', 'pop rbx,rsi,rdi')
+            reset_bb_state()
+            stream_type = 'INT'
+            last_string_literal = None
+            return
+
+        # Direct SysV AMD64 C ABI / JNI vtable / dlopen-dlsym FFI thunk on Android x86_64 .so:
+        #   `302 | $$ (fn_ptr, a1..a6)` -> rdi, rsi, rdx, rcx, r8, r9; call r10
+        if android_x86_64_so and cur_head_const[0] == 302 and 1 <= n_args <= 7:
+            c_args = arg_tokens[1:]
+            n_c = len(c_args)
+            asm.emit(b'\x57\x56\x52\x51\x41\x50\x41\x51\x41\x52\x41\x53\x53', 'push rdi,rsi,rdx,rcx,r8..r11,rbx ; SysV FFI')
+            asm.emit(b'\x48\x89\xe3\x48\x83\xe4\xf0', 'mov rbx, rsp; and rsp, -16')
+            sv = {11: 8, 10: 16, 9: 24, 8: 32, 1: 40, 2: 48, 6: 56, 7: 64}
+            _load_arg_into_rax(arg_tokens[0], sv)
+            asm.emit(b'\x49\x89\xc2', 'mov r10, rax ; fn_ptr')
+            sysv_moves = [
+                b'\x48\x89\xc7',  # rdi
+                b'\x48\x89\xc6',  # rsi
+                b'\x48\x89\xc2',  # rdx
+                b'\x48\x89\xc1',  # rcx
+                b'\x49\x89\xc0',  # r8
+                b'\x49\x89\xc1',  # r9
+            ]
+            for k in range(n_c - 1, -1, -1):
+                _load_arg_into_rax(c_args[k], sv)
+                asm.emit(sysv_moves[k], f'mov sysv_arg{k}, rax')
+            asm.emit(b'\x41\xff\xd2', 'call r10 ; direct SysV C ABI / JNI call')
+            asm.emit(b'\x48\x89\xdc', 'mov rsp, rbx')
+            asm.emit(b'\x5b\x41\x5b\x41\x5a\x41\x59\x41\x58\x59\x5a\x5e\x5f', 'pop rbx,r11..r8,rcx,rdx,rsi,rdi')
             reset_bb_state()
             stream_type = 'INT'
             last_string_literal = None
@@ -4397,17 +4436,21 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                 jlbl = f'jni_exp_{sname}'
                 export_label_names[jni_name] = jlbl
                 asm.label(jlbl)
-                # JNI SysV AMD64 trampoline: skip rdi (JNIEnv*) & rsi (jclass/jobject)
-                # Shift rdx,rcx,r8,r9 -> rdi,rsi,rdx,rcx and load stack args [rsp+8]->r8, [rsp+16]->r9
-                asm.emit(b'\x48\x89\xd7', 'mov rdi, rdx ; jni arg0')
-                asm.emit(b'\x48\x89\xce', 'mov rsi, rcx ; jni arg1')
-                asm.emit(b'\x4c\x89\xc2', 'mov rdx, r8  ; jni arg2')
-                asm.emit(b'\x4c\x89\xc9', 'mov rcx, r9  ; jni arg3')
-                if params and len(params) >= 5:
-                    asm.emit(b'\x4c\x8b\x44\x24\x08', 'mov r8, [rsp+8]  ; jni arg4')
-                if params and len(params) >= 6:
-                    asm.emit(b'\x4c\x8b\x4c\x24\x10', 'mov r9, [rsp+16] ; jni arg5')
-                asm.jmp(elbl)
+                # Raw JNI passthrough when first param is `env` (passes JNIEnv*, jclass/jobject, args... intact!)
+                if params and params[0] == 'env':
+                    asm.jmp(elbl)
+                else:
+                    # JNI SysV AMD64 trampoline: skip rdi (JNIEnv*) & rsi (jclass/jobject)
+                    # Shift rdx,rcx,r8,r9 -> rdi,rsi,rdx,rcx and load stack args [rsp+8]->r8, [rsp+16]->r9
+                    asm.emit(b'\x48\x89\xd7', 'mov rdi, rdx ; jni arg0')
+                    asm.emit(b'\x48\x89\xce', 'mov rsi, rcx ; jni arg1')
+                    asm.emit(b'\x4c\x89\xc2', 'mov rdx, r8  ; jni arg2')
+                    asm.emit(b'\x4c\x89\xc9', 'mov rcx, r9  ; jni arg3')
+                    if params and len(params) >= 5:
+                        asm.emit(b'\x4c\x8b\x44\x24\x08', 'mov r8, [rsp+8]  ; jni arg4')
+                    if params and len(params) >= 6:
+                        asm.emit(b'\x4c\x8b\x4c\x24\x10', 'mov r9, [rsp+16] ; jni arg5')
+                    asm.jmp(elbl)
 
         code_bytes = asm.resolve(code_offset + len(asm.code))
         exports_map = {ename: asm.labels[elbl] for ename, elbl in export_label_names.items()}
@@ -4732,9 +4775,12 @@ def main():
             pmap = {}
             for pm in re.finditer(r'#\s*@axil_params\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]+)', src):
                 pmap[pm.group(1)] = [p for p in pm.group(2).split(',') if p]
+            arm_tokens = scope_subroutine_locals(lex(src))
+            if opt_level >= 2:
+                arm_tokens = fold_constant_tokens(arm_tokens)
             lib_soname = soname or os.path.basename(output_file)
             binary_bytes, meta = compile_android_arm64(
-                lex(src), param_map=pmap, android_pkg=android_pkg,
+                arm_tokens, param_map=pmap, android_pkg=android_pkg,
                 soname=lib_soname, is_pie_exe=(target == 'android-arm64')
             )
         elif target == 'wasm32':

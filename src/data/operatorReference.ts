@@ -67,22 +67,22 @@ export const OPERATOR_REFERENCE: OperatorDoc[] = [
 
   // Memory & Subroutines
   {
-    symbol: '[1 / [2 / [4 / [8',
-    name: 'Memory Read Aperture (1/2/4/8B)',
+    symbol: '[1 / [2 / [4 / [8 / [16 / [32',
+    name: 'Memory & SIMD Read Aperture',
     category: 'Memory & Subroutines',
-    syntax: '<addr> | [1  (or [2, [4, [8, [32)',
-    x86: 'movzx eax, byte/word [r+d] / mov eax/rax, [r+d]',
-    description: 'Dereferences an address at 1-, 2- (UTF-16/u16), 4-, 8-, or 32-byte (AVX2) width; folds base | + disp | [N into a single instruction.',
+    syntax: '<addr> | [1  ([2, [4, [8, [16 NEON, [32 AVX2/NEON)',
+    x86: 'movzx/mov [r+d] / ldr q0 / ldp q0,q1 / vmovdqu ymm0',
+    description: 'Dereferences an address at 1/2/4/8-byte scalar or 16/32-byte SIMD width (NEON q0/q1 on ARM64, AVX2 ymm0 on x86-64); folds base | + disp | [N into 1 instruction.',
     example: 'fdata | + 44 | [2 | $'
   },
   {
-    symbol: ']1 / ]2 / ]4 / ]8',
-    name: 'Memory Write Aperture (1/2/4/8B)',
+    symbol: ']1 / ]2 / ]4 / ]8 / ]16 / ]32',
+    name: 'Memory & SIMD Write Aperture',
     category: 'Memory & Subroutines',
     syntax: '<val> | ]2 <addr_or_slot>',
-    x86: 'mov byte/word/dword/qword [r], al/ax/eax/rax',
-    description: 'Writes the low 8, 16, 32, or 64 bits of RAX (or 256-bit YMM0 via ]32) into the destination memory address.',
-    example: '0x500000 > ptr\n0x0041 | ]2 ptr'
+    x86: 'mov [r], reg / str q0 / stp q0,q1 / vmovdqu [r], ymm0',
+    description: 'Writes 8/16/32/64-bit scalar values or 128/256-bit NEON/AVX2 vectors (+v / +vf) into destination memory.',
+    example: 'src_a | [16 | +vf src_b | ]16 dst'
   },
   {
     symbol: '::name [ ... ]',

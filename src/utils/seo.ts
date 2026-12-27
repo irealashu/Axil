@@ -31,16 +31,16 @@ export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
     hashPath: '#/docs'
   },
   toolkit: {
-    title: 'Axil Toolkit — Zero-Dependency v3.0 Multi-Target Compiler, Win64 DLL & Android SDK',
+    title: 'Axil Toolkit — Zero-Dependency v3.0 Multi-Target Compiler, Win64 DLL & Android 14–16 SDK',
     description:
-      'Install axilc v3.0, emit Windows .exe/.dll and NDK-free Android arm64-v8a/x86_64 JNI .so libraries, run the 71-test 9-stage verification suite, and use axilpkg, axilfmt, axillint, LSP, and VS Code grammar.',
+      'Install axilc v3.0, emit Windows .exe/.dll and Bionic-compliant Android 14–16 arm64-v8a/x86_64 JNI/NEON .so libraries, run the 76-test 10-stage suite, and use axilpkg Gradle/Kotlin codegen, axilfmt, axillint, and LSP.',
     breadcrumbName: 'Toolkit',
     hashPath: '#/toolkit'
   },
   'whats-new': {
-    title: 'Axil Changelog — v3.0 (Stages 1–9), v2.0, v1.3, v1.2, v1.1 & v1.0',
+    title: 'Axil Changelog — v3.0 (Stages 1–10), v2.0, v1.3, v1.2, v1.1 & v1.0',
     description:
-      'Explore Axil compiler milestones across v3.0 (9-stage platform: up to 6.93× faster than Rust -O, Windows PE32+ .dll, NDK-free Android JNI .so, borrow checker, generics, 71/71 tests), v2.0, v1.3, v1.2, v1.1, and v1.0.',
+      'Explore Axil compiler milestones across v3.0 (10-stage platform: up to 6.93× faster than Rust -O, Win64 .dll, Android 14–16 Bionic .so with ARM64 regalloc/FP/NEON/JNIEnv*/Gradle, 76/76 tests), v2.0, v1.3, v1.2, v1.1, and v1.0.',
     breadcrumbName: 'Changelog',
     hashPath: '#/whats-new'
   }

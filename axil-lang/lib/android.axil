@@ -21,6 +21,38 @@
   ERR:   -1
 }
 
+# Standard 64-bit JNINativeInterface vtable byte offsets (entry_index * 8)
+::JniEnv {
+  GetStringUTFChars:       1352,
+  ReleaseStringUTFChars:   1360,
+  GetArrayLength:          1368,
+  GetByteArrayElements:    1472,
+  ReleaseByteArrayElements: 1536,
+  GetDirectBufferAddress:  1832,
+  GetDirectBufferCapacity: 1840
+}
+
+# Direct JNI helpers (use inside ::fn(env, obj, ...) raw-JNI exports on arm64-v8a & x86_64)
+::jni_get_direct_buf_addr(j_env, j_buf) [
+  j_env | [8 | + JniEnv.GetDirectBufferAddress | [8 > _fn
+  302 | $$ (_fn, j_env, j_buf)
+]
+
+::jni_get_direct_buf_cap(j_env, j_buf) [
+  j_env | [8 | + JniEnv.GetDirectBufferCapacity | [8 > _fn
+  302 | $$ (_fn, j_env, j_buf)
+]
+
+::jni_get_byte_array(j_env, j_arr) [
+  j_env | [8 | + JniEnv.GetByteArrayElements | [8 > _fn
+  302 | $$ (_fn, j_env, j_arr, 0)
+]
+
+::jni_get_string_utf(j_env, j_str) [
+  j_env | [8 | + JniEnv.GetStringUTFChars | [8 > _fn
+  302 | $$ (_fn, j_env, j_str, 0)
+]
+
 # Fast arithmetic sum 1..n (O(1) formula, safe for JNI Long -> Long)
 ::android_sum_to_n [
   > _an_n

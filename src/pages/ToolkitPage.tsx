@@ -24,7 +24,8 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
     { stage: 'Stage 6 (Ecosystem)', suite: 'test_stage6_ecosystem_and_ffi.py', scope: 'UAF/double-free, typed structs, multi-arg subs, Heap/Vec/HashMap/Mutex, W^X self-host, Win64 C FFI, axilpkg', count: '6 / 6', status: 'Pass' },
     { stage: 'Stage 7 (Complete Platform)', suite: 'test_stage7_complete_platform.py', scope: 'Borrow/aliasing checker (&/&!), tagged enums, monomorphized generics, reclaiming free-list heap, UTF-8 strings, Result, constant folding, Winsock FFI, axilpkg templates', count: '6 / 6', status: 'Pass' },
     { stage: 'Stage 8 (Win64 Systems)', suite: 'test_stage8_windows_systems.py', scope: 'PE32+ DLL (--target windows-x86_64-dll), 12-arg direct FFI, [2/]2 + rep movsb + AVX2 UTF-16 pack, { } branch blocks, local scopes (4096 vars), [base+disp], GetCommandLineW UTF-8', count: '6 / 6', status: 'Pass' },
-    { stage: 'Stage 9 (Android Native)', suite: 'test_stage9_android.py', scope: 'NDK-free Android arm64-v8a & x86_64 16 KB-aligned ET_DYN .so + automatic JNI trampolines, arm64 PIE CLI, lib/android.axil, axilpkg Gradle+Kotlin scaffolder', count: '6 / 6', status: 'Pass' }
+    { stage: 'Stage 9 (Android Native)', suite: 'test_stage9_android.py', scope: 'NDK-free Android arm64-v8a & x86_64 16 KB-aligned ET_DYN .so + automatic JNI trampolines, arm64 PIE CLI, lib/android.axil, axilpkg Gradle+Kotlin scaffolder', count: '6 / 6', status: 'Pass' },
+    { stage: 'Stage 10 (Android 14–16 Pro)', suite: 'test_stage10_android_pro.py', scope: 'Bionic ELF64 section headers (e_shentsize=64), ARM64 x19–x25 regalloc + local scopes, f64 + NEON SIMD ([16/]16/+v/+vf), raw JNIEnv*/DirectBuffer FFI (blr x9), Gradle compileAxilNative + Kotlin codegen', count: '5 / 5', status: 'Pass' }
   ];
 
   return (
@@ -80,8 +81,8 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
       {/* Verification Suite */}
       <div className="neu-raised rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between text-xs font-mono">
-          <h2 className="text-[#16202e] font-semibold">9-Stage Automated Test Suite (python -m unittest discover -s axil-lang/tests -v)</h2>
-          <span className="text-[#047857] font-semibold">71 / 71 passing</span>
+          <h2 className="text-[#16202e] font-semibold">10-Stage Automated Test Suite (python -m unittest discover -s axil-lang/tests -v)</h2>
+          <span className="text-[#047857] font-semibold">76 / 76 passing</span>
         </div>
 
         <div className="neu-inset rounded-xl overflow-x-auto">
@@ -121,7 +122,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <div><span className="text-sky-400">Stage 0 → ELF64:</span> python axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(35,513 B, W^X)</span></div>
           <div><span className="text-sky-400">Stage 1 → 2:</span>     ./axil-lang/bin/axilc.exe axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2 <span className="text-slate-400">(W^X 2-seg ELF64)</span></div>
           <div><span className="text-sky-400">Stage 2 → 3:</span>     python axil-lang/src/elf64_run.py axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3</div>
-          <div className="pt-1 text-emerald-300">Verified: stage2 == stage3 byte-for-byte fixed point across all 9 stages (71/71 tests)</div>
+          <div className="pt-1 text-emerald-300">Verified: stage2 == stage3 byte-for-byte fixed point across all 10 stages (76/76 tests)</div>
         </div>
       </div>
 
@@ -138,7 +139,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
 ├── bin/axilc.exe      # Native 37.9 KB Windows self-hosted compiler
 ├── lib/std.axil       # Reclaiming heap, Vec, HashMap, Mutex, UTF-8, Winsock
 ├── lib/android.axil   # Android ARM64 syscalls, JNI helpers & FNV-1a
-├── tests/             # 71 automated tests across Stages 1–9
+├── tests/             # 76 automated tests across Stages 1–10
 ├── tools/             # axilpkg.py (cli/mt/ffi/android), axilfmt, axillint, LSP
 ├── editors/vscode/    # VS Code TextMate syntax grammar
 ├── benchmarks/        # Reproducible benchmark harness
