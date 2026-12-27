@@ -1887,6 +1887,25 @@ def _compile_darwin_arm64_code(tokens):
                 code.extend(_a64_add_imm(0, 0, 1)); i += 1
             elif tk.type == '--':
                 code.extend(_a64_sub_imm(0, 0, 1)); i += 1
+            elif tk.type == '~':
+                code.extend(struct.pack('<I', 0xAA2003E0)); i += 1  # mvn x0, x0
+            elif tk.type == '!':
+                code.extend(struct.pack('<I', 0xF100001F))          # cmp x0, #0
+                code.extend(struct.pack('<I', 0x9A9F17E0)); i += 1  # cset x0, eq
+            elif tk.type == '$$':
+                # Android ARM64 raw Linux syscall: x8=num (current x0), x0..x5=args, svc #0
+                code.extend(struct.pack('<I', 0xAA0003E8))  # mov x8, x0
+                i += 2  # skip $$ (
+                s_args = []
+                while i < len(seq) and seq[i].type != ')':
+                    if seq[i].type != ',':
+                        s_args.append(seq[i])
+                    i += 1
+                i += 1  # skip )
+                for aidx, at in enumerate(s_args[:6]):
+                    emit_load_reg(aidx, at)
+                code.extend(_a64_svc(0))
+                stream_type[0] = 'INT'
             else:
                 i += 1
 
@@ -2568,7 +2587,7 @@ def emit_win32_runtime_helpers(asm, iat_rva_map, base_vaddr=0x400000):
     asm.emit(b'\x49\x89\xC0', 'mov r8, rax ; lpWideCharStr')
     asm.emit(b'\x41\xB9\xFF\xFF\xFF\xFF', 'mov r9d, -1 ; cchWideChar = -1')
     asm.emit(b'\x48\xC7\x44\x24\x20\x00\xE0\x69\x00', 'mov qword [rsp+0x20], 0x69E000 ; UTF-8 buf')
-    asm.emit(b'\x48\xC7\x44\x24\x28\x00\x10\x00\x00', 'mov qword [rsp+0x28], 4096 ; cbMultiByte')
+    asm.emit(b'\x48\xC7\x44\x24\x28\xFF\x0F\x00\x00', 'mov qword [rsp+0x28], 4095 ; cbMultiByte (guarantees NUL)')
     asm.emit(b'\x48\xC7\x44\x24\x30\x00\x00\x00\x00', 'mov qword [rsp+0x30], 0 ; lpDefaultChar')
     asm.emit(b'\x48\xC7\x44\x24\x38\x00\x00\x00\x00', 'mov qword [rsp+0x38], 0 ; lpUsedDefaultChar')
     call_iat('WideCharToMultiByte')
@@ -3209,6 +3228,7 @@ def validate_android_elf_so(data, arch='arm64', is_pie_exe=False):
     has_dynamic = False
     has_gnu_stack_nx = False
     dyn_off = dyn_sz = 0
+    rx_filesz = 0
     load_count = 0
     for idx in range(e_phnum):
         p_type, p_flags, p_off, p_vaddr, _paddr, p_filesz, p_memsz, p_align = struct.unpack_from(
@@ -3222,6 +3242,8 @@ def validate_android_elf_so(data, arch='arm64', is_pie_exe=False):
                 raise ValueError(f"Android 15+ requires 16 KB (0x4000) p_align, got 0x{p_align:x}")
             if (p_off % 0x4000) != (p_vaddr % 0x4000):
                 raise ValueError("PT_LOAD p_offset and p_vaddr misaligned mod 16 KB")
+            if p_flags & 1:
+                rx_filesz = p_filesz
         elif p_type == 2:  # PT_DYNAMIC
             has_dynamic = True
             dyn_off, dyn_sz = p_off, p_filesz
@@ -3267,6 +3289,8 @@ def validate_android_elf_so(data, arch='arm64', is_pie_exe=False):
             cur = chains[cur]
         if not found:
             raise ValueError(f"ELF .hash failed to resolve exported symbol '{name}'")
+        if rx_filesz and not (0 < st_value < rx_filesz):
+            raise ValueError(f"Exported symbol '{name}' st_value 0x{st_value:x} outside R-X segment (0..0x{rx_filesz:x})")
         exports[name] = st_value
 
     return {
@@ -3462,6 +3486,25 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
                 code.extend(_a64_add_imm(0, 0, 1)); i += 1
             elif tk.type == '--':
                 code.extend(_a64_sub_imm(0, 0, 1)); i += 1
+            elif tk.type == '~':
+                code.extend(struct.pack('<I', 0xAA2003E0)); i += 1  # mvn x0, x0
+            elif tk.type == '!':
+                code.extend(struct.pack('<I', 0xF100001F))          # cmp x0, #0
+                code.extend(struct.pack('<I', 0x9A9F17E0)); i += 1  # cset x0, eq
+            elif tk.type == '$$':
+                # Android ARM64 raw Linux syscall: x8=num (current x0), x0..x5=args, svc #0
+                code.extend(struct.pack('<I', 0xAA0003E8))  # mov x8, x0
+                i += 2  # skip $$ (
+                s_args = []
+                while i < len(seq) and seq[i].type != ')':
+                    if seq[i].type != ',':
+                        s_args.append(seq[i])
+                    i += 1
+                i += 1  # skip )
+                for aidx, at in enumerate(s_args[:6]):
+                    emit_load_reg(aidx, at)
+                code.extend(_a64_svc(0))
+                stream_type[0] = 'INT'
             elif tk.type == '?':
                 # Nested ? inside seq
                 i += 2  # skip ? [
@@ -3539,6 +3582,26 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
                 consume(); code.extend(_a64_add_imm(0, 0, 1)); continue
             if t.type == '--':
                 consume(); code.extend(_a64_sub_imm(0, 0, 1)); continue
+            if t.type == '~':
+                consume(); code.extend(struct.pack('<I', 0xAA2003E0)); continue  # mvn x0, x0
+            if t.type == '!':
+                consume()
+                code.extend(struct.pack('<I', 0xF100001F))  # cmp x0, #0
+                code.extend(struct.pack('<I', 0x9A9F17E0))  # cset x0, eq
+                continue
+            if t.type == '$$':
+                consume('$$'); consume('(')
+                code.extend(struct.pack('<I', 0xAA0003E8))  # mov x8, x0
+                s_args = []
+                while peek() and peek().type != ')':
+                    if peek().type == ',': consume(',')
+                    else: s_args.append(consume())
+                consume(')')
+                for aidx, at in enumerate(s_args[:6]):
+                    emit_load_reg(aidx, at)
+                code.extend(_a64_svc(0))
+                stream_type[0] = 'INT'
+                continue
             if t.type == '?':
                 consume('?'); consume('[')
                 while peek() and peek().type == 'NEWLINE': consume()
@@ -3600,14 +3663,19 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
     # Emit AAPCS64 C ABI export wrappers + JNI trampolines for .so libraries
     exports_map = {}
     if not is_pie_exe:
+        a64_frame = max(1024, ((len(symbols) * 8 + 15) // 16) * 16)
         for sname in defined_subs:
             c_lbl = f'c_exp_{sname}'
             labels[c_lbl] = len(code)
             exports_map[sname] = labels[c_lbl]
-            # Standard AAPCS64 frame: stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #1024
+            # Standard AAPCS64 frame: stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #a64_frame
             code.extend(struct.pack('<I', 0xA9BF7BFD))
             code.extend(struct.pack('<I', 0x910003FD))
-            code.extend(_a64_sub_imm(31, 31, 1024))
+            if a64_frame <= 4080:
+                code.extend(_a64_sub_imm(31, 31, a64_frame))
+            else:
+                code.extend(_a64_mov_imm64(9, a64_frame))
+                code.extend(struct.pack('<I', 0xCB2963FF))  # sub sp, sp, x9
             params = param_map.get(sname)
             if params:
                 for pidx, pname in enumerate(params):
@@ -3615,7 +3683,10 @@ def _compile_android_arm64_code(tokens, param_map=None, android_pkg=None, is_pie
                         _emit_stur_any(pidx, symbols[pname][0])
             fixups.append((len(code), 'bl', f'sub_{sname}'))
             code.extend(struct.pack('<I', 0xD503201F))
-            code.extend(_a64_add_imm(31, 31, 1024))
+            if a64_frame <= 4080:
+                code.extend(_a64_add_imm(31, 31, a64_frame))
+            else:
+                code.extend(struct.pack('<I', 0x910003BF))  # mov sp, x29
             code.extend(struct.pack('<I', 0xA8C17BFD))
             code.extend(struct.pack('<I', 0xD65F03C0))  # ret (result in x0)
 

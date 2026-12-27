@@ -2841,8 +2841,16 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                 idx += 2
                 arg_tokens = []
                 while idx < n_seq and seq_tokens[idx].type != ')':
-                    if seq_tokens[idx].type != ',':
-                        arg_tokens.append(seq_tokens[idx])
+                    if seq_tokens[idx].type == ',':
+                        idx += 1
+                        continue
+                    if seq_tokens[idx].type == '&' and idx + 1 < n_seq and seq_tokens[idx + 1].type == 'IDENT':
+                        amp = seq_tokens[idx]
+                        nm = seq_tokens[idx + 1]
+                        arg_tokens.append(Token('SUB_ADDR', nm.val, amp.line, amp.col))
+                        idx += 2
+                        continue
+                    arg_tokens.append(seq_tokens[idx])
                     idx += 1
                 if idx >= n_seq or seq_tokens[idx].type != ')':
                     raise SyntaxError(f"Unterminated '$$' argument list at line {tok.line}:{tok.col}")
@@ -3120,7 +3128,7 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
         tail_jmp = False
         while peek() and peek().type != ']' and (stop_pos is None or pos < stop_pos):
             bt = peek()
-            if bt.type in ('|', 'NEWLINE'):
+            if bt.type in ('|', 'NEWLINE', '{', '}'):
                 consume()
                 continue
             if bt.type in ('IDENT', 'INT', 'STRING'):
@@ -4340,8 +4348,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
         asm.emit(b'\x41\x5f\x41\x5e\x41\x5d\x41\x5c\x5f\x5e\x5d\x5b', 'pop callee-saved regs')
         asm.emit(b'\x31\xc0\xc3', 'xor eax, eax; ret ; thread exit 0')
 
-    # Patch dynamic stack frame size (supports >128 variables cleanly)
-    frame_size = max(1024, ((len(symbols) * 8 + 63) // 64) * 64)
+    # Patch dynamic stack frame size (supports >128 variables + 64B scratch for DLL/.so arg binding)
+    frame_size = max(1024, ((len(symbols) * 8 + 64 + 63) // 64) * 64)
     struct.pack_into('<I', asm.code, stack_sub_patch_pos, frame_size)
 
     if android_x86_64_so:
@@ -4389,11 +4397,16 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                 jlbl = f'jni_exp_{sname}'
                 export_label_names[jni_name] = jlbl
                 asm.label(jlbl)
-                # JNI SysV AMD64 trampoline: skip rdi (JNIEnv*) & rsi (jclass/jobject) -> rdx,rcx,r8,r9 -> rdi,rsi,rdx,rcx
+                # JNI SysV AMD64 trampoline: skip rdi (JNIEnv*) & rsi (jclass/jobject)
+                # Shift rdx,rcx,r8,r9 -> rdi,rsi,rdx,rcx and load stack args [rsp+8]->r8, [rsp+16]->r9
                 asm.emit(b'\x48\x89\xd7', 'mov rdi, rdx ; jni arg0')
                 asm.emit(b'\x48\x89\xce', 'mov rsi, rcx ; jni arg1')
                 asm.emit(b'\x4c\x89\xc2', 'mov rdx, r8  ; jni arg2')
                 asm.emit(b'\x4c\x89\xc9', 'mov rcx, r9  ; jni arg3')
+                if params and len(params) >= 5:
+                    asm.emit(b'\x4c\x8b\x44\x24\x08', 'mov r8, [rsp+8]  ; jni arg4')
+                if params and len(params) >= 6:
+                    asm.emit(b'\x4c\x8b\x4c\x24\x10', 'mov r9, [rsp+16] ; jni arg5')
                 asm.jmp(elbl)
 
         code_bytes = asm.resolve(code_offset + len(asm.code))

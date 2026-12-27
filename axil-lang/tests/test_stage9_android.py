@@ -198,6 +198,42 @@ class TestAndroidSupport(unittest.TestCase):
             self.assertEqual(targets.TARGET_REGISTRY[tname]['os'], 'android')
             self.assertTrue(targets.TARGET_REGISTRY[tname]['general_purpose'])
 
+    def test_6_audit_regressions_jni6_arm64_ops_and_loop_braces(self):
+        # 1. Verify 6-arg JNI x86_64 trampoline loads stack args [rsp+8]->r8 and [rsp+16]->r9
+        src6 = "::sumSix(a, b, c, d, e, f) [ a | + b | + c | + d | + e | + f ]\n"
+        pre6 = axilc.preprocess_source(src6, ROOT_DIR)
+        so6, meta6 = axilc.compile_source(
+            pre6, android_x86_64_so=True, android_pkg='com.example.App', soname='libsum6.so'
+        )
+        asm6 = '\n'.join(line for _, line in meta6['asm_log'])
+        self.assertIn('mov r8, [rsp+8]  ; jni arg4', asm6)
+        self.assertIn('mov r9, [rsp+16] ; jni arg5', asm6)
+        info6 = targets.validate_android_elf_so(so6, arch='x86_64')
+        self.assertIn('Java_com_example_App_sumSix', info6['exports'])
+
+        # 2. Verify Android ARM64 ~, !, raw $$ syscall, and >128-var dynamic stack frame
+        lines = ["::ops [ > x | x | ~ | ! | 64 | $$ (1, 0, 0) ]"]
+        lines.append("::manyVars [")
+        for k in range(1, 140):
+            lines.append(f"  {k} > v{k}")
+        lines.append("  v1 | + v139")
+        lines.append("]")
+        so_arm, _ = targets.compile_android_arm64(
+            axilc.lex('\n'.join(lines)), android_pkg='com.example.App', soname='libarm.so'
+        )
+        info_arm = targets.validate_android_elf_so(so_arm, arch='arm64')
+        self.assertIn('Java_com_example_App_manyVars', info_arm['exports'])
+        self.assertIn('Java_com_example_App_ops', info_arm['exports'])
+
+        # 3. Verify { ... } grouping works inside @ loops too
+        src_br = """
+        0 > s
+        5 > i
+        i | @ [ > 0 : { s | + i > s | i | - 1 > i } ]
+        s | $
+        """
+        run_differential_o0_o2(self, src_br, "15\n")
+
 
 if __name__ == '__main__':
     unittest.main()
