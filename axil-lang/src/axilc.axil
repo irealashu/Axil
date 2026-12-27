@@ -58,6 +58,21 @@
 0 > br_end_pos
 0 > saved_tp
 0 > saved_st
+0 > out_mode
+0 > out_path
+0 > win_sys_off
+0 > pkg_ptr
+0 > pkg_len
+0 > pe_txt_sz
+0 > pe_rd_sz
+0 > so_hash_off
+0 > so_sym_off
+0 > so_str_off
+0 > so_txt_off
+0 > so_rw_off
+0 > so_sh_off
+0 > so_dyn_len
+0 > so_shstr_off
 0 > arm_cnt
 0 > pat_val
 0 > pat_typ
@@ -1109,7 +1124,78 @@
 # Code Generation: Prologue, Epilogue, ELF64 Headers, print_int
 # ============================================================================
 
+::emit_sys [
+  out_mode | ? [ == 1 : -> emit_sys_win | -> emit_sys_linux ]
+]
+
+::emit_sys_linux [
+  0x0F | -> emit1
+  0x05 | -> emit1
+]
+
+::emit_sys_win [
+  0xE8 | -> emit1
+  out_ptr > tmp
+  4 > tmp2
+  0 > tmp3
+  -> add_fixup
+  0 | -> emit4
+]
+
 ::emit_prologue [
+  out_mode | ? [
+    0 : -> emit_prologue_elf
+    1 : -> emit_prologue_win
+    2 : -> emit_prologue_so
+    _ : -> emit_prologue_elf
+  ]
+]
+
+::emit_prologue_so [
+  0xC3 | -> emit1
+]
+
+::emit_prologue_win [
+  # xor r12..r15; push rbp; mov rbp, rsp; sub rsp, 1024; zero arg slots
+  0x4D | -> emit1
+  0x31 | -> emit1
+  0xE4 | -> emit1
+  0x4D | -> emit1
+  0x31 | -> emit1
+  0xED | -> emit1
+  0x4D | -> emit1
+  0x31 | -> emit1
+  0xF6 | -> emit1
+  0x4D | -> emit1
+  0x31 | -> emit1
+  0xFF | -> emit1
+  0x55 | -> emit1
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xE5 | -> emit1
+  0x48 | -> emit1
+  0x81 | -> emit1
+  0xEC | -> emit1
+  1024 | -> emit4
+  0x4C | -> emit1
+  0x89 | -> emit1
+  0xAD | -> emit1
+  -8 | -> emit4
+  0x4C | -> emit1
+  0x89 | -> emit1
+  0xB5 | -> emit1
+  -16 | -> emit4
+  0x4C | -> emit1
+  0x89 | -> emit1
+  0xBD | -> emit1
+  -24 | -> emit4
+  0x4C | -> emit1
+  0x89 | -> emit1
+  0xA5 | -> emit1
+  -32 | -> emit4
+]
+
+::emit_prologue_elf [
   # mov r12, [rsp] ; 4C 8B 24 24
   0x4C | -> emit1
   0x8B | -> emit1
@@ -1221,13 +1307,76 @@
 ]
 
 ::emit_epilogue [
+  out_mode | ? [ == 2 : -> emit_so_wrappers | -> emit_epilogue_exit ]
+]
+
+::emit_epilogue_exit [
   # mov eax, 60 ; xor edi, edi ; syscall
   0xB8 | -> emit1
   60 | -> emit4
   0x31 | -> emit1
   0xFF | -> emit1
-  0x0F | -> emit1
-  0x05 | -> emit1
+  -> emit_sys
+]
+
+::emit_so_wrappers [
+  # Emit SysV AMD64 C ABI export wrapper for each defined subroutine in SUB_TAB (0x610000)
+  # Wrapper offset stored at 0x698000 + k*8
+  0 > k
+  k | @ [ < sub_cnt :
+    k | * 32 | + 0x610018 | [8 | ? [ == 1 : -> emit_one_so_wrap | 0 ]
+    k | + 1 > k
+  ]
+]
+
+::emit_one_so_wrap [
+  out_ptr | - 0x5400C0 > tmp
+  k | * 8 | + 0x698000 > e_addr
+  tmp | ]8 e_addr
+  # push rbx,rbp,r12,r13,r14,r15 (53 55 41 54 41 55 41 56 41 57)
+  0x53 | -> emit1
+  0x55 | -> emit1
+  0x41 | -> emit1
+  0x54 | -> emit1
+  0x41 | -> emit1
+  0x55 | -> emit1
+  0x41 | -> emit1
+  0x56 | -> emit1
+  0x41 | -> emit1
+  0x57 | -> emit1
+  # mov rbp, rsp; sub rsp, 1024; mov rax, rdi
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xE5 | -> emit1
+  0x48 | -> emit1
+  0x81 | -> emit1
+  0xEC | -> emit1
+  1024 | -> emit4
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xF8 | -> emit1
+  # call sub_<k> (direct rel32 to SUB_TAB[k].code_off)
+  0xE8 | -> emit1
+  out_ptr > tmp
+  1 > tmp2
+  k > tmp3
+  -> add_fixup
+  0 | -> emit4
+  # mov rsp, rbp; pop r15..r12,rbp,rbx; ret
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xEC | -> emit1
+  0x41 | -> emit1
+  0x5F | -> emit1
+  0x41 | -> emit1
+  0x5E | -> emit1
+  0x41 | -> emit1
+  0x5D | -> emit1
+  0x41 | -> emit1
+  0x5C | -> emit1
+  0x5D | -> emit1
+  0x5B | -> emit1
+  0xC3 | -> emit1
 ]
 
 ::emit_print_int [
@@ -1375,8 +1524,7 @@
   0xC7 | -> emit1
   0xC7 | -> emit1
   1 | -> emit4
-  0x0F | -> emit1
-  0x05 | -> emit1
+  -> emit_sys
   # add rsp, 64; pop rax; pop rbp; ret
   0x48 | -> emit1
   0x83 | -> emit1
@@ -2209,8 +2357,7 @@
   0xC7 | -> emit1
   0xC0 | -> emit1
   1 | -> emit4
-  0x0F | -> emit1
-  0x05 | -> emit1
+  -> emit_sys
   0x58 | -> emit1
 ]
 
@@ -2225,8 +2372,7 @@
   0xC7 | -> emit1
   0xC0 | -> emit1
   60 | -> emit4
-  0x0F | -> emit1
-  0x05 | -> emit1
+  -> emit_sys
 ]
 
 ::emit_err_write [
@@ -2245,8 +2391,7 @@
   0xC7 | -> emit1
   0xC0 | -> emit1
   1 | -> emit4
-  0x0F | -> emit1
-  0x05 | -> emit1
+  -> emit_sys
 ]
 
 ::emit_exitsink [
@@ -2256,8 +2401,7 @@
   0xC7 | -> emit1
   0xB8 | -> emit1
   60 | -> emit4
-  0x0F | -> emit1
-  0x05 | -> emit1
+  -> emit_sys
 ]
 
 ::emit_subcall [
@@ -2297,8 +2441,7 @@
     reg_idx | + 1 > reg_idx
   ]
   reg_idx | ? [ == 5 : -> emit_z_r9 | 0 ]
-  0x0F | -> emit1
-  0x05 | -> emit1
+  -> emit_sys
   0 > stream_type
 ]
 
@@ -2984,6 +3127,7 @@
       1 : -> res_sub
       2 : -> res_rodata
       3 : -> res_print_int
+      4 : -> res_win_sys
       _ : 0
     ]
     k | + 1 > k
@@ -3003,6 +3147,11 @@
 
 ::res_print_int [
   print_int_off | + 0x5400C0 > tmp2
+  -> patch_rel32
+]
+
+::res_win_sys [
+  win_sys_off | + 0x5400C0 > tmp2
   -> patch_rel32
 ]
 
@@ -3081,6 +3230,619 @@
 ]
 
 # ============================================================================
+# Native Multi-Target Emitters: Windows PE32+ (.exe) & Android 14-16 (.so)
+# ============================================================================
+
+::pkg1 [
+  ]1 pkg_ptr
+  pkg_ptr | + 1 > pkg_ptr
+]
+
+::pkg2 [
+  > tmp
+  tmp | & 0xFF | -> pkg1
+  tmp | >> 8 | & 0xFF | -> pkg1
+]
+
+::pkg4 [
+  ]4 pkg_ptr
+  pkg_ptr | + 4 > pkg_ptr
+]
+
+::pkg8 [
+  ]8 pkg_ptr
+  pkg_ptr | + 8 > pkg_ptr
+]
+
+::pkg_zero_to [
+  > tmp
+  pkg_ptr | @ [ < tmp :
+    0 | -> pkg1
+    pkg_ptr
+  ]
+]
+
+::emit_call_iat [
+  # ACC = IAT RVA (e.g. 0x20050). Emits `FF 15 <rel32>`
+  > tmp3
+  0xFF | -> emit1
+  0x15 | -> emit1
+  out_ptr | - 0x5400C0 | + 0x1004 > tmp
+  tmp3 | - tmp | -> emit4
+]
+
+::emit_win_syscall [
+  out_ptr | - 0x5400C0 > win_sys_off
+  # push rbx,rbp,rsi,rdi,rdx,r8,r9,r10 (53 55 56 57 52 41 50 41 51 41 52)
+  0x53 | -> emit1
+  0x55 | -> emit1
+  0x56 | -> emit1
+  0x57 | -> emit1
+  0x52 | -> emit1
+  0x41 | -> emit1
+  0x50 | -> emit1
+  0x41 | -> emit1
+  0x51 | -> emit1
+  0x41 | -> emit1
+  0x52 | -> emit1
+  # mov rbp, rsp; and rsp, -16; sub rsp, 0x60
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xE5 | -> emit1
+  0x48 | -> emit1
+  0x83 | -> emit1
+  0xE4 | -> emit1
+  0xF0 | -> emit1
+  0x48 | -> emit1
+  0x83 | -> emit1
+  0xEC | -> emit1
+  0x60 | -> emit1
+  # mov [rsp+0x38], rdi; [rsp+0x40], rsi; [rsp+0x48], rdx
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0x7C | -> emit1
+  0x24 | -> emit1
+  0x38 | -> emit1
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0x74 | -> emit1
+  0x24 | -> emit1
+  0x40 | -> emit1
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0x54 | -> emit1
+  0x24 | -> emit1
+  0x48 | -> emit1
+  # cmp rax, 60; je _exit
+  0x48 | -> emit1
+  0x83 | -> emit1
+  0xF8 | -> emit1
+  60 | -> emit1
+  0x0F | -> emit1
+  0x84 | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+  # cmp rax, 1; je _write
+  0x48 | -> emit1
+  0x83 | -> emit1
+  0xF8 | -> emit1
+  1 | -> emit1
+  0x0F | -> emit1
+  0x84 | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+  # default: xor eax, eax; jmp _ret
+  0x31 | -> emit1
+  0xC0 | -> emit1
+  0xE9 | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+
+  # _write:
+  out_ptr > tmp2
+  -> pop_pstk > p_a
+  -> pop_pstk > tmp
+  -> patch_rel32
+  p_a | -> push_pstk
+  # ecx = -11 (stdout) or -12 (stderr if [rsp+0x38] == 2)
+  0xB9 | -> emit1
+  -11 | -> emit4
+  0x48 | -> emit1
+  0x83 | -> emit1
+  0x7C | -> emit1
+  0x24 | -> emit1
+  0x38 | -> emit1
+  2 | -> emit1
+  0x75 | -> emit1
+  5 | -> emit1
+  0xB9 | -> emit1
+  -12 | -> emit4
+  # call [GetStdHandle] (0x20050)
+  0x20050 | -> emit_call_iat
+  # mov rcx, rax; mov rdx, [rsp+0x40]; mov r8d, [rsp+0x48]; lea r9, [rsp+0x30]; mov qword [rsp+0x20], 0
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xC1 | -> emit1
+  0xC7 | -> emit1
+  0x44 | -> emit1
+  0x24 | -> emit1
+  0x30 | -> emit1
+  0 | -> emit4
+  0x48 | -> emit1
+  0x8B | -> emit1
+  0x54 | -> emit1
+  0x24 | -> emit1
+  0x40 | -> emit1
+  0x44 | -> emit1
+  0x8B | -> emit1
+  0x44 | -> emit1
+  0x24 | -> emit1
+  0x48 | -> emit1
+  0x4C | -> emit1
+  0x8D | -> emit1
+  0x4C | -> emit1
+  0x24 | -> emit1
+  0x30 | -> emit1
+  0x48 | -> emit1
+  0xC7 | -> emit1
+  0x44 | -> emit1
+  0x24 | -> emit1
+  0x20 | -> emit1
+  0 | -> emit4
+  # call [WriteFile] (0x20058)
+  0x20058 | -> emit_call_iat
+  # mov eax, [rsp+0x30]; jmp _ret
+  0x8B | -> emit1
+  0x44 | -> emit1
+  0x24 | -> emit1
+  0x30 | -> emit1
+  0xE9 | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+
+  # _exit:
+  out_ptr > tmp2
+  -> pop_pstk > p_a
+  -> pop_pstk > p_b
+  -> pop_pstk > tmp
+  -> patch_rel32
+  p_b | -> push_pstk
+  p_a | -> push_pstk
+  # mov rcx, [rsp+0x38]; call [ExitProcess] (0x20060)
+  0x48 | -> emit1
+  0x8B | -> emit1
+  0x4C | -> emit1
+  0x24 | -> emit1
+  0x38 | -> emit1
+  0x20060 | -> emit_call_iat
+
+  # _ret:
+  out_ptr > tmp2
+  -> pop_pstk > tmp
+  -> patch_rel32
+  -> pop_pstk > tmp
+  -> patch_rel32
+  # mov rsp, rbp; pop r10,r9,r8,rdx,rdi,rsi,rbp,rbx; ret
+  0x48 | -> emit1
+  0x89 | -> emit1
+  0xEC | -> emit1
+  0x41 | -> emit1
+  0x5A | -> emit1
+  0x41 | -> emit1
+  0x59 | -> emit1
+  0x41 | -> emit1
+  0x58 | -> emit1
+  0x5A | -> emit1
+  0x5F | -> emit1
+  0x5E | -> emit1
+  0x5D | -> emit1
+  0x5B | -> emit1
+  0xC3 | -> emit1
+]
+
+::write_pe_image [
+  # Package .text+.rodata (0x5400C0..out_ptr) into standalone PE32+ .exe at 0x6A0000
+  out_ptr | - 0x5400C0 > s_len
+  s_len | + 511 | & -512 > pe_txt_sz
+  512 > pe_rd_sz
+  0x6A0000 > pkg_ptr
+
+  # DOS Header (64 bytes): MZ + e_lfanew = 64 at +0x3C
+  0x5A4D | -> pkg2
+  0x6A003C | -> pkg_zero_to
+  64 | -> pkg4
+
+  # PE Signature + COFF Header (24 bytes): AMD64, 3 sections, opt=240, chars=0x0023
+  0x00004550 | -> pkg4
+  0x8664 | -> pkg2
+  3 | -> pkg2
+  0 | -> pkg4
+  0 | -> pkg4
+  0 | -> pkg4
+  240 | -> pkg2
+  0x0023 | -> pkg2
+
+  # Optional Header PE32+ (240 bytes at 0x6A0058..0x6A0148)
+  0x020B | -> pkg2
+  0 | -> pkg2
+  pe_txt_sz | -> pkg4
+  0 | -> pkg4
+  0 | -> pkg4
+  0x1000 | -> pkg4
+  0x1000 | -> pkg4
+  0x400000 | -> pkg8
+  0x1000 | -> pkg4
+  0x200 | -> pkg4
+  6 | -> pkg2
+  0 | -> pkg2
+  0 | -> pkg4
+  6 | -> pkg2
+  0 | -> pkg2
+  0 | -> pkg4
+  0x300000 | -> pkg4
+  0x200 | -> pkg4
+  0 | -> pkg4
+  3 | -> pkg2
+  0 | -> pkg2
+  0x100000 | -> pkg8
+  0x1000 | -> pkg8
+  0x100000 | -> pkg8
+  0x1000 | -> pkg8
+  0 | -> pkg4
+  16 | -> pkg4
+  # Data Directories (16 * 8 = 128 bytes): [1] Import=0x20000/40, [12] IAT=0x20050/40
+  0 | -> pkg8
+  0x20000 | -> pkg4
+  40 | -> pkg4
+  0x6A0128 | -> pkg_zero_to
+  0x20050 | -> pkg4
+  40 | -> pkg4
+  0x6A0148 | -> pkg_zero_to
+
+  # Section 0: .text (40 bytes)
+  0x7865742E | -> pkg4
+  0x00000074 | -> pkg4
+  0x1F000 | -> pkg4
+  0x1000 | -> pkg4
+  pe_txt_sz | -> pkg4
+  0x200 | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg4
+  0x60000020 | -> pkg4
+
+  # Section 1: .rdata (40 bytes)
+  0x6164722E | -> pkg4
+  0x00006174 | -> pkg4
+  0xE0000 | -> pkg4
+  0x20000 | -> pkg4
+  pe_rd_sz | -> pkg4
+  0x200 | + pe_txt_sz | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg4
+  0x40000040 | -> pkg4
+
+  # Section 2: .bss (40 bytes)
+  0x7373622E | -> pkg4
+  0x00000073 | -> pkg4
+  0x200000 | -> pkg4
+  0x100000 | -> pkg4
+  0 | -> pkg4
+  0 | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg4
+  0xC0000080 | -> pkg4
+
+  # Pad headers to 0x200 (512 bytes)
+  0x6A0200 | -> pkg_zero_to
+
+  # Copy .text + .rodata payload
+  0 > k
+  k | @ [ < s_len :
+    0x5400C0 | + k | [1 | -> pkg1
+    k | + 1 > k
+  ]
+  0x6A0200 | + pe_txt_sz | -> pkg_zero_to
+
+  # .rdata (512 bytes): IDT(40) + ILT(40) + IAT(40) + Hint/Names + kernel32.dll
+  pkg_ptr > p_a
+  # IDT[0]: ILT=0x20028, 0, 0, DLL=0x200AE, IAT=0x20050
+  0x20028 | -> pkg4
+  0 | -> pkg4
+  0 | -> pkg4
+  0x200AE | -> pkg4
+  0x20050 | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg8
+  0 | -> pkg4
+  # ILT (0x28..0x4F)
+  0x20078 | -> pkg8
+  0x20088 | -> pkg8
+  0x20094 | -> pkg8
+  0x200A2 | -> pkg8
+  0 | -> pkg8
+  # IAT (0x50..0x77)
+  0x20078 | -> pkg8
+  0x20088 | -> pkg8
+  0x20094 | -> pkg8
+  0x200A2 | -> pkg8
+  0 | -> pkg8
+  # +0x78: \0\0GetStdHandle\0\0 (16B)
+  0 | -> pkg2
+  0x53746547 | -> pkg4
+  0x61486474 | -> pkg4
+  0x656C646E | -> pkg4
+  0 | -> pkg2
+  # +0x88: \0\0WriteFile\0 (12B)
+  0 | -> pkg2
+  0x74697257 | -> pkg4
+  0x6C694665 | -> pkg4
+  0x0065 | -> pkg2
+  # +0x94: \0\0ExitProcess\0 (14B)
+  0 | -> pkg2
+  0x74697845 | -> pkg4
+  0x636F7250 | -> pkg4
+  0x00737365 | -> pkg4
+  # +0xA2: \0\0ReadFile\0\0 (12B)
+  0 | -> pkg2
+  0x64616552 | -> pkg4
+  0x656C6946 | -> pkg4
+  0 | -> pkg2
+  # +0xAE: kernel32.dll\0 (13B)
+  0x6E72656B | -> pkg4
+  0x32336C65 | -> pkg4
+  0x6C6C642E | -> pkg4
+  0 | -> pkg1
+  p_a | + 512 | -> pkg_zero_to
+  pkg_ptr | - 0x6A0000 > pkg_len
+]
+
+::write_android_so [
+  # Package .text+.rodata (0x5400C0..out_ptr) into Android 14-16 Bionic 16 KB ELF64 .so at 0x6A0000
+  out_ptr | - 0x5400C0 > s_len
+  # Compute layout offsets inside PT_LOAD[0]
+  0x120 > so_hash_off
+  # hash size = 8 + 4 + (sub_cnt + 1) * 4
+  sub_cnt | + 1 | * 4 | + 12 > tmp
+  so_hash_off | + tmp | + 7 | & -8 > so_sym_off
+  # dynsym size = (sub_cnt + 1) * 24
+  sub_cnt | + 1 | * 24 > tmp
+  so_sym_off | + tmp | + 7 | & -8 > so_str_off
+  # Compute dynstr total length: 12 ("\0libaxil.so\0") + sum(SUB_TAB[k].len + 1)
+  12 > so_dyn_len
+  0 > k
+  k | @ [ < sub_cnt :
+    k | * 32 | + 0x610008 | [8 | + 1 | + so_dyn_len > so_dyn_len
+    k | + 1 > k
+  ]
+  so_str_off | + so_dyn_len | + 15 | & -16 > so_txt_off
+  so_txt_off | + s_len > pe_txt_sz
+  # Align RW- PT_LOAD[1] to 16 KB (0x4000) for Android 15+
+  pe_txt_sz | + 16383 | & -16384 > so_rw_off
+  so_rw_off | + 128 > so_shstr_off
+  so_shstr_off | + 48 > so_sh_off
+
+  0x6A0000 > pkg_ptr
+  # ELF64 Header (64B): ET_DYN=3, EM_X86_64=0x3E, e_phnum=4, e_shentsize=64, e_shnum=7, e_shstrndx=6
+  0x464C457F | -> pkg4
+  0x00010102 | -> pkg4
+  0 | -> pkg8
+  0x003E0003 | -> pkg4
+  1 | -> pkg4
+  0 | -> pkg8
+  64 | -> pkg8
+  so_sh_off | -> pkg8
+  0 | -> pkg4
+  0x00380040 | -> pkg4
+  0x00400004 | -> pkg4
+  0x00060007 | -> pkg4
+
+  # PT_LOAD[0]: R-X (p_align=0x4000)
+  1 | -> pkg4
+  5 | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg8
+  0 | -> pkg8
+  pe_txt_sz | -> pkg8
+  pe_txt_sz | -> pkg8
+  0x4000 | -> pkg8
+
+  # PT_LOAD[1]: RW- (p_align=0x4000, .dynamic + 2 MB .bss)
+  1 | -> pkg4
+  6 | -> pkg4
+  so_rw_off | -> pkg8
+  so_rw_off | -> pkg8
+  so_rw_off | -> pkg8
+  128 | -> pkg8
+  0x204000 | -> pkg8
+  0x4000 | -> pkg8
+
+  # PT_DYNAMIC (RW-)
+  2 | -> pkg4
+  6 | -> pkg4
+  so_rw_off | -> pkg8
+  so_rw_off | -> pkg8
+  so_rw_off | -> pkg8
+  128 | -> pkg8
+  128 | -> pkg8
+  8 | -> pkg8
+
+  # PT_GNU_STACK (RW-, non-executable)
+  0x6474E551 | -> pkg4
+  6 | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg8
+  0 | -> pkg8
+  0 | -> pkg8
+  0 | -> pkg8
+  16 | -> pkg8
+
+  # .hash (nbucket=1, nchain=sub_cnt+1; buckets[0]=sub_cnt; chains[k]=k-1)
+  0x6A0000 | + so_hash_off | -> pkg_zero_to
+  1 | -> pkg4
+  sub_cnt | + 1 | -> pkg4
+  sub_cnt | -> pkg4
+  0 | -> pkg4
+  1 > k
+  k | @ [ <= sub_cnt :
+    k | - 1 | -> pkg4
+    k | + 1 > k
+  ]
+
+  # .dynsym (STN_UNDEF + sub_cnt global STT_FUNC symbols)
+  0x6A0000 | + so_sym_off | -> pkg_zero_to
+  0 | -> pkg8
+  0 | -> pkg8
+  0 | -> pkg8
+  12 > p_a
+  0 > k
+  k | @ [ < sub_cnt :
+    p_a | -> pkg4
+    0x12 | -> pkg1
+    0 | -> pkg1
+    4 | -> pkg2
+    k | * 8 | + 0x698000 | [8 | + so_txt_off | -> pkg8
+    16 | -> pkg8
+    k | * 32 | + 0x610008 | [8 | + 1 | + p_a > p_a
+    k | + 1 > k
+  ]
+
+  # .dynstr ("\0libaxil.so\0" + each sub name + "\0")
+  0x6A0000 | + so_str_off | -> pkg_zero_to
+  0 | -> pkg1
+  0x6162696C | -> pkg4
+  0x2E6C6978 | -> pkg4
+  0x006F73 | -> pkg2
+  0 | -> pkg1
+  0 > k
+  k | @ [ < sub_cnt :
+    k | * 32 | + 0x610000 | [8 > p_a
+    k | * 32 | + 0x610008 | [8 > tmp2
+    0 > j
+    j | @ [ < tmp2 :
+      p_a | + j | [1 | -> pkg1
+      j | + 1 > j
+    ]
+    0 | -> pkg1
+    k | + 1 > k
+  ]
+
+  # .text + .rodata
+  0x6A0000 | + so_txt_off | -> pkg_zero_to
+  0 > k
+  k | @ [ < s_len :
+    0x5400C0 | + k | [1 | -> pkg1
+    k | + 1 > k
+  ]
+
+  # .dynamic at 16 KB boundary (8 entries = 128B)
+  0x6A0000 | + so_rw_off | -> pkg_zero_to
+  14 | -> pkg8
+  1 | -> pkg8
+  4 | -> pkg8
+  so_hash_off | -> pkg8
+  5 | -> pkg8
+  so_str_off | -> pkg8
+  6 | -> pkg8
+  so_sym_off | -> pkg8
+  10 | -> pkg8
+  so_dyn_len | -> pkg8
+  11 | -> pkg8
+  24 | -> pkg8
+  0x6FFFFFFB | -> pkg8
+  0 | -> pkg8
+  0 | -> pkg8
+  0 | -> pkg8
+
+  # .shstrtab (48 bytes): \0.hash\0.dynsym\0.dynstr\0.text\0.dynamic\0.shstrtab\0
+  0 | -> pkg1
+  0x7361682E | -> pkg4
+  0x0068 | -> pkg2
+  0x6E79642E | -> pkg4
+  0x006D7973 | -> pkg4
+  0x6E79642E | -> pkg4
+  0x00727473 | -> pkg4
+  0x7865742E | -> pkg4
+  0x0074 | -> pkg2
+  0x6E79642E | -> pkg4
+  0x63696D61 | -> pkg4
+  0 | -> pkg1
+  0x7368732E | -> pkg4
+  0x61747274 | -> pkg4
+  0x0062 | -> pkg2
+
+  # 7-Entry ELF64 Section Header Table (7 * 64 = 448 bytes)
+  # [0] SHT_NULL
+  0x6A0000 | + so_sh_off | + 64 | -> pkg_zero_to
+  # [1] .hash
+  1 | -> pkg4
+  5 | -> pkg4
+  2 | -> pkg8
+  so_hash_off | -> pkg8
+  so_hash_off | -> pkg8
+  sub_cnt | + 1 | * 4 | + 12 | -> pkg8
+  2 | -> pkg4
+  0 | -> pkg4
+  8 | -> pkg8
+  4 | -> pkg8
+  # [2] .dynsym
+  7 | -> pkg4
+  11 | -> pkg4
+  2 | -> pkg8
+  so_sym_off | -> pkg8
+  so_sym_off | -> pkg8
+  sub_cnt | + 1 | * 24 | -> pkg8
+  3 | -> pkg4
+  1 | -> pkg4
+  8 | -> pkg8
+  24 | -> pkg8
+  # [3] .dynstr
+  15 | -> pkg4
+  3 | -> pkg4
+  2 | -> pkg8
+  so_str_off | -> pkg8
+  so_str_off | -> pkg8
+  so_dyn_len | -> pkg8
+  0 | -> pkg4
+  0 | -> pkg4
+  1 | -> pkg8
+  0 | -> pkg8
+  # [4] .text
+  23 | -> pkg4
+  1 | -> pkg4
+  6 | -> pkg8
+  so_txt_off | -> pkg8
+  so_txt_off | -> pkg8
+  s_len | -> pkg8
+  0 | -> pkg4
+  0 | -> pkg4
+  16 | -> pkg8
+  0 | -> pkg8
+  # [5] .dynamic
+  29 | -> pkg4
+  6 | -> pkg4
+  3 | -> pkg8
+  so_rw_off | -> pkg8
+  so_rw_off | -> pkg8
+  128 | -> pkg8
+  3 | -> pkg4
+  0 | -> pkg4
+  8 | -> pkg8
+  16 | -> pkg8
+  # [6] .shstrtab
+  38 | -> pkg4
+  3 | -> pkg4
+  0 | -> pkg8
+  0 | -> pkg8
+  so_shstr_off | -> pkg8
+  48 | -> pkg8
+  0 | -> pkg4
+  0 | -> pkg4
+  1 | -> pkg8
+  0 | -> pkg8
+  pkg_ptr | - 0x6A0000 > pkg_len
+]
+
+# ============================================================================
 # Main Driver
 # ============================================================================
 
@@ -3090,7 +3852,51 @@
 ]
 
 ::check_out_o [
-  arg2 | + 1 | [1 | ? [ == 111 : arg3 > p_b | 0 ]
+  arg2 | + 1 | [1 | ? [ == 111 : arg3 > out_path | 0 ]
+]
+
+::detect_out_mode [
+  # Auto-detect target from output filename extension: .exe -> 1 (Win64 PE), .so -> 2 (Android ELF64 .so)
+  0 > out_mode
+  0 > k
+  out_path | + k | [1 | @ [ != 0 :
+    k | + 1 > k
+    out_path | + k | [1
+  ]
+  k | ? [ >= 4 : -> check_ext_exe | 0 ]
+  out_mode | ? [ == 0 : -> check_ext_so_len | 0 ]
+]
+
+::check_ext_exe [
+  out_path | + k | - 4 | [1 | ? [ == 46 : -> check_ext_e2 | 0 ]
+]
+
+::check_ext_e2 [
+  out_path | + k | - 3 | [1 | ? [ == 101 : -> check_ext_e3 | 0 ]
+]
+
+::check_ext_e3 [
+  out_path | + k | - 2 | [1 | ? [ == 120 : -> check_ext_e4 | 0 ]
+]
+
+::check_ext_e4 [
+  out_path | + k | - 1 | [1 | ? [ == 101 : 1 > out_mode | 0 ]
+]
+
+::check_ext_so_len [
+  k | ? [ >= 3 : -> check_ext_so1 | 0 ]
+]
+
+::check_ext_so1 [
+  out_path | + k | - 3 | [1 | ? [ == 46 : -> check_ext_so2 | 0 ]
+]
+
+::check_ext_so2 [
+  out_path | + k | - 2 | [1 | ? [ == 115 : -> check_ext_so3 | 0 ]
+]
+
+::check_ext_so3 [
+  out_path | + k | - 1 | [1 | ? [ == 111 : 2 > out_mode | 0 ]
 ]
 
 ::open_default_out [
@@ -3098,11 +3904,39 @@
 ]
 
 ::open_custom_out [
-  257 | $$ (-100, p_b, 577, 493) > k
+  257 | $$ (-100, out_path, 577, 493) > k
 ]
 
-# 1. Check CLI arguments
-argc | ? [ < 2 : "Usage: axilc <input.axil> [-o <output>]\n" | !$ | 0 ]
+::finish_elf [
+  -> write_elf_header
+  out_path | ? [ == 0 : -> open_default_out | -> open_custom_out ]
+  k | ? [ < 0 : "Error: cannot open output file\n" | !$ | 0 ]
+  out_ptr | - 0x540000 > s_len
+  1 | $$ (k, 0x540000, s_len, 0)
+  3 | $$ (k, 0, 0, 0)
+]
+
+::finish_pe [
+  -> write_pe_image
+  -> open_custom_out
+  k | ? [ < 0 : "Error: cannot open output file\n" | !$ | 0 ]
+  1 | $$ (k, 0x6A0000, pkg_len, 0)
+  3 | $$ (k, 0, 0, 0)
+]
+
+::finish_so [
+  -> write_android_so
+  -> open_custom_out
+  k | ? [ < 0 : "Error: cannot open output file\n" | !$ | 0 ]
+  1 | $$ (k, 0x6A0000, pkg_len, 0)
+  3 | $$ (k, 0, 0, 0)
+]
+
+# 1. Check CLI arguments & detect output target (.exe / .so / ELF64)
+argc | ? [ < 2 : "Usage: axilc <input.axil> [-o <output[.exe|.so]>]\n" | !$ | 0 ]
+0 > out_path
+argc | ? [ >= 4 : -> check_out_arg | 0 ]
+out_path | ? [ != 0 : -> detect_out_mode | 0 ]
 
 # 2. Read input .axil file into SRC_BUF (0x500000)
 257 | $$ (-100, arg1, 0, 0) > k
@@ -3120,17 +3954,13 @@ k | ? [ < 0 : "Error: cannot open input file\n" | !$ | 0 ]
 -> compile_block_body
 -> emit_epilogue
 need_print_int | ? [ == 1 : -> emit_print_int | 0 ]
+out_mode | ? [ == 1 : -> emit_win_syscall | 0 ]
 
-# 5. Resolve fixups, append .rodata, write ELF64 headers
+# 5. Resolve fixups, append .rodata, package & write output binary
 -> resolve_fixups
 -> append_rodata
--> write_elf_header
-
-# 6. Write output ELF64 binary (default "a.out" or -o <arg3>)
-0 > p_b
-argc | ? [ >= 4 : -> check_out_arg | 0 ]
-p_b | ? [ == 0 : -> open_default_out | -> open_custom_out ]
-k | ? [ < 0 : "Error: cannot open output file\n" | !$ | 0 ]
-out_ptr | - 0x540000 > s_len
-1 | $$ (k, 0x540000, s_len, 0)
-3 | $$ (k, 0, 0, 0)
+out_mode | ? [
+  1 : -> finish_pe
+  2 : -> finish_so
+  _ : -> finish_elf
+]
