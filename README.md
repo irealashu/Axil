@@ -2,14 +2,14 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v3.2.0](https://img.shields.io/badge/Version-v3.2.0%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Version: v3.3.0](https://img.shields.io/badge/Version-v3.3.0%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
 [![Targets: ELF64 | PE32+ | Mach-O | WASM](https://img.shields.io/badge/Targets-ELF64%20%7C%20PE32%2B%20%7C%20Mach--O%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
 [![Syscalls: Direct 0F 05](https://img.shields.io/badge/Syscalls-Direct%200F%2005-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
 
 **Axil** is a self-hosting, keyword-free, stream-directional systems programming language and toolchain that compiles directly into standalone Linux x86-64 ELF64 executables with zero external dependencies — no GCC, no Clang, no LLVM, and no libc.
 
-As of **v3.2.0**, `axil-lang/src/` is **100% pure Axil** (`axilc.axil` only, with Stage 0 Python seed isolated in `axil-lang/bootstrap/`). The standalone **zero-Python `axilc.exe` (`59.9 KB`)** directly compiles `.axil` source to **Linux W^X ELF64**, **Windows PE32+ `.exe` & `.dll`**, and **Android 14–16 Bionic `.so`**, alongside native zero-Python **`axilfmt.exe` (`3.1 KB`)** and **`axillint.exe` (`3.6 KB`)** and full 11-target support (**`--target android-dex`** native Dalvik `classes.dex`, zero-Gradle 16 KB-aligned `axilpkg pack-apk`, `android-arm64-so` with ARM64 `x19–x25` regalloc + `f64`/NEON SIMD + full `JNIEnv*` bridge, `darwin-arm64`/`darwin-x86_64` Mach-O, `wasm32`) — backed by **87/87 automated tests**, a reproducible **3-stage bootstrap fixed point** (`stage2 == stage3`), and verified **1.03×–6.93× speedups over Rust 1.101.0 (`rustc -O`)** across all 6 compute fronts.
+As of **v3.3.0**, `axil-lang/src/` is **100% pure Axil** (`axilc.axil` only, with Stage 0 Python seed isolated in `axil-lang/bootstrap/`). The standalone **zero-Python `axilc.exe` (`68.6 KB`)** directly compiles `.axil` source to **Linux W^X ELF64**, **Windows PE32+ `.exe` & `.dll`**, and **Android 14–16 Bionic `arm64-v8a` & `x86_64` `.so`** (with `--target android-arm64-so`, `--android-pkg` JNI mangling, and `blr x16` IP0 FFI), alongside native zero-Python **`axilfmt.exe` (`3.1 KB`)** and **`axillint.exe` (`3.6 KB`)** and full 11-target support (**`--target android-dex`** native Dalvik `classes.dex`, zero-Gradle 16 KB-aligned `axilpkg pack-apk`, `darwin-arm64`/`darwin-x86_64` Mach-O, `wasm32`) — backed by **89/89 automated tests**, a reproducible **3-stage bootstrap fixed point** (`stage2 == stage3`), and verified **1.03×–6.93× speedups over Rust 1.101.0 (`rustc -O`)** across all 6 compute fronts + **22.3× faster compile latency**.
 
 ---
 

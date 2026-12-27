@@ -10,9 +10,9 @@ export interface PageSeoMeta {
 
 export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
   home: {
-    title: 'Axil v3.2.0 — Self-Hosting Stream Language for Linux, Windows, Android, macOS & WASM',
+    title: 'Axil v3.3.0 — Zero-Python Self-Hosting Language for Linux, Windows, Android, macOS & WASM',
     description:
-      '100% pure-Axil compiler src/ with zero-Python axilc.exe (.exe, .dll, Android .so, ELF64), axilfmt.exe, axillint.exe, Dalvik classes.dex, and 11 targets — up to 6.93× faster than Rust -O and 22.3× faster compile latency.',
+      '100% pure-Axil compiler src/ with zero-Python axilc.exe (arm64-v8a & x86_64 Android .so + --android-pkg, Windows .exe & .dll, ELF64), axilfmt.exe, axillint.exe, and Dalvik classes.dex — up to 6.93× faster than Rust -O.',
     breadcrumbName: 'Home',
     hashPath: ''
   },
@@ -31,16 +31,16 @@ export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
     hashPath: '#/docs'
   },
   toolkit: {
-    title: 'Axil Toolkit — v3.2.0 Zero-Python Compiler (.exe/.dll/.so), axilfmt.exe & axillint.exe',
+    title: 'Axil Toolkit — v3.3.0 Zero-Python Compiler (ARM64/x64 .so, .exe, .dll), axilfmt.exe & axillint.exe',
     description:
-      'Use standalone 59.9 KB zero-Python axilc.exe to emit Linux ELF64, Windows .exe & .dll, and Android 14–16 Bionic .so, plus native axilfmt.exe, axillint.exe, Dalvik classes.dex, direct 16 KB-aligned pack-apk, and 87 automated tests.',
+      'Use standalone 68.6 KB zero-Python axilc.exe to emit Android 14–16 arm64-v8a & x86_64 .so with --android-pkg JNI mangling, Windows .exe & .dll, and Linux ELF64, plus axilfmt.exe, axillint.exe, and 89 automated tests.',
     breadcrumbName: 'Toolkit',
     hashPath: '#/toolkit'
   },
   'whats-new': {
-    title: 'Axil Changelog — v3.2.0, v3.1.0, v3.0, v2.0, v1.3, v1.2, v1.1 & v1.0',
+    title: 'Axil Changelog — v3.3.0, v3.2.0, v3.1.0, v3.0, v2.0, v1.3, v1.2, v1.1 & v1.0',
     description:
-      'Explore Axil compiler milestones across v3.2.0 (100% pure-Axil src/, native axilc.exe .dll emitter, zero-Python axilfmt.exe & axillint.exe, 87/87 tests), v3.1.0, v3.0, v2.0, v1.3, v1.2, v1.1, and v1.0.',
+      'Explore Axil compiler milestones across v3.3.0 (zero-Python android-arm64-so + --android-pkg in axilc.exe, blr x16 IP0 FFI fix, 89/89 tests), v3.2.0, v3.1.0, v3.0, v2.0, v1.3, v1.2, v1.1, and v1.0.',
     breadcrumbName: 'Changelog',
     hashPath: '#/whats-new'
   }

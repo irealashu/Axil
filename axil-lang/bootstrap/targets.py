@@ -3527,10 +3527,10 @@ def _compile_android_arm64_code(tokens, param_map=None, sig_map=None, android_pk
     def emit_arm64_syscall_or_ffi(s_args):
         if last_int_const[0] == 302 and len(s_args) >= 1:
             # Direct AAPCS64 indirect C ABI / JNI vtable / dlopen-dlsym FFI call: `302 | $$ (fn_ptr, a1..a8)`
-            emit_load_reg(9, s_args[0])  # x9 = fn_ptr (caller-saved scratch)
+            emit_load_reg(16, s_args[0])  # x16 (IP0) = fn_ptr (never clobbered by emit_load_reg's x9 addr scratch)
             for aidx, at in enumerate(s_args[1:9]):
                 emit_load_reg(aidx, at)  # x0..x7
-            code.extend(struct.pack('<I', 0xD63F0120))  # blr x9
+            code.extend(struct.pack('<I', 0xD63F0200))  # blr x16
         else:
             # Android ARM64 raw Linux syscall: x8=num (current x0), x0..x5=args, svc #0
             code.extend(struct.pack('<I', 0xAA0003E8))  # mov x8, x0

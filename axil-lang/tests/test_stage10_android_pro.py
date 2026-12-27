@@ -4,7 +4,7 @@ Tests all 5 real-world Android upgrades:
   1. Bionic ELF64 section headers (e_shentsize=64, 7 sections: .hash/.dynsym/.dynstr/.text/.dynamic/.shstrtab)
   2. ARM64 x19-x25 register allocator + per-subroutine local variable scoping + constant folding
   3. Hardware IEEE-754 f64 (+f/-f/*f//f) + ARM64 NEON SIMD ([16/]16, [32/]32, +v, +vf)
-  4. Raw JNIEnv* passthrough (::fn(env, obj, ...)) + JNI vtable / dlopen-dlsym indirect FFI (302 -> blr x9 / call r10)
+  4. Raw JNIEnv* passthrough (::fn(env, obj, ...)) + JNI vtable / dlopen-dlsym indirect FFI (302 -> blr x16 / call r10)
   5. First-class Gradle `compileAxilNative` task + `axilpkg gen-kotlin` auto-generated Kotlin ByteBuffer/ByteArray/String bridge
 """
 import os
@@ -131,8 +131,8 @@ class TestAndroidProUpgrades(unittest.TestCase):
                 info = targets.validate_android_elf_so(data, arch=arch)
                 self.assertIn('Java_com_video_Engine_processDirectBuf', info['exports'])
                 if arch == 'arm64':
-                    # Verify indirect AAPCS64 call `blr x9` (0xD63F0120)
-                    self.assertIn(struct.pack('<I', 0xD63F0120), data)
+                    # Verify indirect AAPCS64 call `blr x16` (0xD63F0200) — IP0 is never clobbered by x9 addr scratch
+                    self.assertIn(struct.pack('<I', 0xD63F0200), data)
 
     def test_5_gradle_compileAxilNative_and_auto_kotlin_codegen(self):
         with tempfile.TemporaryDirectory() as td:

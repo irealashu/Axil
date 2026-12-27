@@ -5,8 +5,8 @@
 #
 # Memory Arena Layout (0x500000 - 0x6FFFFF, 2 MB zero-initialized .bss):
 #   0x500000 : SRC_BUF     (256 KB) Input .axil source text
-#   0x540000 : OUT_BUF     (256 KB) Output ELF64 binary (header=128B, .text at +128)
-#   0x580000 : TOK_BUF     (512 KB) Lexed token array (24B/tok: type, val, len)
+#   0x540000 : OUT_BUF     (128 KB) Output ELF64 binary (header=128B, .text at +128)
+#   0x560000 : TOK_BUF     (640 KB) Lexed token array (24B/tok: type, val, len)
 #   0x600000 : SYM_TAB     ( 64 KB) Symbol table (32B/sym: ptr, len, stk_off, type)
 #   0x610000 : SUB_TAB     ( 64 KB) Sub table    (32B/sub: ptr, len, code_off, defined)
 #   0x620000 : FIXUP_TAB   (256 KB) Fixup table  (24B/fix: patch_addr, kind, target)
@@ -60,6 +60,13 @@
 0 > saved_st
 0 > out_mode
 0 > out_path
+0 > in_path
+0 > android_pkg
+0 > target_arm64
+0 > a64_last_int
+0 > a64_rd
+0 > a64_val
+0 > a64_pidx
 0 > win_sys_off
 0 > pkg_ptr
 0 > pkg_len
@@ -139,7 +146,7 @@
 
 ::add_tok [
   # Adds token (t_type, t_val, t_len) to TOK_BUF
-  tok_cnt | * 24 | + 0x580000 > e_addr
+  tok_cnt | * 24 | + 0x560000 > e_addr
   t_type | ]8 e_addr
   e_addr | + 8 > e_addr
   t_val | ]8 e_addr
@@ -151,7 +158,7 @@
 
 ::load_tok [
   # Loads token at index RAX into t_type, t_val, t_len
-  * 24 | + 0x580000 > e_addr
+  * 24 | + 0x560000 > e_addr
   e_addr | [8 > t_type
   e_addr | + 8 | [8 > t_val
   e_addr | + 16 | [8 > t_len
@@ -344,7 +351,7 @@
 ]
 
 # ============================================================================
-# Lexer: scans SRC_BUF (0x500000..src_len) into TOK_BUF (0x580000)
+# Lexer: scans SRC_BUF (0x500000..src_len) into TOK_BUF (0x560000)
 # ============================================================================
 
 ::is_digit [
@@ -1424,7 +1431,7 @@
   0x56 | -> emit1
   0x41 | -> emit1
   0x57 | -> emit1
-  # mov rbp, rsp; sub rsp, 1024; mov rax, rdi
+  # mov rbp, rsp; sub rsp, 1024; mov rax, rdi (C ABI) or mov rax, rdx (JNI ABI)
   0x48 | -> emit1
   0x89 | -> emit1
   0xE5 | -> emit1
@@ -1434,7 +1441,7 @@
   1024 | -> emit4
   0x48 | -> emit1
   0x89 | -> emit1
-  0xF8 | -> emit1
+  android_pkg | ? [ != 0 : 0xD0 | 0xF8 ] | -> emit1
   # call sub_<k> (direct rel32 to SUB_TAB[k].code_off)
   0xE8 | -> emit1
   out_ptr > tmp
@@ -3676,6 +3683,85 @@
   pkg_ptr | - 0x6A0000 > pkg_len
 ]
 
+::calc_jni_name_len [
+  # Input: k = sub index. Output: tmp = byte length of exported symbol name (without NUL)
+  k | * 32 | + 0x610000 | [8 > p_a
+  k | * 32 | + 0x610008 | [8 > tmp2
+  android_pkg | ? [ == 0 : tmp2 > tmp | -> calc_jni_mangled_len ]
+]
+
+::inc_tmp2 [
+  tmp | + 2 > tmp
+]
+
+::inc_tmp1 [
+  tmp | + 1 > tmp
+]
+
+::calc_jni_mangled_len [
+  # 5 ("Java_") + strlen(android_pkg) + 1 ("_") + escaped_len(sub_name)
+  6 > tmp
+  0 > j
+  android_pkg | + j | [1 | @ [ != 0 :
+    tmp | + 1 > tmp
+    j | + 1 > j
+    android_pkg | + j | [1
+  ]
+  0 > j
+  j | @ [ < tmp2 :
+    p_a | + j | [1 | ? [ == 95 : -> inc_tmp2 | -> inc_tmp1 ]
+    j | + 1 > j
+  ]
+]
+
+::emit_jni_name [
+  # Input: k = sub index. Emits exported symbol name bytes (without NUL) via pkg1
+  k | * 32 | + 0x610000 | [8 > p_a
+  k | * 32 | + 0x610008 | [8 > tmp2
+  android_pkg | ? [ == 0 : -> emit_raw_sub_name | -> emit_mangled_sub_name ]
+]
+
+::emit_raw_sub_name [
+  0 > j
+  j | @ [ < tmp2 :
+    p_a | + j | [1 | -> pkg1
+    j | + 1 > j
+  ]
+]
+
+::emit_jni_dot [
+  95 | -> pkg1
+]
+
+::emit_mangled_sub_name [
+  # Emit "Java_"
+  74 | -> pkg1
+  97 | -> pkg1
+  118 | -> pkg1
+  97 | -> pkg1
+  95 | -> pkg1
+  # Emit android_pkg with '.' (46) -> '_' (95)
+  0 > j
+  android_pkg | + j | [1 | @ [ != 0 :
+    android_pkg | + j | [1 | ? [ == 46 : -> emit_jni_dot | -> pkg1 ]
+    j | + 1 > j
+    android_pkg | + j | [1
+  ]
+  # Emit "_"
+  95 | -> pkg1
+  # Emit sub_name with '_' (95) -> "_1"
+  0 > j
+  j | @ [ < tmp2 :
+    p_a | + j | [1 | ? [ == 95 : -> emit_jni_u1 | -> pkg1 ]
+    j | + 1 > j
+  ]
+]
+
+::emit_jni_u1 [
+  95 | -> pkg1
+  49 | -> pkg1
+]
+
 ::write_android_so [
   # Package .text+.rodata (0x5400C0..out_ptr) into Android 14-16 Bionic 16 KB ELF64 .so at 0x6A0000
   out_ptr | - 0x5400C0 > s_len
@@ -3687,11 +3773,12 @@
   # dynsym size = (sub_cnt + 1) * 24
   sub_cnt | + 1 | * 24 > tmp
   so_sym_off | + tmp | + 7 | & -8 > so_str_off
-  # Compute dynstr total length: 12 ("\0libaxil.so\0") + sum(SUB_TAB[k].len + 1)
+  # Compute dynstr total length: 12 ("\0libaxil.so\0") + sum(export_name_len + 1)
   12 > so_dyn_len
   0 > k
   k | @ [ < sub_cnt :
-    k | * 32 | + 0x610008 | [8 | + 1 | + so_dyn_len > so_dyn_len
+    -> calc_jni_name_len
+    tmp | + 1 | + so_dyn_len > so_dyn_len
     k | + 1 > k
   ]
   so_str_off | + so_dyn_len | + 15 | & -16 > so_txt_off
@@ -3702,11 +3789,11 @@
   so_shstr_off | + 48 > so_sh_off
 
   0x6A0000 > pkg_ptr
-  # ELF64 Header (64B): ET_DYN=3, EM_X86_64=0x3E, e_phnum=4, e_shentsize=64, e_shnum=7, e_shstrndx=6
+  # ELF64 Header (64B): ET_DYN=3, EM_AARCH64=0xB7 (out_mode==4) or EM_X86_64=0x3E, e_phnum=4, e_shentsize=64, e_shnum=7, e_shstrndx=6
   0x464C457F | -> pkg4
   0x00010102 | -> pkg4
   0 | -> pkg8
-  0x003E0003 | -> pkg4
+  out_mode | ? [ == 4 : 0x00B70003 | 0x003E0003 ] | -> pkg4
   1 | -> pkg4
   0 | -> pkg8
   64 | -> pkg8
@@ -3773,20 +3860,21 @@
   0 | -> pkg8
   0 | -> pkg8
   0 | -> pkg8
-  12 > p_a
+  12 > b_a
   0 > k
   k | @ [ < sub_cnt :
-    p_a | -> pkg4
+    b_a | -> pkg4
     0x12 | -> pkg1
     0 | -> pkg1
     4 | -> pkg2
     k | * 8 | + 0x698000 | [8 | + so_txt_off | -> pkg8
     16 | -> pkg8
-    k | * 32 | + 0x610008 | [8 | + 1 | + p_a > p_a
+    -> calc_jni_name_len
+    tmp | + 1 | + b_a > b_a
     k | + 1 > k
   ]
 
-  # .dynstr ("\0libaxil.so\0" + each sub name + "\0")
+  # .dynstr ("\0libaxil.so\0" + each exported symbol name + "\0")
   0x6A0000 | + so_str_off | -> pkg_zero_to
   0 | -> pkg1
   0x6162696C | -> pkg4
@@ -3795,13 +3883,7 @@
   0 | -> pkg1
   0 > k
   k | @ [ < sub_cnt :
-    k | * 32 | + 0x610000 | [8 > p_a
-    k | * 32 | + 0x610008 | [8 > tmp2
-    0 > j
-    j | @ [ < tmp2 :
-      p_a | + j | [1 | -> pkg1
-      j | + 1 > j
-    ]
+    -> emit_jni_name
     0 | -> pkg1
     k | + 1 > k
   ]
@@ -3923,16 +4005,631 @@
 ]
 
 # ============================================================================
-# Main Driver
+# Native AArch64 (ARM64) Code Generator for --target android-arm64-so (v3.3.0)
+# Uses AAPCS64: x0 = stream head, x1 = RHS, x9 = addr scratch, x16 (IP0) = FFI target (blr x16)
 # ============================================================================
 
-::check_out_arg [
-  # If argc >= 4 and arg2 == "-o", use arg3 as output path
-  arg2 | [1 | ? [ == 45 : -> check_out_o | 0 ]
+::a64_movk1 [
+  tmp | << 5 | || 0xF2A00000 | || a64_rd | -> emit4
 ]
 
-::check_out_o [
-  arg2 | + 1 | [1 | ? [ == 111 : arg3 > out_path | 0 ]
+::a64_movk2 [
+  tmp | << 5 | || 0xF2C00000 | || a64_rd | -> emit4
+]
+
+::a64_movk3 [
+  tmp | << 5 | || 0xF2E00000 | || a64_rd | -> emit4
+]
+
+::a64_mov_imm64 [
+  # Input: a64_rd = reg (0..30), a64_val = 64-bit integer
+  # MOVZ Xd, #(val & 0xFFFF)
+  a64_val | & 0xFFFF | << 5 | || 0xD2800000 | || a64_rd | -> emit4
+  a64_val | >> 16 | & 0xFFFF > tmp
+  tmp | ? [ != 0 : -> a64_movk1 | 0 ]
+  a64_val | >> 32 | & 0xFFFF > tmp
+  tmp | ? [ != 0 : -> a64_movk2 | 0 ]
+  a64_val | >> 48 | & 0xFFFF > tmp
+  tmp | ? [ != 0 : -> a64_movk3 | 0 ]
+]
+
+::a64_ldur_reg [
+  # Input: a64_rd = reg, e_off = positive stack offset from x29
+  e_off | ? [ <= 255 : -> a64_ldur_short | -> a64_ldur_long ]
+]
+
+::a64_ldur_short [
+  0 | - e_off | & 0x1FF | << 12 | || 0xF84003A0 | || a64_rd | -> emit4
+]
+
+::a64_ldur_long [
+  # Uses x9 as addr scratch (never touches x16/IP0)
+  a64_rd | -> push_pstk
+  9 > a64_rd
+  e_off > a64_val
+  -> a64_mov_imm64
+  # sub x9, x29, x9
+  0xCB0903A9 | -> emit4
+  -> pop_pstk > a64_rd
+  0xF9400120 | || a64_rd | -> emit4
+]
+
+::a64_stur_reg [
+  # Input: a64_rd = reg, e_off = positive stack offset from x29
+  e_off | ? [ <= 255 : -> a64_stur_short | -> a64_stur_long ]
+]
+
+::a64_stur_short [
+  0 | - e_off | & 0x1FF | << 12 | || 0xF80003A0 | || a64_rd | -> emit4
+]
+
+::a64_stur_long [
+  a64_rd | -> push_pstk
+  9 > a64_rd
+  e_off > a64_val
+  -> a64_mov_imm64
+  0xCB0903A9 | -> emit4
+  -> pop_pstk > a64_rd
+  0xF9000120 | || a64_rd | -> emit4
+]
+
+::a64_load_tok_to_rd [
+  # Loads current token (INT or IDENT) into register a64_rd
+  t_type | ? [
+    2 : -> a64_load_int_rd
+    4 : -> a64_load_ident_rd
+    _ : "Error: ARM64 expected int or ident\n" | !$
+  ]
+]
+
+::a64_load_int_rd [
+  t_val > a64_val
+  a64_rd | ? [ == 0 : t_val > a64_last_int | 0 ]
+  -> a64_mov_imm64
+]
+
+::a64_load_ident_rd [
+  t_val > s_ptr
+  t_len > s_len
+  -> find_sym
+  found_idx | ? [ == -1 : "Error: ARM64 undefined ident\n" | !$ | 0 ]
+  found_idx | * 32 | + 0x600010 | [8 > e_off
+  a64_rd | ? [ == 0 : -1 > a64_last_int | 0 ]
+  -> a64_ldur_reg
+]
+
+::a64_store_ident [
+  t_type | ? [ != 4 : "Error: ARM64 expected ident after >\n" | !$ | 0 ]
+  t_val > s_ptr
+  t_len > s_len
+  0 > stream_type
+  -> get_or_add_sym
+  found_idx | * 32 | + 0x600010 | [8 > e_off
+  0 > a64_rd
+  -> a64_stur_reg
+]
+
+::a64_binop [
+  t_val > op_val
+  -> next_tok
+  1 > a64_rd
+  -> a64_load_tok_to_rd
+  -1 > a64_last_int
+  op_val | ? [
+    1 : 0x8B010000 | -> emit4
+    2 : 0xCB010000 | -> emit4
+    3 : 0x9B017C00 | -> emit4
+    4 : 0x9AC10C00 | -> emit4
+    5 : -> a64_emit_mod
+    6 : 0x8A010000 | -> emit4
+    7 : 0xAA010000 | -> emit4
+    8 : 0xCA010000 | -> emit4
+    9 : 0x9AC12000 | -> emit4
+    10 : 0x9AC12800 | -> emit4
+    _ : "Error: ARM64 bad binop\n" | !$
+  ]
+]
+
+::a64_emit_mod [
+  # sdiv x2, x0, x1; msub x0, x2, x1, x0
+  0x9AC10C02 | -> emit4
+  0x9B018040 | -> emit4
+]
+
+::a64_mread [
+  -1 > a64_last_int
+  t_val | ? [
+    1 : 0x39400000 | -> emit4
+    4 : 0xB9400000 | -> emit4
+    8 : 0xF9400000 | -> emit4
+    _ : 0xF9400000 | -> emit4
+  ]
+]
+
+::a64_mwrite [
+  t_val > op_val
+  -> next_tok
+  1 > a64_rd
+  -> a64_load_tok_to_rd
+  -1 > a64_last_int
+  op_val | ? [
+    1 : 0x39000020 | -> emit4
+    4 : 0xB9000020 | -> emit4
+    8 : 0xF9000020 | -> emit4
+    _ : 0xF9000020 | -> emit4
+  ]
+]
+
+::a64_subcall [
+  -> next_tok
+  t_type | ? [ != 4 : "Error: ARM64 expected sub name after ->\n" | !$ | 0 ]
+  t_val > s_ptr
+  t_len > s_len
+  -> find_or_add_sub
+  -1 > a64_last_int
+  # Emit BL placeholder and record fixup kind=5 (ARM64 BL to sub_idx)
+  out_ptr > tmp
+  5 > tmp2
+  found_idx > tmp3
+  -> add_fixup
+  0xD503201F | -> emit4
+]
+
+::a64_syscall [
+  # Handles `302 | $$ (fn_ptr, a1..a8)` via x16 (IP0) + `blr x16` (0xD63F0200), or raw svc #0
+  -> next_tok
+  t_type | ? [ != 23 : "Error: expected '(' after $$\n" | !$ | 0 ]
+  a64_last_int | ? [ == 302 : -> a64_ffi_302 | -> a64_raw_svc ]
+]
+
+::a64_ffi_302 [
+  # First arg -> x16 (IP0 — never clobbered by x9 address scratch!)
+  -> next_tok
+  16 > a64_rd
+  -> a64_load_tok_to_rd
+  0 > a64_pidx
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> next_tok
+    t_type | ? [
+      24 : 0 > tmp
+      25 : -> a64_ffi_load_arg
+      _ : "Error: ARM64 FFI bad arg sep\n" | !$
+    ]
+    tmp
+  ]
+  # blr x16 (0xD63F0200)
+  0xD63F0200 | -> emit4
+  -1 > a64_last_int
+]
+
+::a64_ffi_load_arg [
+  -> next_tok
+  a64_pidx > a64_rd
+  -> a64_load_tok_to_rd
+  a64_pidx | + 1 > a64_pidx
+  1 > tmp
+]
+
+::a64_raw_svc [
+  # mov x8, x0
+  0xAA0003E8 | -> emit4
+  0 > a64_pidx
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> next_tok
+    t_type | ? [
+      24 : 0 > tmp
+      25 : 1 > tmp
+      _ : -> a64_svc_load_arg
+    ]
+    tmp
+  ]
+  # svc #0
+  0xD4000001 | -> emit4
+  -1 > a64_last_int
+]
+
+::a64_svc_load_arg [
+  a64_pidx > a64_rd
+  -> a64_load_tok_to_rd
+  a64_pidx | + 1 > a64_pidx
+  1 > tmp
+]
+
+::a64_cmp_to_cond [
+  # Input: op_val (1=<, 2=<=, 3=>, 4=>=, 5===, 6=!=). Output: tmp = AArch64 cond code (0..13)
+  op_val | ? [
+    1 : 11 > tmp
+    2 : 13 > tmp
+    3 : 12 > tmp
+    4 : 10 > tmp
+    5 : 0 > tmp
+    6 : 1 > tmp
+    _ : 0 > tmp
+  ]
+]
+
+::a64_patch_bcond [
+  # Patches B.cond at tmp (addr) with cond in tmp3 to jump to tmp2 (target addr)
+  tmp2 | - tmp | >> 2 | & 0x7FFFF | << 5 | || 0x54000000 | || tmp3 | ]4 tmp
+]
+
+::a64_patch_b [
+  # Patches unconditional B at tmp (addr) to jump to tmp2 (target addr)
+  tmp2 | - tmp | >> 2 | & 0x3FFFFFF | || 0x14000000 | ]4 tmp
+]
+
+::a64_compile_branch [
+  # ? [ cmp val : true_arm | false_arm ]
+  -> next_tok
+  t_type | ? [ != 20 : "Error: ARM64 expected '[' after ?\n" | !$ | 0 ]
+  -> next_tok
+  t_val > op_val
+  -> next_tok
+  1 > a64_rd
+  -> a64_load_tok_to_rd
+  # cmp x0, x1
+  0xEB01001F | -> emit4
+  -> next_tok
+  t_type | ? [ != 22 : "Error: ARM64 expected ':' in ?\n" | !$ | 0 ]
+  # Emit inverted B.cond -> false arm
+  -> a64_cmp_to_cond
+  tmp | ^ 1 > tmp3
+  out_ptr | -> push_pstk
+  tmp3 | -> push_pstk
+  0xD503201F | -> emit4
+  # Compile true arm until top-level '|' (5) or ']' (21)
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      5 : 0 > tmp
+      21 : 0 > tmp
+      99 : 0 > tmp
+      _ : -> a64_stmt_tok
+    ]
+    tmp
+  ]
+  # Emit B -> end
+  out_ptr > p_a
+  0xD503201F | -> emit4
+  # Patch B.cond -> false arm (here)
+  -> pop_pstk > tmp3
+  -> pop_pstk > tmp
+  out_ptr > tmp2
+  -> a64_patch_bcond
+  p_a | -> push_pstk
+  # If '|', consume and compile false arm
+  -> peek_tok
+  t_type | ? [ == 5 : -> a64_branch_false | 0 ]
+  -> next_tok
+  # Patch B -> end (here)
+  -> pop_pstk > tmp
+  out_ptr > tmp2
+  -> a64_patch_b
+]
+
+::a64_branch_false [
+  -> next_tok
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      21 : 0 > tmp
+      99 : 0 > tmp
+      _ : -> a64_stmt_tok
+    ]
+    tmp
+  ]
+]
+
+::a64_compile_loop [
+  # @ [ cmp val : body ]
+  -> next_tok
+  t_type | ? [ != 20 : "Error: ARM64 expected '[' after @\n" | !$ | 0 ]
+  out_ptr | -> push_pstk
+  -> next_tok
+  t_val > op_val
+  -> next_tok
+  1 > a64_rd
+  -> a64_load_tok_to_rd
+  # cmp x0, x1
+  0xEB01001F | -> emit4
+  -> next_tok
+  t_type | ? [ != 22 : "Error: ARM64 expected ':' in @\n" | !$ | 0 ]
+  -> a64_cmp_to_cond
+  tmp | ^ 1 > tmp3
+  out_ptr | -> push_pstk
+  tmp3 | -> push_pstk
+  0xD503201F | -> emit4
+  # Compile loop body until ']'
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      21 : 0 > tmp
+      99 : 0 > tmp
+      _ : -> a64_stmt_tok
+    ]
+    tmp
+  ]
+  -> next_tok
+  # Pop exit patch & loop header
+  -> pop_pstk > tmp3
+  -> pop_pstk > p_a
+  -> pop_pstk > tmp2
+  # B back to loop header
+  out_ptr > tmp
+  0xD503201F | -> emit4
+  -> a64_patch_b
+  # Patch exit B.cond -> here
+  p_a > tmp
+  out_ptr > tmp2
+  -> a64_patch_bcond
+]
+
+::a64_stmt_tok [
+  -> next_tok
+  t_type | ? [
+    1 : 0
+    5 : 0
+    2 : -> a64_tok_int
+    4 : -> a64_tok_ident
+    6 : -> a64_tok_store
+    8 : -> a64_binop
+    10 : -> a64_mread
+    11 : -> a64_mwrite
+    15 : -> a64_syscall
+    17 : -> a64_subcall
+    18 : -> a64_compile_branch
+    19 : -> a64_compile_loop
+    _ : 0
+  ]
+  1 > tmp
+]
+
+::a64_tok_int [
+  0 > a64_rd
+  -> a64_load_int_rd
+]
+
+::a64_tok_ident [
+  0 > a64_rd
+  -> a64_load_ident_rd
+]
+
+::a64_tok_store [
+  -> next_tok
+  -> a64_store_ident
+]
+
+::a64_parse_params [
+  # Parses optional `(p0, p1, ...)` and stores AAPCS64/JNI arg regs into local slots
+  -> next_tok
+  0 > a64_pidx
+  0 > neg_flag
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> next_tok
+    t_type | ? [
+      24 : 0 > tmp
+      25 : 1 > tmp
+      4 : -> a64_bind_one_param
+      _ : 1 > tmp
+    ]
+    tmp
+  ]
+]
+
+::a64_chk_jni_shift [
+  neg_flag | ? [ == 0 : -> a64_add2_rd | 0 ]
+]
+
+::a64_add2_rd [
+  a64_rd | + 2 > a64_rd
+]
+
+::a64_bind_one_param [
+  # Check if first param is "env" (len==3, 'e','n','v') -> raw JNIEnv* passthrough (shift=0)
+  a64_pidx | ? [ == 0 : -> a64_chk_env_param | 0 ]
+  t_val > s_ptr
+  t_len > s_len
+  0 > stream_type
+  -> get_or_add_sym
+  found_idx | * 32 | + 0x600010 | [8 > e_off
+  # If android_pkg != 0 and not raw env, JNI shifts args by +2 (x2..x7)
+  a64_pidx > a64_rd
+  android_pkg | ? [ != 0 : -> a64_chk_jni_shift | 0 ]
+  -> a64_stur_reg
+  a64_pidx | + 1 > a64_pidx
+  1 > tmp
+]
+
+::a64_chk_env_param [
+  t_len | ? [ == 3 : -> a64_chk_env_e | 0 ]
+]
+
+::a64_chk_env_e [
+  t_val | [1 | ? [ == 101 : -> a64_chk_env_n | 0 ]
+]
+
+::a64_chk_env_n [
+  t_val | + 1 | [1 | ? [ == 110 : -> a64_chk_env_v | 0 ]
+]
+
+::a64_chk_env_v [
+  t_val | + 2 | [1 | ? [ == 118 : 1 > neg_flag | 0 ]
+]
+
+::a64_compile_subdef [
+  # :: name [(params)] [ body ]
+  -> next_tok
+  t_type | ? [ != 4 : "Error: ARM64 expected sub name after ::\n" | !$ | 0 ]
+  t_val > s_ptr
+  t_len > s_len
+  -> find_or_add_sub
+  # Record sub offset in SUB_TAB and in export table (0x698000 + found_idx*8)
+  out_ptr | - 0x5400C0 > tmp
+  found_idx | * 32 | + 0x610010 > e_addr
+  tmp | ]8 e_addr
+  e_addr | + 8 > e_addr
+  1 | ]8 e_addr
+  found_idx | * 8 | + 0x698000 > e_addr
+  tmp | ]8 e_addr
+
+  # AAPCS64 Prologue: stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #1024
+  0xA9BF7BFD | -> emit4
+  0x910003FD | -> emit4
+  0xD11003FF | -> emit4
+
+  # Optional (p0, p1, ...) parameter list
+  -> peek_tok
+  t_type | ? [ == 23 : -> a64_parse_params | -> a64_no_params ]
+
+  -> next_tok
+  t_type | ? [ != 20 : "Error: ARM64 expected '[' after ::name\n" | !$ | 0 ]
+  -1 > a64_last_int
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      21 : 0 > tmp
+      99 : 0 > tmp
+      _ : -> a64_stmt_tok
+    ]
+    tmp
+  ]
+  -> next_tok
+
+  # AAPCS64 Epilogue: mov sp, x29; ldp x29, x30, [sp], #16; ret
+  0x910003BF | -> emit4
+  0xA8C17BFD | -> emit4
+  0xD65F03C0 | -> emit4
+]
+
+::a64_emit_mov_x0_x2 [
+  0xAA0203E0 | -> emit4
+]
+
+::a64_no_params [
+  # If --android-pkg is set on a 1-arg stream-head sub, shift JNI arg0 (x2) -> x0
+  android_pkg | ? [ != 0 : -> a64_emit_mov_x0_x2 | 0 ]
+]
+
+::a64_resolve_fixups [
+  0 > k
+  k | @ [ < fix_cnt :
+    k | * 24 | + 0x620000 > e_addr
+    e_addr | [8 > tmp
+    e_addr | + 8 | [8 > tmp2
+    e_addr | + 16 | [8 > tmp3
+    tmp2 | ? [ == 5 : -> a64_res_bl | 0 ]
+    k | + 1 > k
+  ]
+]
+
+::a64_res_bl [
+  tmp3 | * 32 | + 0x610010 | [8 | + 0x5400C0 > p_a
+  p_a | - tmp | >> 2 | & 0x3FFFFFF | || 0x94000000 | ]4 tmp
+]
+
+::compile_arm64_so [
+  0 > tok_pos
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      99 : 0 > tmp
+      16 : -> a64_top_sub
+      _ : -> a64_top_skip
+    ]
+    tmp
+  ]
+  -> a64_resolve_fixups
+]
+
+::a64_top_sub [
+  -> next_tok
+  -> a64_compile_subdef
+  1 > tmp
+]
+
+::a64_top_skip [
+  -> next_tok
+  1 > tmp
+]
+
+# ============================================================================
+# Main Driver & Multi-Flag CLI Parser
+# ============================================================================
+
+::init_argv_slots [
+  # On Windows, _win_init_args already populated 0x69FE00[0..7].
+  # On Linux ELF64, 0x69FE08 is 0 -> seed slots 1..3 from arg1..arg3.
+  0x69FE08 | [8 | ? [ == 0 : -> seed_linux_argv | 0 ]
+]
+
+::seed_linux_argv [
+  arg1 | ]8 0x69FE08
+  arg2 | ]8 0x69FE10
+  arg3 | ]8 0x69FE18
+]
+
+::parse_cli_args [
+  -> init_argv_slots
+  1 > k
+  k | @ [ < argc :
+    k | ? [ < 8 : -> parse_one_cli_arg | argc > k ]
+  ]
+]
+
+::parse_one_cli_arg [
+  k | * 8 | + 0x69FE00 | [8 > p_a
+  p_a | [1 | ? [ == 45 : -> parse_cli_flag | -> parse_cli_input ]
+]
+
+::parse_cli_input [
+  in_path | ? [ == 0 : p_a > in_path | 0 ]
+  k | + 1 > k
+]
+
+::parse_cli_flag [
+  p_a | + 1 | [1 | ? [
+    111 : -> parse_flag_o
+    45 : -> parse_flag_long
+    _ : k | + 1 > k
+  ]
+]
+
+::parse_flag_o [
+  k | + 1 | * 8 | + 0x69FE00 | [8 > out_path
+  k | + 2 > k
+]
+
+::parse_flag_long [
+  # --target (t=116) or --android-pkg (a=97)
+  p_a | + 2 | [1 | ? [
+    116 : -> parse_flag_target
+    97 : -> parse_flag_apkg
+    _ : k | + 1 > k
+  ]
+]
+
+::parse_flag_apkg [
+  k | + 1 | * 8 | + 0x69FE00 | [8 > android_pkg
+  k | + 2 > k
+]
+
+::parse_flag_target [
+  k | + 1 | * 8 | + 0x69FE00 | [8 > p_b
+  # Check if target starts with "android-arm64" (p_b[0]=='a' (97) and p_b[8]=='a' (97))
+  p_b | [1 | ? [ == 97 : -> chk_target_arm64 | 0 ]
+  k | + 2 > k
+]
+
+::chk_target_arm64 [
+  p_b | + 8 | [1 | ? [ == 97 : 1 > target_arm64 | 0 ]
 ]
 
 ::sort_export_indices [
@@ -4322,14 +5019,34 @@
   3 | $$ (k, 0, 0, 0)
 ]
 
-# 1. Check CLI arguments & detect output target (.exe / .dll / .so / ELF64)
-argc | ? [ < 2 : "Usage: axilc <input.axil> [-o <output[.exe|.dll|.so]>]\n" | !$ | 0 ]
+::compile_x86_64_pipeline [
+  -> emit_prologue
+  0 > tok_pos
+  -> compile_block_body
+  -> emit_epilogue
+  need_print_int | ? [ == 1 : -> emit_print_int | 0 ]
+  out_mode | ? [
+    1 : -> emit_win_syscall
+    3 : -> emit_win_syscall
+    _ : 0
+  ]
+  -> resolve_fixups
+  -> append_rodata
+]
+
+# 1. Parse CLI arguments & detect output target (.exe / .dll / .so / android-arm64-so / ELF64)
+argc | ? [ < 2 : "Usage: axilc <input.axil> [-o <out>] [--target android-arm64-so] [--android-pkg <pkg.Cls>]\n" | !$ | 0 ]
+0 > in_path
 0 > out_path
-argc | ? [ >= 4 : -> check_out_arg | 0 ]
+0 > android_pkg
+0 > target_arm64
+-> parse_cli_args
+in_path | ? [ == 0 : arg1 > in_path | 0 ]
 out_path | ? [ != 0 : -> detect_out_mode | 0 ]
+target_arm64 | ? [ == 1 : 4 > out_mode | 0 ]
 
 # 2. Read input .axil file into SRC_BUF (0x500000)
-257 | $$ (-100, arg1, 0, 0) > k
+257 | $$ (-100, in_path, 0, 0) > k
 k | ? [ < 0 : "Error: cannot open input file\n" | !$ | 0 ]
 0 | $$ (k, 0x500000, 262144, 0) > src_len
 3 | $$ (k, 0, 0, 0)
@@ -4338,24 +5055,14 @@ k | ? [ < 0 : "Error: cannot open input file\n" | !$ | 0 ]
 -> init_builtin_syms
 -> lex_all
 
-# 4. Emit prologue, compile all statements, emit epilogue + helpers
--> emit_prologue
-0 > tok_pos
--> compile_block_body
--> emit_epilogue
-need_print_int | ? [ == 1 : -> emit_print_int | 0 ]
-out_mode | ? [
-  1 : -> emit_win_syscall
-  3 : -> emit_win_syscall
-  _ : 0
-]
+# 4. Compile for target architecture (ARM64 vs x86-64)
+out_mode | ? [ == 4 : -> compile_arm64_so | -> compile_x86_64_pipeline ]
 
-# 5. Resolve fixups, append .rodata, package & write output binary
--> resolve_fixups
--> append_rodata
+# 5. Package & write output binary
 out_mode | ? [
   1 : -> finish_pe
   2 : -> finish_so
   3 : -> finish_dll
+  4 : -> finish_so
   _ : -> finish_elf
 ]

@@ -27,7 +27,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
     { stage: 'v3.0 (Android Native)', suite: 'test_stage9_android.py', scope: 'NDK-free Android arm64-v8a & x86_64 16 KB-aligned ET_DYN .so + automatic JNI trampolines, arm64 PIE CLI, lib/android.axil, axilpkg Gradle+Kotlin scaffolder', count: '6 / 6', status: 'Pass' },
     { stage: 'v3.0 (Android 14–16 Pro)', suite: 'test_stage10_android_pro.py', scope: 'Bionic ELF64 section headers (e_shentsize=64), ARM64 x19–x25 regalloc + local scopes, f64 + NEON SIMD ([16/]16/+v/+vf), raw JNIEnv*/DirectBuffer FFI (blr x9), Gradle compileAxilNative + Kotlin codegen', count: '5 / 5', status: 'Pass' },
     { stage: 'v3.1.0 (Android DEX & ABI)', suite: 'test_stage12_android_dex_and_minimal.py', scope: 'Native Dalvik classes.dex (--target android-dex), full JNIEnv* + Logcat + fnv1a_lower/str_contains, negative literals, rodata dedup, f64 C/JNI params & returns, 0-arg subs, axilpkg gen-java / android-minimal / pack-apk', count: '5 / 5', status: 'Pass' },
-    { stage: 'v3.2.0 (Zero-Python Native)', suite: 'test_stage11_native_multitarget.py', scope: 'Pure-Axil axilc.exe directly emits working Windows PE32+ .exe & .dll (live ctypes), Android 14–16 Bionic .so, and W^X ELF64; zero-Python axilfmt.exe & axillint.exe; 100% pure-Axil src/ (Stage 0 isolated in bootstrap/)', count: '6 / 6', status: 'Pass' }
+    { stage: 'v3.3.0 (Zero-Python Native)', suite: 'test_stage11_native_multitarget.py', scope: 'Pure-Axil axilc.exe directly emits working Windows .exe & .dll (live ctypes), Android 14–16 arm64-v8a & x86_64 .so with --android-pkg JNI mangling & blr x16 IP0 FFI, and W^X ELF64; zero-Python axilfmt.exe & axillint.exe; 100% pure-Axil src/', count: '8 / 8', status: 'Pass' }
   ];
 
   return (
@@ -84,7 +84,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
       <div className="neu-raised rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between text-xs font-mono">
           <h2 className="text-[#16202e] font-semibold">Automated Test Suite (python -m unittest discover -s axil-lang/tests -v)</h2>
-          <span className="text-[#047857] font-semibold">87 / 87 passing</span>
+          <span className="text-[#047857] font-semibold">89 / 89 passing</span>
         </div>
 
         <div className="neu-inset rounded-xl overflow-x-auto">
@@ -120,26 +120,26 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <span className="text-[#047857] font-semibold">stage2 == stage3 (bit-for-bit)</span>
         </div>
         <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed space-y-1 overflow-x-auto">
-          <div><span className="text-sky-400">Stage 0 → Win64:</span> python axil-lang/bootstrap/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc.exe --target windows-x86_64-native <span className="text-slate-400">(59,904 B)</span></div>
-          <div><span className="text-sky-400">Stage 0 → ELF64:</span> python axil-lang/bootstrap/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(57,697 B, W^X)</span></div>
+          <div><span className="text-sky-400">Stage 0 → Win64:</span> python axil-lang/bootstrap/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc.exe --target windows-x86_64-native <span className="text-slate-400">(68,608 B)</span></div>
+          <div><span className="text-sky-400">Stage 0 → ELF64:</span> python axil-lang/bootstrap/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(66,050 B, W^X)</span></div>
           <div><span className="text-sky-400">Zero-Python Win:</span> ./axil-lang/bin/axilc.exe app.axil -o app.exe <span className="text-slate-400">(or -o lib.dll for native PE32+ DLL)</span></div>
-          <div><span className="text-sky-400">Zero-Python And:</span> ./axil-lang/bin/axilc.exe engine.axil -o libengine.so <span className="text-slate-400">(Android 14–16 Bionic .so)</span></div>
-          <div className="pt-1 text-emerald-300">Verified: stage2 == stage3 byte-for-byte fixed point · v3.2.0 (87/87 tests)</div>
+          <div><span className="text-sky-400">Zero-Python And:</span> ./axil-lang/bin/axilc.exe engine.axil --target android-arm64-so --android-pkg com.axil.Engine -o libengine.so <span className="text-slate-400">(arm64-v8a + JNI)</span></div>
+          <div className="pt-1 text-emerald-300">Verified: stage2 == stage3 byte-for-byte fixed point · v3.3.0 (89/89 tests)</div>
         </div>
       </div>
 
       {/* Layout & Flags */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="neu-raised rounded-2xl p-5 space-y-3">
-          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Directory Layout (v3.2.0)</h2>
+          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Directory Layout (v3.3.0)</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed overflow-x-auto">
             <pre className="m-0">{`axil-lang/
-├── src/axilc.axil     # 100% pure-Axil self-hosted compiler (ELF64, .exe, .dll, Android .so)
+├── src/axilc.axil     # 100% pure-Axil compiler (ELF64, .exe, .dll, arm64-v8a & x86_64 .so)
 ├── bootstrap/         # Stage 0 Python seed only (axilc.py, targets.py, elf64_run.py)
-├── bin/               # Zero-Python binaries: axilc.exe (59.9 KB), axilfmt.exe, axillint.exe
+├── bin/               # Zero-Python binaries: axilc.exe (68.6 KB), axilfmt.exe, axillint.exe
 ├── lib/std.axil       # Reclaiming heap, Vec, HashMap, Mutex, UTF-8, Winsock
 ├── lib/android.axil   # Android ARM64 syscalls, 28 JNIEnv* offsets, Logcat & FNV-1a
-├── tests/             # 87 automated tests (v3.2.0)
+├── tests/             # 89 automated tests (v3.3.0)
 ├── tools/             # axilfmt.axil, axillint.axil, axilpkg.py, axil_lsp.py
 ├── editors/vscode/    # VS Code TextMate syntax grammar
 ├── benchmarks/        # Reproducible benchmark harness

@@ -160,6 +160,70 @@ class TestNativeZeroPythonMultiTarget(unittest.TestCase):
         self.assertEqual(py_files, [], f"Found .py files in src/: {py_files}")
         self.assertEqual(entries, ['axilc.axil'])
 
+    @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(NATIVE_EXE), "Requires native Windows axilc.exe")
+    def test_7_native_axilc_exe_emits_android_arm64_so_with_jni_pkg_and_blr_x16(self):
+        import struct
+        src = (
+            '::fastAdd(a, b) [\n'
+            '  a | + b\n'
+            ']\n'
+            '::sumToN(n) [\n'
+            '  0 > acc\n'
+            '  n > i\n'
+            '  i | @ [ > 0 : acc | + i > acc | i | - 1 > i ]\n'
+            '  acc\n'
+            ']\n'
+            '::callVtable(env, obj, fn_ptr, arg) [\n'
+            '  302 | $$ (fn_ptr, env, arg)\n'
+            ']\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            src_path = os.path.join(td, 'arm_engine.axil')
+            so_path = os.path.join(td, 'libarm_engine.so')
+            with open(src_path, 'w', encoding='utf-8') as f:
+                f.write(src)
+            # Compile with pure-Axil axilc.exe (ZERO Python!)
+            c_res = subprocess.run(
+                [NATIVE_EXE, src_path, '--target', 'android-arm64-so', '--android-pkg', 'com.axil.Engine', '-o', so_path],
+                capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(c_res.returncode, 0, c_res.stderr + c_res.stdout)
+            with open(so_path, 'rb') as f:
+                so_bytes = f.read()
+            info = targets.validate_android_elf_so(so_bytes, arch='arm64')
+            self.assertEqual(info['page_align'], 0x4000)
+            self.assertEqual(info['sections'], ['', '.hash', '.dynsym', '.dynstr', '.text', '.dynamic', '.shstrtab'])
+            self.assertIn('Java_com_axil_Engine_fastAdd', info['exports'])
+            self.assertIn('Java_com_axil_Engine_sumToN', info['exports'])
+            self.assertIn('Java_com_axil_Engine_callVtable', info['exports'])
+            # Verify AAPCS64 blr x16 (0xD63F0200) — never clobbered by x9 address scratch
+            self.assertIn(struct.pack('<I', 0xD63F0200), so_bytes)
+            self.assertNotIn(struct.pack('<I', 0xD63F0120), so_bytes)
+
+    @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(NATIVE_EXE), "Requires native Windows axilc.exe")
+    def test_8_native_axilc_exe_emits_android_x86_64_so_with_jni_pkg(self):
+        src = (
+            '::double_it [ * 2 ]\n'
+            '::addTen [ + 10 ]\n'
+            '0\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            src_path = os.path.join(td, 'x64_engine.axil')
+            so_path = os.path.join(td, 'libx64_engine.so')
+            with open(src_path, 'w', encoding='utf-8') as f:
+                f.write(src)
+            c_res = subprocess.run(
+                [NATIVE_EXE, src_path, '--android-pkg', 'com.axil.Engine', '-o', so_path],
+                capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(c_res.returncode, 0, c_res.stderr + c_res.stdout)
+            with open(so_path, 'rb') as f:
+                so_bytes = f.read()
+            info = targets.validate_android_elf_so(so_bytes, arch='x86_64')
+            self.assertEqual(info['page_align'], 0x4000)
+            self.assertIn('Java_com_axil_Engine_double_1it', info['exports'])
+            self.assertIn('Java_com_axil_Engine_addTen', info['exports'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '3.3.0',
+      title: 'Zero-Python Android ARM64 (.so) + --android-pkg JNI Mangling in axilc.exe & blr x16 IP0 Fix',
+      items: [
+        'Added native AArch64 (EM_AARCH64) Android 14–16 Bionic 16 KB-aligned .so codegen (--target android-arm64-so) and --android-pkg <pkg.Class> JNI symbol mangling (Java_<pkg>_<fn> with _1 escaping, JNI arg shifting, and raw JNIEnv* env passthrough) directly into self-hosted axilc.axil -> axilc.exe (68.6 KB, zero Python).',
+        'Fixed ARM64 indirect FFI scratch register clobber (302 | $$): switched function pointer register from x9 to AAPCS64 IP0 x16 (blr x16, 0xD63F0200) in both bootstrap/targets.py and self-hosted axilc.axil so large stack-offset loads using x9 never clobber the FFI call target.',
+        'Expanded axilc.axil multi-flag CLI parser (supports -o, --target, --android-pkg in any order) and enlarged TOK_BUF to 640 KB (27,306 tokens), verifying 89/89 automated tests and bit-for-bit stage2 == stage3 bootstrap.'
+      ]
+    },
+    {
       version: '3.2.0',
       title: '100% Pure-Axil src/, Native axilc.exe .dll Emitter, & Zero-Python CLI Tools',
       items: [

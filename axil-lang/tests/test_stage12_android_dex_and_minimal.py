@@ -233,7 +233,7 @@ class TestAndroidDexAndMinimal(unittest.TestCase):
         dex_b, _ = targets.compile_android_dex(pre, android_pkg='com.axil.Abi', lib_name='abi')
         dinfo = targets.validate_dex(dex_b)
         self.assertIn('getVersion', dinfo['strings'])
-        self.assertEqual(axilc.VERSION, '3.2.0')
+        self.assertEqual(axilc.VERSION, '3.3.0')
 
 
 if __name__ == '__main__':
