@@ -3995,15 +3995,29 @@ def _jni_shorty(desc):
 
 def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_name='axil_engine'):
     """
-    Compiles `.axil` subroutine signatures directly into a Dalvik Executable (`classes.dex`,
-    magic `dex\\n035\\0`) containing the JNI bridge class with `<clinit>()` calling
-    `java.lang.System.loadLibrary(lib_name)` and `public static native` declarations.
+    Compiles `.axil` source directly into a Dalvik Executable (`classes.dex`, magic `dex\\n035\\0`)
+    with ZERO Java, ZERO Kotlin, and ZERO Android SDK.
+
+    - Always emits `<android_pkg>` with `<clinit>()` calling `System.loadLibrary(lib_name)` and
+      `public static native` declarations for all exported `::fn(...)` subroutines.
+    - When Android UI lifecycle hooks (`nativeOnCreate`, `nativeOnDestroy`, `nativeOnBack`) or
+      an `*Activity` class name are present, `<android_pkg>` automatically subclasses
+      `android.app.Activity` with real Dalvik bytecode for `<init>()`, `onCreate(Bundle)`,
+      `onDestroy()`, and `onBackPressed()` forwarding directly to native Axil `.so` code!
+    - When WebView hooks (`nativeShouldOverrideUrl`, `nativeOnPageFinished`) are present,
+      emits `<pkg>.AxilWebViewClient extends android.webkit.WebViewClient` in the same DEX.
+    - When WebChrome hooks (`nativeOnProgressChanged`, `nativeOnReceivedTitle`) are present,
+      emits `<pkg>.AxilWebChromeClient extends android.webkit.WebChromeClient` in the same DEX.
     """
     import re
     import zlib
     import hashlib
 
+    pkg_parts = android_pkg.split('.')
+    pkg_slash = '/'.join(pkg_parts[:-1]) if len(pkg_parts) > 1 else 'com/axil/app'
     cls_desc = 'L' + android_pkg.replace('.', '/') + ';'
+    wvc_desc = f'L{pkg_slash}/AxilWebViewClient;'
+    wcc_desc = f'L{pkg_slash}/AxilWebChromeClient;'
 
     # Collect subroutine signatures (preferring @axil_sig from preprocess_source, fallback to regex)
     sig_map = {}
@@ -4013,6 +4027,17 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
     for pm in re.finditer(r'#\s*@axil_params\s+([A-Za-z_][A-Za-z0-9_]*):([A-Za-z0-9_,]+)', source_code):
         param_names_map[pm.group(1)] = [p for p in pm.group(2).split(',') if p]
 
+    # Well-known Java-free UI hook JNI signatures (overriding default J params when defined in .axil)
+    UI_HOOK_SIGS = {
+        'nativeOnCreate': (['Landroid/app/Activity;', 'Landroid/os/Bundle;'], 'V'),
+        'nativeOnDestroy': (['Landroid/app/Activity;'], 'V'),
+        'nativeOnBack': (['Landroid/app/Activity;'], 'I'),
+        'nativeShouldOverrideUrl': (['Landroid/webkit/WebView;', 'Ljava/lang/String;'], 'Z'),
+        'nativeOnPageFinished': (['Landroid/webkit/WebView;', 'Ljava/lang/String;'], 'V'),
+        'nativeOnProgressChanged': (['Landroid/webkit/WebView;', 'I'], 'V'),
+        'nativeOnReceivedTitle': (['Landroid/webkit/WebView;', 'Ljava/lang/String;'], 'V'),
+    }
+
     native_methods = []  # list of (name, [jni_param_descs], jni_ret_desc)
     seen = set()
     for m in re.finditer(r'::([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(([^)]*)\))?\s*(?:->\s*([A-Za-z0-9_]+)\s*)?\[', source_code):
@@ -4020,7 +4045,9 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
         if fn.startswith('_') or fn in seen:
             continue
         seen.add(fn)
-        if fn in sig_map:
+        if fn in UI_HOOK_SIGS:
+            jni_params, jni_ret = UI_HOOK_SIGS[fn]
+        elif fn in sig_map:
             ptypes, rtype = sig_map[fn]
             pnames = param_names_map.get(fn, [])
             if pnames and pnames[0] == 'env':
@@ -4047,7 +4074,14 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
             jni_ret = 'J'
         native_methods.append((fn, jni_params, jni_ret))
 
-    # Build strings, types, protos, methods
+    has_activity = (
+        android_pkg.endswith('Activity')
+        or any(fn in seen for fn in ('nativeOnCreate', 'nativeOnDestroy', 'nativeOnBack'))
+    )
+    has_webview_client = any(fn in seen for fn in ('nativeShouldOverrideUrl', 'nativeOnPageFinished'))
+    has_webchrome_client = any(fn in seen for fn in ('nativeOnProgressChanged', 'nativeOnReceivedTitle'))
+
+    # Collect strings, types, protos, methods across all emitted classes
     strings = {
         cls_desc,
         'Ljava/lang/Object;',
@@ -4060,18 +4094,64 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
         lib_name,
     }
     types = {cls_desc, 'Ljava/lang/Object;', 'Ljava/lang/System;', 'Ljava/lang/String;', 'V'}
-    # protos: set of (ret_desc, tuple(param_descs), shorty)
     protos = {('V', (), 'V'), ('V', ('Ljava/lang/String;',), 'VL')}
-    for fn, jp, jr in native_methods:
-        strings.add(fn)
-        types.add(jr)
-        strings.add(jr)
-        for pd in jp:
+    method_tuples = [
+        ('Ljava/lang/System;', 'loadLibrary', ('V', ('Ljava/lang/String;',))),
+        (cls_desc, '<clinit>', ('V', ())),
+    ]
+
+    def _reg_proto(ret_d, param_ds):
+        types.add(ret_d)
+        strings.add(ret_d)
+        for pd in param_ds:
             types.add(pd)
             strings.add(pd)
-        shorty = _jni_shorty(jr) + ''.join(_jni_shorty(pd) for pd in jp)
+        shorty = _jni_shorty(ret_d) + ''.join(_jni_shorty(pd) for pd in param_ds)
         strings.add(shorty)
-        protos.add((jr, tuple(jp), shorty))
+        p = (ret_d, tuple(param_ds), shorty)
+        protos.add(p)
+        return (ret_d, tuple(param_ds))
+
+    def _reg_method(c_d, m_n, ret_d, param_ds):
+        types.add(c_d)
+        strings.add(c_d)
+        strings.add(m_n)
+        pk = _reg_proto(ret_d, param_ds)
+        mt = (c_d, m_n, pk)
+        method_tuples.append(mt)
+        return mt
+
+    for fn, jp, jr in native_methods:
+        _reg_method(cls_desc, fn, jr, jp)
+
+    if has_activity:
+        _reg_method('Landroid/app/Activity;', '<init>', 'V', ())
+        _reg_method(cls_desc, '<init>', 'V', ())
+        if 'nativeOnCreate' in seen:
+            _reg_method('Landroid/app/Activity;', 'onCreate', 'V', ('Landroid/os/Bundle;',))
+            _reg_method(cls_desc, 'onCreate', 'V', ('Landroid/os/Bundle;',))
+        if 'nativeOnDestroy' in seen:
+            _reg_method('Landroid/app/Activity;', 'onDestroy', 'V', ())
+            _reg_method(cls_desc, 'onDestroy', 'V', ())
+        if 'nativeOnBack' in seen:
+            _reg_method('Landroid/app/Activity;', 'onBackPressed', 'V', ())
+            _reg_method(cls_desc, 'onBackPressed', 'V', ())
+
+    if has_webview_client:
+        _reg_method('Landroid/webkit/WebViewClient;', '<init>', 'V', ())
+        _reg_method(wvc_desc, '<init>', 'V', ())
+        if 'nativeShouldOverrideUrl' in seen:
+            _reg_method(wvc_desc, 'shouldOverrideUrlLoading', 'Z', ('Landroid/webkit/WebView;', 'Ljava/lang/String;'))
+        if 'nativeOnPageFinished' in seen:
+            _reg_method(wvc_desc, 'onPageFinished', 'V', ('Landroid/webkit/WebView;', 'Ljava/lang/String;'))
+
+    if has_webchrome_client:
+        _reg_method('Landroid/webkit/WebChromeClient;', '<init>', 'V', ())
+        _reg_method(wcc_desc, '<init>', 'V', ())
+        if 'nativeOnProgressChanged' in seen:
+            _reg_method(wcc_desc, 'onProgressChanged', 'V', ('Landroid/webkit/WebView;', 'I'))
+        if 'nativeOnReceivedTitle' in seen:
+            _reg_method(wcc_desc, 'onReceivedTitle', 'V', ('Landroid/webkit/WebView;', 'Ljava/lang/String;'))
 
     sorted_strings = sorted(strings, key=lambda s: s.encode('utf-8'))
     str_idx = {s: i for i, s in enumerate(sorted_strings)}
@@ -4085,19 +4165,13 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
     )
     proto_idx = {(p[0], p[1]): i for i, p in enumerate(sorted_protos)}
 
-    # Methods: System.loadLibrary, <clinit>, plus all native methods
-    method_tuples = [
-        ('Ljava/lang/System;', 'loadLibrary', ('V', ('Ljava/lang/String;',))),
-        (cls_desc, '<clinit>', ('V', ())),
-    ]
-    for fn, jp, jr in native_methods:
-        method_tuples.append((cls_desc, fn, (jr, tuple(jp))))
-
     sorted_methods = sorted(
         set(method_tuples),
         key=lambda mt: (type_idx[mt[0]], str_idx[mt[1]], proto_idx[mt[2]])
     )
     method_idx = {mt: i for i, mt in enumerate(sorted_methods)}
+
+    class_count = 1 + (1 if has_webview_client else 0) + (1 if has_webchrome_client else 0)
 
     # Calculate header & ID table offsets
     HEADER_SIZE = 0x70
@@ -4106,7 +4180,7 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
     proto_ids_off = type_ids_off + len(sorted_types) * 4
     method_ids_off = proto_ids_off + len(sorted_protos) * 12
     class_defs_off = method_ids_off + len(sorted_methods) * 8
-    data_off = class_defs_off + 32  # 1 class_def (32 bytes)
+    data_off = class_defs_off + class_count * 32
 
     data_buf = bytearray()
 
@@ -4130,15 +4204,108 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
             for pd in p_descs:
                 data_buf.extend(struct.pack('<H', type_idx[pd]))
 
-    # 2. code_item for <clinit>() (4-byte aligned):
-    #    const-string v0, lib_name; invoke-static {v0}, System.loadLibrary; return-void
-    _align_data(4)
-    clinit_code_off = data_off + len(data_buf)
+    # 2. code_item section (4-byte aligned)
+    code_items_start = None
+    code_items_count = 0
+
+    def _emit_code_item(regs, ins_cnt, outs_cnt, insns_bytes):
+        nonlocal code_items_start, code_items_count
+        _align_data(4)
+        off = data_off + len(data_buf)
+        if code_items_start is None:
+            code_items_start = off
+        code_items_count += 1
+        data_buf.extend(struct.pack('<HHHHII', regs, ins_cnt, outs_cnt, 0, 0, len(insns_bytes) // 2))
+        data_buf.extend(insns_bytes)
+        return off
+
+    # <clinit>(): const-string v0, lib_name; invoke-static {v0}, System.loadLibrary; return-void
     lib_sidx = str_idx[lib_name]
     loadlib_midx = method_idx[('Ljava/lang/System;', 'loadLibrary', ('V', ('Ljava/lang/String;',)))]
-    insns = struct.pack('<HHHHHH', 0x001A, lib_sidx, 0x1071, loadlib_midx, 0x0000, 0x000E)
-    data_buf.extend(struct.pack('<HHHHII', 1, 0, 1, 0, 0, len(insns) // 2))
-    data_buf.extend(insns)
+    clinit_code_off = _emit_code_item(
+        1, 0, 1,
+        struct.pack('<HHHHHH', 0x001A, lib_sidx, 0x1071, loadlib_midx, 0x0000, 0x000E),
+    )
+
+    act_direct = [(method_idx[(cls_desc, '<clinit>', ('V', ()))], 0x10008, clinit_code_off)]
+    act_virtual = []
+
+    if has_activity:
+        super_init = method_idx[('Landroid/app/Activity;', '<init>', ('V', ()))]
+        init_off = _emit_code_item(1, 1, 1, struct.pack('<HHHH', 0x1070, super_init, 0x0000, 0x000E))
+        act_direct.append((method_idx[(cls_desc, '<init>', ('V', ()))], 0x10001, init_off))
+
+        if 'nativeOnCreate' in seen:
+            sup_oc = method_idx[('Landroid/app/Activity;', 'onCreate', ('V', ('Landroid/os/Bundle;',)))]
+            nat_oc = method_idx[(cls_desc, 'nativeOnCreate', ('V', ('Landroid/app/Activity;', 'Landroid/os/Bundle;')))]
+            oc_off = _emit_code_item(
+                2, 2, 2,
+                struct.pack('<HHHHHHH', 0x206F, sup_oc, 0x0010, 0x2071, nat_oc, 0x0010, 0x000E),
+            )
+            act_virtual.append((method_idx[(cls_desc, 'onCreate', ('V', ('Landroid/os/Bundle;',)))], 0x0004, oc_off))
+
+        if 'nativeOnDestroy' in seen:
+            nat_od = method_idx[(cls_desc, 'nativeOnDestroy', ('V', ('Landroid/app/Activity;',)))]
+            sup_od = method_idx[('Landroid/app/Activity;', 'onDestroy', ('V', ()))]
+            od_off = _emit_code_item(
+                1, 1, 1,
+                struct.pack('<HHHHHHH', 0x1071, nat_od, 0x0000, 0x106F, sup_od, 0x0000, 0x000E),
+            )
+            act_virtual.append((method_idx[(cls_desc, 'onDestroy', ('V', ()))], 0x0004, od_off))
+
+        if 'nativeOnBack' in seen:
+            nat_ob = method_idx[(cls_desc, 'nativeOnBack', ('I', ('Landroid/app/Activity;',)))]
+            sup_ob = method_idx[('Landroid/app/Activity;', 'onBackPressed', ('V', ()))]
+            # invoke-static {v1}, nativeOnBack; move-result v0; if-nez v0, +5; invoke-super {v1}, onBackPressed; return-void
+            ob_off = _emit_code_item(
+                2, 1, 1,
+                struct.pack('<HHHHHHHHHH', 0x1071, nat_ob, 0x0001, 0x000A, 0x0039, 0x0005, 0x106F, sup_ob, 0x0001, 0x000E),
+            )
+            act_virtual.append((method_idx[(cls_desc, 'onBackPressed', ('V', ()))], 0x0001, ob_off))
+
+    for fn, jp, jr in native_methods:
+        mid = method_idx[(cls_desc, fn, (jr, tuple(jp)))]
+        act_direct.append((mid, 0x0109, 0))  # ACC_PUBLIC | ACC_STATIC | ACC_NATIVE
+
+    wvc_direct, wvc_virtual = [], []
+    if has_webview_client:
+        sup_wvc = method_idx[('Landroid/webkit/WebViewClient;', '<init>', ('V', ()))]
+        wvc_init = _emit_code_item(1, 1, 1, struct.pack('<HHHH', 0x1070, sup_wvc, 0x0000, 0x000E))
+        wvc_direct.append((method_idx[(wvc_desc, '<init>', ('V', ()))], 0x10001, wvc_init))
+        if 'nativeShouldOverrideUrl' in seen:
+            nat_su = method_idx[(cls_desc, 'nativeShouldOverrideUrl', ('Z', ('Landroid/webkit/WebView;', 'Ljava/lang/String;')))]
+            su_off = _emit_code_item(
+                4, 3, 2,
+                struct.pack('<HHHHH', 0x2071, nat_su, 0x0032, 0x000A, 0x000F),
+            )
+            wvc_virtual.append((method_idx[(wvc_desc, 'shouldOverrideUrlLoading', ('Z', ('Landroid/webkit/WebView;', 'Ljava/lang/String;')))], 0x0001, su_off))
+        if 'nativeOnPageFinished' in seen:
+            nat_pf = method_idx[(cls_desc, 'nativeOnPageFinished', ('V', ('Landroid/webkit/WebView;', 'Ljava/lang/String;')))]
+            pf_off = _emit_code_item(
+                3, 3, 2,
+                struct.pack('<HHHH', 0x2071, nat_pf, 0x0021, 0x000E),
+            )
+            wvc_virtual.append((method_idx[(wvc_desc, 'onPageFinished', ('V', ('Landroid/webkit/WebView;', 'Ljava/lang/String;')))], 0x0001, pf_off))
+
+    wcc_direct, wcc_virtual = [], []
+    if has_webchrome_client:
+        sup_wcc = method_idx[('Landroid/webkit/WebChromeClient;', '<init>', ('V', ()))]
+        wcc_init = _emit_code_item(1, 1, 1, struct.pack('<HHHH', 0x1070, sup_wcc, 0x0000, 0x000E))
+        wcc_direct.append((method_idx[(wcc_desc, '<init>', ('V', ()))], 0x10001, wcc_init))
+        if 'nativeOnProgressChanged' in seen:
+            nat_pc = method_idx[(cls_desc, 'nativeOnProgressChanged', ('V', ('Landroid/webkit/WebView;', 'I')))]
+            pc_off = _emit_code_item(
+                3, 3, 2,
+                struct.pack('<HHHH', 0x2071, nat_pc, 0x0021, 0x000E),
+            )
+            wcc_virtual.append((method_idx[(wcc_desc, 'onProgressChanged', ('V', ('Landroid/webkit/WebView;', 'I')))], 0x0001, pc_off))
+        if 'nativeOnReceivedTitle' in seen:
+            nat_rt = method_idx[(cls_desc, 'nativeOnReceivedTitle', ('V', ('Landroid/webkit/WebView;', 'Ljava/lang/String;')))]
+            rt_off = _emit_code_item(
+                3, 3, 2,
+                struct.pack('<HHHH', 0x2071, nat_rt, 0x0021, 0x000E),
+            )
+            wcc_virtual.append((method_idx[(wcc_desc, 'onReceivedTitle', ('V', ('Landroid/webkit/WebView;', 'Ljava/lang/String;')))], 0x0001, rt_off))
 
     # 3. string_data_item section
     str_data_start = data_off + len(data_buf)
@@ -4151,26 +4318,29 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
         data_buf.extend(b)
         data_buf.append(0)
 
-    # 4. class_data_item (direct_methods: <clinit> + all static native methods, sorted by method_idx!)
-    class_data_off = data_off + len(data_buf)
-    direct_methods = [
-        (method_idx[(cls_desc, '<clinit>', ('V', ()))], 0x10008, clinit_code_off)  # ACC_STATIC | ACC_CONSTRUCTOR
-    ]
-    for fn, jp, jr in native_methods:
-        mid = method_idx[(cls_desc, fn, (jr, tuple(jp)))]
-        direct_methods.append((mid, 0x0109, 0))  # ACC_PUBLIC | ACC_STATIC | ACC_NATIVE
-    direct_methods.sort(key=lambda x: x[0])
+    # 4. class_data_item section (1 per emitted class)
+    class_data_start = data_off + len(data_buf)
 
-    data_buf.extend(_dex_uleb128(0))  # static_fields_size
-    data_buf.extend(_dex_uleb128(0))  # instance_fields_size
-    data_buf.extend(_dex_uleb128(len(direct_methods)))  # direct_methods_size
-    data_buf.extend(_dex_uleb128(0))  # virtual_methods_size
-    prev_mid = 0
-    for mid, acc, coff in direct_methods:
-        data_buf.extend(_dex_uleb128(mid - prev_mid))
-        data_buf.extend(_dex_uleb128(acc))
-        data_buf.extend(_dex_uleb128(coff))
-        prev_mid = mid
+    def _emit_class_data(direct_ms, virtual_ms):
+        off = data_off + len(data_buf)
+        direct_ms = sorted(direct_ms, key=lambda x: x[0])
+        virtual_ms = sorted(virtual_ms, key=lambda x: x[0])
+        data_buf.extend(_dex_uleb128(0))
+        data_buf.extend(_dex_uleb128(0))
+        data_buf.extend(_dex_uleb128(len(direct_ms)))
+        data_buf.extend(_dex_uleb128(len(virtual_ms)))
+        for mlist in (direct_ms, virtual_ms):
+            prev = 0
+            for mid, acc, coff in mlist:
+                data_buf.extend(_dex_uleb128(mid - prev))
+                data_buf.extend(_dex_uleb128(acc))
+                data_buf.extend(_dex_uleb128(coff))
+                prev = mid
+        return off
+
+    act_cd_off = _emit_class_data(act_direct, act_virtual)
+    wvc_cd_off = _emit_class_data(wvc_direct, wvc_virtual) if has_webview_client else 0
+    wcc_cd_off = _emit_class_data(wcc_direct, wcc_virtual) if has_webchrome_client else 0
 
     # 5. map_list (4-byte aligned)
     _align_data(4)
@@ -4181,14 +4351,14 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
         (0x0002, len(sorted_types), type_ids_off),
         (0x0003, len(sorted_protos), proto_ids_off),
         (0x0005, len(sorted_methods), method_ids_off),
-        (0x0006, 1, class_defs_off),
+        (0x0006, class_count, class_defs_off),
     ]
     if type_list_count:
         map_items.append((0x1001, type_list_count, type_list_start))
     map_items.extend([
-        (0x2001, 1, clinit_code_off),
+        (0x2001, code_items_count, code_items_start),
         (0x2002, len(sorted_strings), str_data_start),
-        (0x2000, 1, class_data_off),
+        (0x2000, class_count, class_data_start),
         (0x1000, 1, map_off),
     ])
     data_buf.extend(struct.pack('<I', len(map_items)))
@@ -4206,20 +4376,26 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
         struct.pack('<HHI', type_idx[c_d], proto_idx[p_k], str_idx[m_n])
         for c_d, m_n, p_k in sorted_methods
     )
-    # class_def_item (32 bytes): public final class <cls_desc> extends java.lang.Object
-    class_def = struct.pack(
-        '<IIIIIIII',
-        type_idx[cls_desc],
-        0x0011,  # ACC_PUBLIC | ACC_FINAL
-        type_idx['Ljava/lang/Object;'],
-        0,       # interfaces_off
-        0xFFFFFFFF,  # NO_INDEX source_file_idx
-        0,       # annotations_off
-        class_data_off,
-        0,       # static_values_off
-    )
 
-    body = str_ids + type_ids + proto_ids + method_ids + class_def + bytes(data_buf)
+    def _pack_class_def(c_desc, acc, sup_desc, cd_off):
+        return struct.pack(
+            '<IIIIIIII',
+            type_idx[c_desc], acc, type_idx[sup_desc], 0, 0xFFFFFFFF, 0, cd_off, 0,
+        )
+
+    emitted_classes = [android_pkg]
+    class_defs = bytearray()
+    act_super = 'Landroid/app/Activity;' if has_activity else 'Ljava/lang/Object;'
+    act_acc = 0x0001 if has_activity else 0x0011
+    class_defs.extend(_pack_class_def(cls_desc, act_acc, act_super, act_cd_off))
+    if has_webview_client:
+        emitted_classes.append(f'{pkg_slash.replace("/", ".")}.AxilWebViewClient')
+        class_defs.extend(_pack_class_def(wvc_desc, 0x0001, 'Landroid/webkit/WebViewClient;', wvc_cd_off))
+    if has_webchrome_client:
+        emitted_classes.append(f'{pkg_slash.replace("/", ".")}.AxilWebChromeClient')
+        class_defs.extend(_pack_class_def(wcc_desc, 0x0001, 'Landroid/webkit/WebChromeClient;', wcc_cd_off))
+
+    body = str_ids + type_ids + proto_ids + method_ids + bytes(class_defs) + bytes(data_buf)
     file_size = HEADER_SIZE + len(body)
     hdr_tail = struct.pack(
         '<IIIIIIIIIIIIIIIIIIII',
@@ -4230,7 +4406,7 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
         len(sorted_protos), proto_ids_off,
         0, 0,
         len(sorted_methods), method_ids_off,
-        1, class_defs_off,
+        class_count, class_defs_off,
         len(data_buf), data_off,
     )
     sha1 = hashlib.sha1(hdr_tail + body).digest()
@@ -4239,8 +4415,12 @@ def compile_android_dex(source_code, android_pkg='com.axil.app.AxilNative', lib_
     meta = {
         'target': 'android-dex',
         'class': android_pkg,
+        'classes': emitted_classes,
         'lib_name': lib_name,
         'methods': [m[0] for m in native_methods],
+        'has_activity': has_activity,
+        'has_webview_client': has_webview_client,
+        'has_webchrome_client': has_webchrome_client,
         'size': len(dex_bytes),
     }
     return dex_bytes, meta

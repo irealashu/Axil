@@ -1,0 +1,125 @@
+# ============================================================================
+# Axil Pure-Axil Android UI & WebView Framework (axil-lang/lib/android_ui.axil)
+# Zero Java · Zero Kotlin · Zero Gradle · Direct JNIEnv* Framework Calls
+# Import alongside `<< "lib/android.axil"`
+# ============================================================================
+
+# Low-level JNI vararg helpers (1-arg NewObject, CallVoidMethod, CallObjectMethod)
+::ui_new_obj_0(j_env, cls, mid) [
+  j_env | [8 | + JniEnv.NewObject | [8 > _fn
+  302 | $$ (_fn, j_env, cls, mid)
+]
+
+::ui_new_obj_1(j_env, cls, mid, a1) [
+  j_env | [8 | + JniEnv.NewObject | [8 > _fn
+  302 | $$ (_fn, j_env, cls, mid, a1)
+]
+
+::ui_call_void_1(j_env, obj, mid, a1) [
+  j_env | [8 | + JniEnv.CallVoidMethod | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid, a1)
+]
+
+::ui_call_obj_1(j_env, obj, mid, a1) [
+  j_env | [8 | + JniEnv.CallObjectMethod | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid, a1)
+]
+
+# ---- Activity.setContentView(View) ----
+::ui_set_content_view(j_env, activity, view) [
+  -> jni_get_object_class(j_env, activity) > act_cls
+  -> jni_get_method_id(j_env, act_cls, "setContentView", "(Landroid/view/View;)V") > mid
+  -> ui_call_void_1(j_env, activity, mid, view)
+  -> jni_delete_local_ref(j_env, act_cls)
+]
+
+# ---- Create android.widget.LinearLayout(activity) with orientation (0=H, 1=V) ----
+::ui_create_linear_layout(j_env, activity, orientation) [
+  -> jni_find_class(j_env, "android/widget/LinearLayout") > cls
+  -> jni_get_method_id(j_env, cls, "<init>", "(Landroid/content/Context;)V") > init_id
+  -> ui_new_obj_1(j_env, cls, init_id, activity) > layout
+  -> jni_get_method_id(j_env, cls, "setOrientation", "(I)V") > set_ori
+  -> ui_call_void_1(j_env, layout, set_ori, orientation)
+  -> jni_delete_local_ref(j_env, cls)
+  layout
+]
+
+# ---- ViewGroup.addView(View) ----
+::ui_add_view(j_env, parent, child) [
+  -> jni_get_object_class(j_env, parent) > cls
+  -> jni_get_method_id(j_env, cls, "addView", "(Landroid/view/View;)V") > mid
+  -> ui_call_void_1(j_env, parent, mid, child)
+  -> jni_delete_local_ref(j_env, cls)
+]
+
+# ---- Create android.widget.TextView(activity) with initial UTF-8 text ----
+::ui_create_text_view(j_env, activity, text_cstr) [
+  -> jni_find_class(j_env, "android/widget/TextView") > cls
+  -> jni_get_method_id(j_env, cls, "<init>", "(Landroid/content/Context;)V") > init_id
+  -> ui_new_obj_1(j_env, cls, init_id, activity) > tv
+  -> jni_new_string_utf(j_env, text_cstr) > jstr
+  -> jni_get_method_id(j_env, cls, "setText", "(Ljava/lang/CharSequence;)V") > set_txt
+  -> ui_call_void_1(j_env, tv, set_txt, jstr)
+  -> jni_delete_local_ref(j_env, jstr)
+  -> jni_delete_local_ref(j_env, cls)
+  tv
+]
+
+# ---- Create android.widget.EditText(activity) with UTF-8 hint ----
+::ui_create_edit_text(j_env, activity, hint_cstr) [
+  -> jni_find_class(j_env, "android/widget/EditText") > cls
+  -> jni_get_method_id(j_env, cls, "<init>", "(Landroid/content/Context;)V") > init_id
+  -> ui_new_obj_1(j_env, cls, init_id, activity) > et
+  -> jni_new_string_utf(j_env, hint_cstr) > jstr
+  -> jni_get_method_id(j_env, cls, "setHint", "(Ljava/lang/CharSequence;)V") > set_hint
+  -> ui_call_void_1(j_env, et, set_hint, jstr)
+  -> jni_delete_local_ref(j_env, jstr)
+  -> jni_delete_local_ref(j_env, cls)
+  et
+]
+
+# ---- Create android.webkit.WebView(activity) with JavaScript enabled ----
+::ui_create_webview(j_env, activity) [
+  -> jni_find_class(j_env, "android/webkit/WebView") > wv_cls
+  -> jni_get_method_id(j_env, wv_cls, "<init>", "(Landroid/content/Context;)V") > init_id
+  -> ui_new_obj_1(j_env, wv_cls, init_id, activity) > wv
+  -> jni_get_method_id(j_env, wv_cls, "getSettings", "()Landroid/webkit/WebSettings;") > get_set
+  -> jni_call_obj_0(j_env, wv, get_set) > settings
+  -> jni_get_object_class(j_env, settings) > set_cls
+  -> jni_get_method_id(j_env, set_cls, "setJavaScriptEnabled", "(Z)V") > set_js
+  -> ui_call_void_1(j_env, settings, set_js, 1)
+  -> jni_delete_local_ref(j_env, set_cls)
+  -> jni_delete_local_ref(j_env, settings)
+  -> jni_delete_local_ref(j_env, wv_cls)
+  wv
+]
+
+# ---- Attach DEX-emitted AxilWebViewClient & AxilWebChromeClient to WebView ----
+::ui_webview_set_clients(j_env, wv, wvc_cls_name, wcc_cls_name) [
+  -> jni_find_class(j_env, "android/webkit/WebView") > wv_cls
+  -> jni_find_class(j_env, wvc_cls_name) > wvc_cls
+  -> jni_get_method_id(j_env, wvc_cls, "<init>", "()V") > wvc_init
+  -> ui_new_obj_0(j_env, wvc_cls, wvc_init) > wvc
+  -> jni_get_method_id(j_env, wv_cls, "setWebViewClient", "(Landroid/webkit/WebViewClient;)V") > set_wvc
+  -> ui_call_void_1(j_env, wv, set_wvc, wvc)
+  -> jni_find_class(j_env, wcc_cls_name) > wcc_cls
+  -> jni_get_method_id(j_env, wcc_cls, "<init>", "()V") > wcc_init
+  -> ui_new_obj_0(j_env, wcc_cls, wcc_init) > wcc
+  -> jni_get_method_id(j_env, wv_cls, "setWebChromeClient", "(Landroid/webkit/WebChromeClient;)V") > set_wcc
+  -> ui_call_void_1(j_env, wv, set_wcc, wcc)
+  -> jni_delete_local_ref(j_env, wcc)
+  -> jni_delete_local_ref(j_env, wcc_cls)
+  -> jni_delete_local_ref(j_env, wvc)
+  -> jni_delete_local_ref(j_env, wvc_cls)
+  -> jni_delete_local_ref(j_env, wv_cls)
+]
+
+# ---- WebView.loadUrl(String) ----
+::ui_webview_load_url(j_env, wv, url_cstr) [
+  -> jni_find_class(j_env, "android/webkit/WebView") > wv_cls
+  -> jni_new_string_utf(j_env, url_cstr) > jurl
+  -> jni_get_method_id(j_env, wv_cls, "loadUrl", "(Ljava/lang/String;)V") > load_id
+  -> ui_call_void_1(j_env, wv, load_id, jurl)
+  -> jni_delete_local_ref(j_env, jurl)
+  -> jni_delete_local_ref(j_env, wv_cls)
+]

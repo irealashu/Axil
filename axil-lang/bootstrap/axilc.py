@@ -11,7 +11,7 @@ import struct
 import re
 import array
 
-VERSION = "3.3.0"
+VERSION = "3.4.0"
 
 
 # ---------------------------------------------------------------------------
@@ -507,6 +507,10 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
         m_imp = re.match(r'^\s*<<\s*"([^"]+)"\s*(?:#.*)?$', line.rstrip('\r\n'))
         if m_imp:
             inc_path = os.path.abspath(os.path.join(base_dir, m_imp.group(1)))
+            if not os.path.exists(inc_path):
+                stdlib_cand = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', m_imp.group(1)))
+                if os.path.exists(stdlib_cand):
+                    inc_path = stdlib_cand
             if inc_path not in _seen:
                 if not os.path.exists(inc_path):
                     raise FileNotFoundError(f"Import not found: {m_imp.group(1)} (resolved to {inc_path})")
@@ -651,12 +655,30 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
     )
 
     if multi_arg_subs:
+        def _split_call_args(s):
+            args, cur, in_q, esc = [], [], False, False
+            for ch in s:
+                if esc:
+                    cur.append(ch); esc = False
+                elif ch == '\\' and in_q:
+                    cur.append(ch); esc = True
+                elif ch == '"':
+                    cur.append(ch); in_q = not in_q
+                elif ch == ',' and not in_q:
+                    args.append(''.join(cur).strip()); cur = []
+                else:
+                    cur.append(ch)
+            tail = ''.join(cur).strip()
+            if tail:
+                args.append(tail)
+            return args
+
         def _expand_multi_call(m):
             fn_name = m.group(1)
             if fn_name not in multi_arg_subs:
                 return m.group(0)
             params = multi_arg_subs[fn_name]
-            args_raw = [a.strip() for a in m.group(2).split(',') if a.strip()]
+            args_raw = _split_call_args(m.group(2))
             if len(args_raw) != len(params):
                 raise SyntaxError(f"Subroutine '::{fn_name}' expects {len(params)} arguments, got {len(args_raw)}")
             if not params:
@@ -664,7 +686,11 @@ def preprocess_source(src, base_dir=None, _seen=None, _is_root=True):
             assigns = ' ; '.join(f'{arg} > {param}' for arg, param in zip(args_raw, params))
             return f'{assigns} ; -> {fn_name}'
 
-        expanded = re.sub(r'->\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)', _expand_multi_call, expanded)
+        expanded = re.sub(
+            r'->\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(((?:"(?:\\.|[^"\\])*"|[^")])*)\)',
+            _expand_multi_call,
+            expanded,
+        )
 
     # 3. Substitute Name.field with integer literal offsets (skipping string literals)
     if structs:

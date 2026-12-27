@@ -233,7 +233,66 @@ class TestAndroidDexAndMinimal(unittest.TestCase):
         dex_b, _ = targets.compile_android_dex(pre, android_pkg='com.axil.Abi', lib_name='abi')
         dinfo = targets.validate_dex(dex_b)
         self.assertIn('getVersion', dinfo['strings'])
-        self.assertEqual(axilc.VERSION, '3.3.0')
+        self.assertEqual(axilc.VERSION, '3.4.0')
+
+    def test_6_java_free_pure_axil_android_activity_webview_dex_and_apk(self):
+        with tempfile.TemporaryDirectory() as td:
+            app_dir = os.path.join(td, 'PureAxilBrowser')
+            r1 = subprocess.run(
+                [sys.executable, AXILPKG_PY, 'new', app_dir, '--template', 'android-pure-axil'],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+
+            # Assert ZERO .java and ZERO .kt files anywhere in the project!
+            for root, _dirs, files in os.walk(app_dir):
+                for fn in files:
+                    self.assertFalse(fn.endswith('.java'), f"Unexpected Java file: {fn}")
+                    self.assertFalse(fn.endswith('.kt'), f"Unexpected Kotlin file: {fn}")
+
+            # Pack directly into a 16 KB-aligned APK with ZERO Gradle, ZERO Java, ZERO Kotlin!
+            r2 = subprocess.run(
+                [sys.executable, AXILPKG_PY, 'pack-apk', app_dir],
+                capture_output=True, text=True, timeout=45,
+            )
+            self.assertEqual(r2.returncode, 0, r2.stderr + r2.stdout)
+
+            dex_path = os.path.join(app_dir, 'target', 'classes.dex')
+            apk_path = os.path.join(app_dir, 'target', 'PureAxilBrowser.apk')
+            self.assertTrue(os.path.exists(dex_path))
+            self.assertTrue(os.path.exists(apk_path))
+
+            # Validate 3-class DEX (MainActivity + AxilWebViewClient + AxilWebChromeClient)
+            with open(dex_path, 'rb') as f:
+                dex_bytes = f.read()
+            dinfo = targets.validate_dex(dex_bytes)
+            self.assertEqual(dinfo['class_count'], 3)
+            for req in (
+                'Lcom/axil/app/MainActivity;',
+                'Landroid/app/Activity;',
+                'Lcom/axil/app/AxilWebViewClient;',
+                'Landroid/webkit/WebViewClient;',
+                'Lcom/axil/app/AxilWebChromeClient;',
+                'Landroid/webkit/WebChromeClient;',
+                'onCreate',
+                'onBackPressed',
+                'onDestroy',
+                'shouldOverrideUrlLoading',
+                'onPageFinished',
+                'onProgressChanged',
+                'onReceivedTitle',
+                'nativeOnCreate',
+            ):
+                self.assertIn(req, dinfo['strings'], f"Missing DEX symbol: {req}")
+
+            # Verify APK contains 16 KB-aligned arm64-v8a & x86_64 .so + classes.dex
+            with zipfile.ZipFile(apk_path, 'r') as zf:
+                names = zf.namelist()
+                self.assertIn('classes.dex', names)
+                self.assertIn('lib/arm64-v8a/libaxil_engine.so', names)
+                self.assertIn('lib/x86_64/libaxil_engine.so', names)
+                arm_info = targets.validate_android_elf_so(zf.read('lib/arm64-v8a/libaxil_engine.so'), arch='arm64')
+                self.assertIn('Java_com_axil_app_MainActivity_nativeOnCreate', arm_info['exports'])
 
 
 if __name__ == '__main__':

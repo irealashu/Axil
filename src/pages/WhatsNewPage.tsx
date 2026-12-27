@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '3.4.0',
+      title: '100% Java-Free Android UI: Dalvik Activity / WebViewClient / WebChromeClient DEX & lib/android_ui.axil',
+      items: [
+        'Upgraded --target android-dex to emit 3 real Dalvik classes directly into classes.dex (zero javac, zero kotlinc, zero Android SDK): MainActivity (extends android.app.Activity with <clinit>, <init>, onCreate, onBackPressed, onDestroy), AxilWebViewClient (extends WebViewClient with shouldOverrideUrlLoading & onPageFinished), and AxilWebChromeClient (extends WebChromeClient with onProgressChanged & onReceivedTitle) forwarding all callbacks straight to native Axil .so hooks.',
+        'Added axil-lang/lib/android_ui.axil for pure-Axil Android UI construction over JNIEnv* (LinearLayout, EditText, TextView, WebView with JS enabled, setWebViewClient/setWebChromeClient, loadUrl, setContentView) and `axilpkg new --template android-pure-axil` (ZERO .java, ZERO .kt, ZERO Gradle) + direct 16 KB-aligned `axilpkg pack-apk`.',
+        'Fixed string-aware multi-arg call parsing in axilc.py (supporting JNI signatures with parentheses like "(Landroid/content/Context;)V") and stdlib fallback resolution for `<< "lib/..."` imports from any project directory; verified 90/90 tests passing.'
+      ]
+    },
+    {
       version: '3.3.0',
       title: 'Zero-Python Android ARM64 (.so) + --android-pkg JNI Mangling in axilc.exe & blr x16 IP0 Fix',
       items: [

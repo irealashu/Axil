@@ -24,9 +24,9 @@ const FAQ_ITEMS = [
       'On 5 interleaved native Windows x86-64 runs against Rust 1.101.0 (rustc -O) with bit-for-bit identical outputs, Axil beats Rust across all 6 compute fronts: 500k × 9^81 (36.2 ms vs 250.7 ms — 6.93× faster), 2,000 × 1000! (263.8 ms vs 445.9 ms — 1.69×), 4-thread parallel 2,000 × 1000! (109.7 ms vs 156.4 ms — 1.43× in 3.5 KB), 2B i64 array sum (1.42×), 2B series (1.27×), and 10-live-var irregular kernel (1.03×).'
   },
   {
-    question: 'What platforms, security controls, and developer tools are included in v3.3.0?',
+    question: 'What platforms, security controls, and developer tools are included in v3.4.0?',
     answer:
-      'v3.3.0 ships a 100% pure-Axil compiler in axil-lang/src/ and native zero-Python axilc.exe (68.6 KB — directly emitting Linux W^X ELF64, Windows .exe & .dll, and Android 14–16 Bionic arm64-v8a & x86_64 .so with --android-pkg JNI mangling and blr x16 IP0 FFI), axilfmt.exe (3.1 KB), and axillint.exe (3.6 KB), plus 11 targets (including Dalvik classes.dex & direct 16 KB-aligned pack-apk), strict W^X, static borrow/UAF checks, 89 automated tests, axilpkg, LSP, and VS Code grammar.'
+      'v3.4.0 enables 100% Java-free, Kotlin-free, zero-Gradle Android apps by emitting MainActivity (extends Activity), AxilWebViewClient, and AxilWebChromeClient directly into classes.dex alongside lib/android_ui.axil and `axilpkg new --template android-pure-axil`, plus 100% pure-Axil src/ with zero-Python axilc.exe (68.6 KB — arm64-v8a & x86_64 .so + --android-pkg, Windows .exe & .dll, ELF64), axilfmt.exe, axillint.exe, strict W^X, static borrow/UAF checks, and 90 automated tests.'
   }
 ];
 
@@ -44,7 +44,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Hero */}
       <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v3.3.0 · 89/89 Tests Passing · Zero-Python axilc.exe (arm64-v8a & x86_64 .so + --android-pkg, .exe, .dll, ELF64) · axilfmt.exe & axillint.exe
+          v3.4.0 · 90/90 Tests Passing · 100% Java-Free Android Activity/WebView DEX & APK · Zero-Python axilc.exe (arm64-v8a/x64 .so, .exe, .dll, ELF64)
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -128,7 +128,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
           <article className="neu-raised rounded-2xl p-6 space-y-2">
             <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting &amp; Complete App Platform</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              100% pure-Axil <code className="font-mono text-[#16202e]">src/</code> with native 68.6 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code> directly emitting Linux ELF64, Windows <code className="font-mono text-[#16202e]">.exe</code> &amp; <code className="font-mono text-[#16202e]">.dll</code>, and Android 14–16 <code className="font-mono text-[#16202e]">arm64-v8a</code>/<code className="font-mono text-[#16202e]">x86_64</code> <code className="font-mono text-[#16202e]">.so</code> with <code className="font-mono text-[#16202e]">--android-pkg</code> JNI mangling (<code className="font-mono text-[#16202e]">stage2 == stage3</code>), plus <code className="font-mono text-[#16202e]">axilfmt.exe</code>, <code className="font-mono text-[#16202e]">axillint.exe</code>, and 89 automated tests.
+              100% pure-Axil <code className="font-mono text-[#16202e]">src/</code> with native 68.6 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code>, Java-free <code className="font-mono text-[#16202e]">Activity</code>/<code className="font-mono text-[#16202e]">WebViewClient</code>/<code className="font-mono text-[#16202e]">WebChromeClient</code> DEX emission + <code className="font-mono text-[#16202e]">lib/android_ui.axil</code>, reproducible <code className="font-mono text-[#16202e]">stage2 == stage3</code> bootstrap, <code className="font-mono text-[#16202e]">axilfmt.exe</code>, <code className="font-mono text-[#16202e]">axillint.exe</code>, and 90 automated tests.
             </p>
           </article>
         </div>
@@ -150,7 +150,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <thead>
                 <tr className="border-b border-slate-300/60 text-[#52637a]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil v3.3.0</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil v3.4.0</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Speedup</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>

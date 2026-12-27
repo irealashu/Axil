@@ -61,6 +61,41 @@ TEMPLATES = {
         '  a\n'
         ']\n'
     ),
+    'android-pure-axil': (
+        '# {name} — 100% Java-Free, Kotlin-Free, Zero-Gradle Pure-Axil Android App (v3.4.0)\n'
+        '# Build directly to a 16 KB-aligned APK: `axilpkg pack-apk .`\n'
+        '<< "lib/android.axil"\n'
+        '<< "lib/android_ui.axil"\n\n'
+        '::nativeOnCreate(env, cls, activity, savedBundle) -> i64 [\n'
+        '  -> ui_create_linear_layout(env, activity, 1) > root\n'
+        '  -> ui_create_edit_text(env, activity, "Enter URL...") > urlBar\n'
+        '  -> ui_create_webview(env, activity) > wv\n'
+        '  -> ui_webview_set_clients(env, wv, "com/axil/app/AxilWebViewClient", "com/axil/app/AxilWebChromeClient")\n'
+        '  -> ui_webview_load_url(env, wv, "https://irealashu.github.io/Axil/")\n'
+        '  -> ui_add_view(env, root, urlBar)\n'
+        '  -> ui_add_view(env, root, wv)\n'
+        '  -> ui_set_content_view(env, activity, root)\n'
+        '  0\n'
+        ']\n\n'
+        '::nativeOnBack(env, cls, activity) -> i64 [\n'
+        '  0\n'
+        ']\n\n'
+        '::nativeShouldOverrideUrl(env, cls, webview, url) -> i64 [\n'
+        '  0\n'
+        ']\n\n'
+        '::nativeOnPageFinished(env, cls, webview, url) -> i64 [\n'
+        '  0\n'
+        ']\n\n'
+        '::nativeOnProgressChanged(env, cls, webview, progress) -> i64 [\n'
+        '  0\n'
+        ']\n\n'
+        '::nativeOnReceivedTitle(env, cls, webview, title) -> i64 [\n'
+        '  0\n'
+        ']\n\n'
+        '::nativeOnDestroy(env, cls, activity) -> i64 [\n'
+        '  0\n'
+        ']\n'
+    ),
 }
 
 
@@ -468,7 +503,18 @@ def cmd_pack_apk(project_dir, extra_flags=None):
 def cmd_init(project_dir, name=None, template='cli', target=None):
     os.makedirs(os.path.join(project_dir, 'src'), exist_ok=True)
     proj_name = name or os.path.basename(os.path.abspath(project_dir))
-    if template == 'android-minimal':
+    if template == 'android-pure-axil':
+        default_tgt = target or 'android'
+        manifest = (
+            f'[package]\nname = "{proj_name}"\nversion = "0.1.0"\n'
+            f'entry = "src/main.axil"\ntarget = "{default_tgt}"\n'
+            f'android_pkg = "com.axil.app.MainActivity"\n'
+            f'android_lib = "axil_engine"\n'
+            f'android_lang = "axil"\n\n[dependencies]\n'
+        )
+        os.makedirs(os.path.join(project_dir, 'app', 'src', 'main', 'jniLibs', 'arm64-v8a'), exist_ok=True)
+        os.makedirs(os.path.join(project_dir, 'app', 'src', 'main', 'jniLibs', 'x86_64'), exist_ok=True)
+    elif template == 'android-minimal':
         default_tgt = target or 'android'
         manifest = (
             f'[package]\nname = "{proj_name}"\nversion = "0.1.0"\n'
@@ -502,7 +548,18 @@ def cmd_init(project_dir, name=None, template='cli', target=None):
         body = TEMPLATES.get(tmpl_key, TEMPLATES['cli']).format(name=proj_name)
         with open(main_axil, 'w', encoding='utf-8') as f:
             f.write(body)
-    if template == 'android-minimal':
+    if template == 'android-pure-axil':
+        default_tgt = target or 'android'
+        manifest = (
+            f'[package]\nname = "{proj_name}"\nversion = "0.1.0"\n'
+            f'entry = "src/main.axil"\ntarget = "{default_tgt}"\n'
+            f'android_pkg = "com.axil.app.MainActivity"\n'
+            f'android_lib = "axil_engine"\n'
+            f'android_lang = "axil"\n\n[dependencies]\n'
+        )
+        os.makedirs(os.path.join(project_dir, 'app', 'src', 'main', 'jniLibs', 'arm64-v8a'), exist_ok=True)
+        os.makedirs(os.path.join(project_dir, 'app', 'src', 'main', 'jniLibs', 'x86_64'), exist_ok=True)
+    elif template == 'android-minimal':
         cmd_gen_java(project_dir)
     return os.path.join(project_dir, 'axil.toml')
 
@@ -648,7 +705,7 @@ def main():
     args = sys.argv[1:]
     if not args or args[0] in ('-h', '--help'):
         print("axilpkg — Axil Package Manager, App Scaffolder & Runner")
-        print("Usage: python axilpkg.py <init|new|build|build-android|gen-kotlin|gen-java|pack-apk|run|test> [dir] [--template cli|mt|ffi|android|android-minimal] [--target t]")
+        print("Usage: python axilpkg.py <init|new|build|build-android|gen-kotlin|gen-java|pack-apk|run|test> [dir] [--template cli|mt|ffi|android|android-minimal|android-pure-axil] [--target t]")
         sys.exit(0)
     sub = args[0]
     pdir = '.'
