@@ -14,19 +14,19 @@ const FAQ_ITEMS = [
       'Axil is an original, keyword-free, stream-directional systems language where values flow left-to-right through pipe operators (|) into arithmetic, bitwise, SIMD, conditional (?), loop (@), subroutine (::/->), and output ($) stages without operator precedence tables.'
   },
   {
-    question: 'How does Axil compile native binaries without GCC, LLVM, or a linker?',
+    question: 'How does Axil compile native binaries without GCC, LLVM, NDK, or a linker?',
     answer:
-      'Axil lowers source code into a verified 32-bit Linear Stream IR, runs optimizing passes (8-GPR register allocation, SCEV, AVX2, cmovcc, GPR-SROA, and SPCDD), and emits standalone W^X ELF64, Windows PE32+, macOS Mach-O 64-bit, or WASM+WASI binaries directly to disk with zero libc or external linkers.'
+      'Axil lowers source code into a verified 32-bit Linear Stream IR, runs optimizing passes (11-GPR Chaitin register allocation, SCEV, 8× AVX2, cmovcc, GPR-SROA, SPCDD, and middle-end constant folding), and emits standalone Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 16 KB-aligned ET_DYN .so (arm64-v8a & x86_64 with automatic JNI trampolines), macOS Mach-O 64-bit, or WASM+WASI binaries directly to disk.'
   },
   {
     question: 'How fast is Axil compared to Rust -O?',
     answer:
-      'On 5 interleaved native Windows x86-64 runs against Rust 1.101.0 (rustc -O) with bit-for-bit identical outputs, Axil runs 2,000 × 1000! in 367.6 ms (3,072 B) vs Rust 585.7 ms (5.08 MB) — 1.60× faster and 1,655× smaller — and beats Rust median on 500,000 × 9^81 (341.0 ms vs 346.4 ms, 2,560 B).'
+      'On 5 interleaved native Windows x86-64 runs against Rust 1.101.0 (rustc -O) with bit-for-bit identical outputs, Axil beats Rust across all 6 compute fronts: 500k × 9^81 (36.2 ms vs 250.7 ms — 6.93× faster), 2,000 × 1000! (263.8 ms vs 445.9 ms — 1.69×), 4-thread parallel 2,000 × 1000! (109.7 ms vs 156.4 ms — 1.43× in 3.5 KB), 2B i64 array sum (1.42×), 2B series (1.27×), and 10-live-var irregular kernel (1.03×).'
   },
   {
     question: 'What platforms, security controls, and developer tools are included in v3.0?',
     answer:
-      'v3.0 supports 6 targets (linux-x86_64, windows-x86_64-native, windows-x86_64, darwin-arm64, darwin-x86_64, wasm32), strict W^X ELF64 segments (zero RWX), --safe/--strict/--unsafe/--no-raw-syscall modes, a 46-test 5-stage verification suite, formatter (axilfmt), linter (axillint), JSON-RPC LSP server, and VS Code grammar.'
+      'v3.0 supports 10 targets (Linux ELF64, Windows .exe & .dll, Android arm64-v8a/x86_64 .so + arm64 PIE, macOS arm64/x86_64 Mach-O, WASM+WASI), strict W^X segments, --safe/--strict/--unsafe/--no-raw-syscall modes with static borrow (&/&!) and UAF/double-free checking, 71 automated tests across 9 stages, axilpkg (cli/mt/ffi/android templates), axilfmt, axillint, LSP, and VS Code grammar.'
   }
 ];
 
@@ -44,7 +44,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Hero */}
       <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v3.0 · Verified 5-Stage Toolchain · Self-Hosting · W^X ELF64 · PE32+ · Mach-O · WASM
+          v3.0 · 9-Stage Verified (71/71 Tests) · Linux · Windows (.exe/.dll) · Android (NDK-Free .so) · macOS · WASM
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -52,7 +52,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </h1>
 
         <p className="mt-5 text-[#52637a] text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Axil compiles keyword-free, left-to-right data pipelines straight into standalone Linux ELF64, Windows PE32+, macOS Mach-O, and WebAssembly+WASI binaries — no GCC, no assembler, no linker, and no libc.
+          Axil compiles keyword-free, left-to-right data pipelines straight into standalone Linux ELF64, Windows PE32+ (.exe &amp; .dll), Android 16 KB-aligned JNI .so libraries, macOS Mach-O, and WebAssembly+WASI binaries — no GCC, no NDK, no linker, and no libc.
         </p>
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
@@ -114,21 +114,21 @@ export function HomePage({ onNavigate }: HomePageProps) {
           <article className="neu-raised rounded-2xl p-6 space-y-2">
             <h3 className="text-sm font-bold text-[#16202e]">Up to 6.93× Faster Than Rust -O</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Outer-Loop Radix-Power Batching, Speculative Parallel Carry-Decoupled Division (<code className="font-mono text-[#16202e]">SPCDD</code>), and 8×-unrolled 256-bit AVX2 (<code className="font-mono text-[#16202e]">ymm0–ymm7</code>) beat Rust <code className="font-mono text-[#16202e]">-O</code> across all 4 benchmark fronts in <strong className="text-[#16202e]">2–3 KB</strong> binaries.
+              Outer-Loop Radix-Power Batching, <code className="font-mono text-[#16202e]">SPCDD</code>, 8×-unrolled 256-bit AVX2 (<code className="font-mono text-[#16202e]">ymm0–ymm7</code>), 11-GPR pinning, and native OS threads beat Rust <code className="font-mono text-[#16202e]">-O</code> across all 6 benchmark fronts in <strong className="text-[#16202e]">2–3.5 KB</strong> binaries.
             </p>
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
-            <h3 className="text-sm font-bold text-[#16202e]">W^X Security &amp; 6 Verified Targets</h3>
+            <h3 className="text-sm font-bold text-[#16202e]">W^X Security &amp; 10 Verified Targets</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Separate <code className="font-mono text-[#16202e]">R-X</code> / <code className="font-mono text-[#16202e]">RW-</code> ELF64 segments (zero RWX), SHA-256 signed Mach-O (<code className="font-mono text-[#16202e]">arm64</code> &amp; <code className="font-mono text-[#16202e]">x86_64</code>), native PE32+, WASM+WASI, plus <code className="font-mono text-[#16202e]">--safe</code>/<code className="font-mono text-[#16202e]">--strict</code>/<code className="font-mono text-[#16202e]">--unsafe</code> modes.
+              Separate <code className="font-mono text-[#16202e]">R-X</code> / <code className="font-mono text-[#16202e]">RW-</code> segments (zero RWX), Windows <code className="font-mono text-[#16202e]">.exe</code> &amp; <code className="font-mono text-[#16202e]">.dll</code>, NDK-free Android <code className="font-mono text-[#16202e]">arm64-v8a</code>/<code className="font-mono text-[#16202e]">x86_64</code> JNI <code className="font-mono text-[#16202e]">.so</code>, SHA-256 Mach-O, WASM+WASI, plus static borrow/UAF checks.
             </p>
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
-            <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting &amp; Full Tooling</h3>
+            <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting &amp; Complete App Platform</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Native 29.7 KB <code className="font-mono text-[#16202e]">axilc.exe</code> compiles <code className="font-mono text-[#16202e]">axilc.axil</code> with a reproducible 3-stage <code className="font-mono text-[#16202e]">stage2 == stage3</code> SHA-256 fixed point, backed by 46 automated tests, <code className="font-mono text-[#16202e]">axilfmt</code>, <code className="font-mono text-[#16202e]">axillint</code>, LSP, and VS Code grammar.
+              Native 37.9 KB <code className="font-mono text-[#16202e]">axilc.exe</code> bootstraps <code className="font-mono text-[#16202e]">stage2 == stage3</code> bit-for-bit, backed by 71 automated tests, <code className="font-mono text-[#16202e]">axilpkg</code> (CLI/MT/FFI/Android Gradle scaffolder), <code className="font-mono text-[#16202e]">axilfmt</code>, <code className="font-mono text-[#16202e]">axillint</code>, LSP, and VS Code grammar.
             </p>
           </article>
         </div>

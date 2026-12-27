@@ -10,9 +10,9 @@ export interface PageSeoMeta {
 
 export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
   home: {
-    title: 'Axil — Keyword-Free Stream Language & Native ELF Compiler',
+    title: 'Axil — Self-Hosting Stream Language for Linux, Windows, Android, macOS & WASM',
     description:
-      'Write keyword-free stream pipelines and compile directly to standalone Linux x86-64 ELF64 executables with zero libc or external linker dependencies.',
+      'Compile keyword-free stream pipelines directly to standalone Linux W^X ELF64, Windows PE32+ (.exe & .dll), NDK-free Android JNI .so (arm64-v8a & x86_64), macOS Mach-O, and WASM+WASI binaries — up to 6.93× faster than Rust -O.',
     breadcrumbName: 'Home',
     hashPath: ''
   },
@@ -31,16 +31,16 @@ export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
     hashPath: '#/docs'
   },
   toolkit: {
-    title: 'Axil Toolkit — Zero-Dependency v3.0 Multi-Target Compiler & Tooling',
+    title: 'Axil Toolkit — Zero-Dependency v3.0 Multi-Target Compiler, Win64 DLL & Android SDK',
     description:
-      'Install axilc v3.0, inspect CLI modes (--safe, --strict, --unsafe, -O0/-O2), run the 46-test 5-stage verification suite, and use axilfmt, axillint, LSP, and VS Code grammar.',
+      'Install axilc v3.0, emit Windows .exe/.dll and NDK-free Android arm64-v8a/x86_64 JNI .so libraries, run the 71-test 9-stage verification suite, and use axilpkg, axilfmt, axillint, LSP, and VS Code grammar.',
     breadcrumbName: 'Toolkit',
     hashPath: '#/toolkit'
   },
   'whats-new': {
-    title: 'Axil Changelog — v3.0, v2.0, v1.3, v1.2, v1.1 & v1.0 Release History',
+    title: 'Axil Changelog — v3.0 (Stages 1–9), v2.0, v1.3, v1.2, v1.1 & v1.0',
     description:
-      'Explore Axil compiler milestones across v3.0 (5-stage roadmap, SPCDD 1.60x faster than Rust -O, W^X ELF64, general-purpose Mach-O, LSP & tooling), v2.0, v1.3, v1.2, v1.1, and v1.0.',
+      'Explore Axil compiler milestones across v3.0 (9-stage platform: up to 6.93× faster than Rust -O, Windows PE32+ .dll, NDK-free Android JNI .so, borrow checker, generics, 71/71 tests), v2.0, v1.3, v1.2, v1.1, and v1.0.',
     breadcrumbName: 'Changelog',
     hashPath: '#/whats-new'
   }

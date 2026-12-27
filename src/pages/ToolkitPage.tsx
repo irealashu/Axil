@@ -117,11 +117,11 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <span className="text-[#047857] font-semibold">stage2 == stage3 (bit-for-bit)</span>
         </div>
         <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed space-y-1 overflow-x-auto">
-          <div><span className="text-sky-400">Stage 0 → Win64:</span> python axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc.exe --target windows-x86_64-native <span className="text-slate-400">(29,696 B)</span></div>
-          <div><span className="text-sky-400">Stage 0 → ELF64:</span> python axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(27,506 B, W^X)</span></div>
-          <div><span className="text-sky-400">Stage 1 → 2:</span>     ./axil-lang/bin/axilc.exe axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2 <span className="text-slate-400">(28,748 B)</span></div>
-          <div><span className="text-sky-400">Stage 2 → 3:</span>     python axil-lang/src/elf64_run.py axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3 <span className="text-slate-400">(28,748 B)</span></div>
-          <div className="pt-1 text-emerald-300">SHA-256 (stage2 == stage3): F7F2C5678DC2CBAD433E2425B7FC904B7EFEF0586BC5B56F4DB79D109844B80B</div>
+          <div><span className="text-sky-400">Stage 0 → Win64:</span> python axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc.exe --target windows-x86_64-native <span className="text-slate-400">(37,888 B)</span></div>
+          <div><span className="text-sky-400">Stage 0 → ELF64:</span> python axil-lang/src/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(35,513 B, W^X)</span></div>
+          <div><span className="text-sky-400">Stage 1 → 2:</span>     ./axil-lang/bin/axilc.exe axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2 <span className="text-slate-400">(W^X 2-seg ELF64)</span></div>
+          <div><span className="text-sky-400">Stage 2 → 3:</span>     python axil-lang/src/elf64_run.py axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3</div>
+          <div className="pt-1 text-emerald-300">Verified: stage2 == stage3 byte-for-byte fixed point across all 9 stages (71/71 tests)</div>
         </div>
       </div>
 
@@ -131,14 +131,15 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <h2 className="text-xs font-mono text-[#16202e] font-semibold">Directory Layout (v3.0)</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed overflow-x-auto">
             <pre className="m-0">{`axil-lang/
-├── src/axilc.axil     # Self-hosted native ELF64 compiler
-├── src/axilc.py       # Optimizing multi-target compiler (SPCDD, SROA, W^X)
-├── src/targets.py     # PE32+, Mach-O arm64/x64, WASM + format validators
+├── src/axilc.axil     # Self-hosted native W^X ELF64 compiler
+├── src/axilc.py       # Optimizing multi-target compiler (11-GPR, AVX2, SPCDD)
+├── src/targets.py     # Win64 .exe/.dll, Android .so/PIE, Mach-O, WASM
 ├── src/elf64_run.py   # W^X-enforcing x86-64 ELF64 verification runner
-├── bin/axilc.exe      # Native 29.7 KB Windows self-hosted compiler
-├── lib/std.axil       # Portable zero-dependency standard library
-├── tests/             # 46 automated tests across Stages 1–5
-├── tools/             # axilfmt.py, axillint.py, axil_lsp.py (LSP)
+├── bin/axilc.exe      # Native 37.9 KB Windows self-hosted compiler
+├── lib/std.axil       # Reclaiming heap, Vec, HashMap, Mutex, UTF-8, Winsock
+├── lib/android.axil   # Android ARM64 syscalls, JNI helpers & FNV-1a
+├── tests/             # 71 automated tests across Stages 1–9
+├── tools/             # axilpkg.py (cli/mt/ffi/android), axilfmt, axillint, LSP
 ├── editors/vscode/    # VS Code TextMate syntax grammar
 ├── benchmarks/        # Reproducible benchmark harness
 └── docs/              # Formal v2.1/v3.0 specification & ROADMAP.md`}</pre>
@@ -148,13 +149,13 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
         <div className="neu-raised rounded-2xl p-5 space-y-3">
           <h2 className="text-xs font-mono text-[#16202e] font-semibold">Compiler Flags &amp; Modes</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed space-y-1.5 overflow-x-auto">
-            <div><span className="text-sky-400">-o &lt;binary&gt;</span>       Specify output executable path</div>
-            <div><span className="text-sky-400">--target &lt;t&gt;</span>      linux-x86_64 | windows-x86_64-native | windows-x86_64 | darwin-arm64 | darwin-x86_64 | wasm32</div>
+            <div><span className="text-sky-400">-o &lt;binary&gt;</span>       Specify output executable or shared library path</div>
+            <div><span className="text-sky-400">--target &lt;t&gt;</span>      linux-x86_64 | windows-x86_64-native | windows-x86_64-dll | windows-x86_64 | android-arm64-so | android-x86_64-so | android-arm64 | darwin-arm64 | darwin-x86_64 | wasm32</div>
+            <div><span className="text-sky-400">--android-pkg</span>     Emit automatic Java_* JNI trampolines for Kotlin/Java</div>
             <div><span className="text-sky-400">-O0 / -O2</span>         Unoptimized differential baseline vs full optimizations</div>
-            <div><span className="text-sky-400">--safe</span>            Emit ud2 traps for div-by-zero &amp; low-addr null guards</div>
-            <div><span className="text-sky-400">--strict</span>          Static type, bounds, ownership, concurrency &amp; div0 checks</div>
-            <div><span className="text-sky-400">--no-raw-syscall</span>  Reject raw $$ syscalls under --strict (override with --unsafe)</div>
-            <div><span className="text-sky-400">--verify-ir</span>       Run IR structural &amp; liveness verification pass</div>
+            <div><span className="text-sky-400">--safe / --strict</span> Runtime ud2 traps + static borrow (&amp;/&amp;!), UAF &amp; div0 checks</div>
+            <div><span className="text-sky-400">--debug</span>           Emit sidecar .axildbg.json source-line &amp; symbol map</div>
+            <div><span className="text-sky-400">axilpkg new</span>       Scaffold cli, mt, ffi, or Android Gradle+Kotlin projects</div>
             <div><span className="text-sky-400">--dump-ir / -asm</span>  Inspect 32-bit V-ISA stream, regalloc, opt stats &amp; x86-64 ASM</div>
           </div>
         </div>

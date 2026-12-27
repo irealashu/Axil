@@ -56,33 +56,33 @@ export const OPERATOR_REFERENCE: OperatorDoc[] = [
     example: '"Syntax error\\n" | !$'
   },
   {
-    symbol: '$$ (a,b,c,d)',
-    name: 'Raw Kernel Syscall Sink',
+    symbol: '$$ (a1..a12)',
+    name: 'Syscall, Direct Win64 FFI & Intrinsics',
     category: 'Stream & Sinks',
-    syntax: '<num> | $$ (rdi, rsi, rdx, r10)',
-    x86: 'mov rdi..r10; syscall (0f 05)',
-    description: 'Invokes any Linux x86-64 syscall using RAX as the syscall number and up to 4 arguments; return value lands in RAX.',
-    example: '257 | $$ (-100, arg1, 0, 0) > fd\n0 | $$ (fd, 0x500000, 4096, 0) > n'
+    syntax: '<num> | $$ (a1, a2, ...)',
+    x86: 'syscall / svc #0 / direct call r10 / rep movsb / vpackuswb',
+    description: 'Invokes Linux/Android syscalls (up to 6 args), direct 12-arg Win64 C ABI FFI (300–302), bulk rep movsb memcpy (303), or AVX2 UTF-16LE→ASCII pack (304).',
+    example: '300 | $$ ("kernel32.dll") > k32\n301 | $$ (k32, "FindFirstFileExW") > fn\n302 | $$ (fn, pat, 1, buf, 0, 0, 2) > h'
   },
 
   // Memory & Subroutines
   {
-    symbol: '[1 / [4 / [8',
-    name: 'Memory Read Aperture',
+    symbol: '[1 / [2 / [4 / [8',
+    name: 'Memory Read Aperture (1/2/4/8B)',
     category: 'Memory & Subroutines',
-    syntax: '<addr> | [1  (or [4, [8)',
-    x86: 'movzx rax, byte [rax] / mov eax, [rax] / mov rax, [rax]',
-    description: 'Dereferences the address in RAX at 1-, 4-, or 8-byte width from the .bss arena (0x500000–0x6FFFFF) back into RAX.',
-    example: '0x500000 | [1 | $'
+    syntax: '<addr> | [1  (or [2, [4, [8, [32)',
+    x86: 'movzx eax, byte/word [r+d] / mov eax/rax, [r+d]',
+    description: 'Dereferences an address at 1-, 2- (UTF-16/u16), 4-, 8-, or 32-byte (AVX2) width; folds base | + disp | [N into a single instruction.',
+    example: 'fdata | + 44 | [2 | $'
   },
   {
-    symbol: ']1 / ]4 / ]8',
-    name: 'Memory Write Aperture',
+    symbol: ']1 / ]2 / ]4 / ]8',
+    name: 'Memory Write Aperture (1/2/4/8B)',
     category: 'Memory & Subroutines',
-    syntax: '<val> | ]1 <addr_or_slot>',
-    x86: 'mov byte/dword/qword [rdi], al/eax/rax',
-    description: 'Writes the low 8, 32, or 64 bits of RAX into the memory address held in a stack slot or immediate.',
-    example: '0x500000 > ptr\n0x41 | ]1 ptr'
+    syntax: '<val> | ]2 <addr_or_slot>',
+    x86: 'mov byte/word/dword/qword [r], al/ax/eax/rax',
+    description: 'Writes the low 8, 16, 32, or 64 bits of RAX (or 256-bit YMM0 via ]32) into the destination memory address.',
+    example: '0x500000 > ptr\n0x0041 | ]2 ptr'
   },
   {
     symbol: '::name [ ... ]',
