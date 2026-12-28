@@ -58,7 +58,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </div>
 
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v5.0.0 · 107/107 Tests (95 Axil + 12 Zero-Python Lesil) · Pure-Axil axilc.exe + lesilc.exe + lesilpkg.exe + Native Android APK · Linux · Windows · Android · WASM
+          v5.0.1 · 107/107 Tests (95 Axil + 12 Zero-Python Lesil) · Pure-Axil axilc.exe + lesilc.exe + lesilpkg.exe + Native Android APK · Linux · Windows · Android · WASM
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -193,7 +193,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         <div className="neu-raised rounded-2xl p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
             <h2 id="benchmarks-heading" className="text-sm font-bold text-[#16202e]">
-              Verified Head-to-Head vs. Rust 1.101.0 (<code className="font-mono text-xs">rustc -O</code>)
+              Verified Head-to-Head: Axil &amp; Lesil v5.0.1 vs. Rust 1.101.0 (<code className="font-mono text-xs">-O</code>) &amp; C++ GCC 16.2.0 (<code className="font-mono text-xs">-O3 -march=native</code>)
             </h2>
             <span className="text-xs font-mono text-[#047857] font-semibold">
               5 interleaved native Win64 runs · bit-for-bit identical stdout
@@ -204,68 +204,68 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <thead>
                 <tr className="border-b border-slate-300/60 text-[#52637a]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil + Lesil v5.0.0</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil / Lesil v5.0.1</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Speedup</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">C++ GCC 16.2 -O3</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-300/40">
                 <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">500,000 × 9^81 (78 digits)</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">36.2 ms (Radix-Power SROA)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">250.7 ms</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">6.93× faster</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">3,072 B vs 5.08 MB (1,655×)</td>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">Compile Latency (Axil .exe)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">8.24 ms (axilc.exe)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">295.60 ms (35.9× slower)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">195.78 ms (23.8× slower)</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2.0 KB vs 94.5 KB / 5.10 MB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">2,000 × 1000! (2,568 digits)</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">263.8 ms (SPCDD)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">445.9 ms</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">1.69× faster</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">3,072 B vs 5.08 MB (1,655×)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">Compile Latency (Lesil .exe)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">55.83 ms (lesilc build)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">295.60 ms (5.3× slower)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">195.78 ms (3.5× slower)</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2.0 KB vs 94.5 KB / 5.10 MB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">4-Thread Parallel 2,000 × 1000!</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">109.7 ms (CreateThread + SPCDD)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">156.4 ms (std::thread)</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">1.43× faster</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">3,584 B vs 5.10 MB (1,422×)</td>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">2B Arithmetic Series (O(1) SCEV)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">7.07 ms (1.78× vs Rust · 1.36× vs C++)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">12.60 ms</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">9.64 ms</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 94.5 KB / 5.10 MB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">2B i64 Array Sum (16 GB)</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">131.2 ms (8× AVX2 ymm0–7)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">186.5 ms</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">1.42× faster</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 5.08 MB (1,986×)</td>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">2B i64 Array Sum (16 GB, 8× AVX2)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">134.30 ms (1.41× vs Rust · ~1× C++)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">189.30 ms</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">132.08 ms</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 95.9 KB / 5.10 MB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">2B Arithmetic Series (O(1))</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">5.8 ms (128-bit SCEV)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">7.4 ms</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">1.27× faster</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,048 B vs 5.08 MB (2,482×)</td>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">10-Live-Var Irregular Kernel (100M)</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">63.94 ms (11-GPR + 2-addr)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">58.49 ms</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">61.32 ms</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 94.5 KB / 5.10 MB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">10-Live-Var Irregular Kernel</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">65.7 ms (11-GPR + 2-addr ALU)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">68.0 ms</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">1.03× faster</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 5.08 MB (1,986×)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">Lesil SoA table&lt;T&gt; Fused |&gt; (2M queries)</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">17.66 ms (zero-Python lesilc)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">15.60 ms</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">11.44 ms</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">3,072 B vs 95.7 KB / 5.10 MB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">Compile Latency (Win64 .exe)</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">7.74 ms (zero-Python axilc.exe)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">172.6 ms (rustc -O + lld)</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">22.3× faster</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">1,536 B vs 5.06 MB (3,297×)</td>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">500k × 9^81 &amp; 2k × 1000! (SPCDD/SROA)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">36.2 ms (6.93×) · 263.8 ms (1.69×)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">250.7 ms · 445.9 ms</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">181.4 ms (raw limb)</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">3,072 B vs 95.0 KB / 5.10 MB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">Lesil Compiler Footprint</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">lesilc.exe (26.6 KB) · lesilc.lesil (7.1 KB)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">Standalone Compiler + Android APK</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">axilc 88 KB · lesilc 24 KB · APK 17 KB</td>
                   <td className="py-2.5 px-4 text-[#52637a]">rustc + LLVM (~1 GB+)</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">stage2 == stage3</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">Zero Python · Zero LLVM</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">GCC + binutils (~400 MB)</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">0 Python · 0 Java · 0 Gradle</td>
                 </tr>
               </tbody>
             </table>

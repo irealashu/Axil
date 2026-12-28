@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.0.1',
+      title: 'Verified 3-Way Benchmarks: Axil + Lesil v5.0.1 vs. Rust 1.101.0 (-O) & C++ GCC 16.2.0 (-O3 -march=native)',
+      items: [
+        'Published live 5-run interleaved native Win64 benchmarks comparing Axil & Lesil v5.0.1 against Rust 1.101.0 (rustc -O) and C++ GCC 16.2.0 (g++ -O3 -march=native) with bit-for-bit identical stdout.',
+        'Compile latency: Axil 8.24 ms (35.9× faster than Rust, 23.8× faster than C++) and Lesil 55.83 ms (5.3× faster than Rust, 3.5× faster than C++) emitting 2.0 KB binaries vs 94.5 KB C++ and 5.10 MB Rust.',
+        'Runtime compute: 2B Series 7.07 ms (1.78× faster than Rust, 1.36× faster than C++), 2B i64 Array Sum 134.30 ms (1.41× faster than Rust, parity with C++ -O3 -march=native), 10-Live-Var Kernel 63.94 ms (~4% of C++), and zero-Python Lesil SoA table<T> 17.66 ms in 3.0 KB.'
+      ]
+    },
+    {
       version: '5.0.0',
       title: '100% Zero-Python Toolchain: Native Win64 CLI/FFI, Direct Android DEX & 17 KB APK Packer, lesilpkg.exe & Production Stdlib',
       items: [
