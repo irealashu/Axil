@@ -10,37 +10,37 @@ export interface PageSeoMeta {
 
 export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
   home: {
-    title: 'Axil v4.0.0 — 19-Reg Optimizing Compiler, Java-Free Android & Zero-Python Toolchain',
+    title: 'Axil & Lesil v4.3.0 — Zero-Dependency Self-Hosting Systems & Application Compilers',
     description:
-      'Axil v4.0.0 adds XMM8–XMM15 1-cycle spilling, single-pass GVN/comptime, AVX2 prefetcht0, 64-token inlining, Arena/RingBuf/io_uring, and 100% Java-free Android Activity/WebView DEX across Linux, Windows, Android & WASM.',
+      'Axil (bare-metal stream compiler, 68.6 KB) and Lesil (zero-GC application language, 26.6 KB lesilc.exe + 7.1 KB self-hosted lesilc.lesil) compile directly to Linux W^X ELF64, Windows PE32+, Android 14–16 .so & Java-free Dalvik DEX, and WASM.',
     breadcrumbName: 'Home',
     hashPath: ''
   },
   studio: {
-    title: 'Axil Studio — Online Stream Compiler & ELF64 Inspector',
+    title: 'Axil & Lesil Studio — Online Stream Compiler & ELF64 Inspector (v4.3.0)',
     description:
-      'Run keyword-free Axil code in your browser with live stdout, strace, x86-64 disassembly, register inspection, ELF64 hex dumps, and shareable links.',
+      'Run Axil and Lesil-lowered stream pipelines in your browser with live stdout, strace, x86-64 disassembly, register inspection, ELF64 hex dumps, and shareable links.',
     breadcrumbName: 'Studio',
     hashPath: '#/studio'
   },
   docs: {
-    title: 'Axil Documentation — v4.0.0 Specification, Examples & Operators',
+    title: 'Axil & Lesil Documentation — v4.3.0 Specification, Examples & Operators',
     description:
-      'Learn Axil v4.0.0 syntax with worked examples, the complete formal language specification, W^X memory model, and operator reference for streams, SIMD, subroutines, and syscalls.',
+      'Complete v4.3.0 documentation for Axil and Lesil: worked examples, formal 13-chapter specification (streams, W^X ELF64, 19-reg optimizer, Lesil region arenas, SoA table<T>, exhaustive match), and operator reference.',
     breadcrumbName: 'Documentation',
     hashPath: '#/docs'
   },
   toolkit: {
-    title: 'Axil Toolkit — v4.0.0 Optimizer, Java-Free Android DEX/APK & Zero-Python axilc.exe',
+    title: 'Axil & Lesil Toolkit — v4.3.0 Zero-Python Compilers, Dual Self-Hosting & 105 Tests',
     description:
-      'Build 100% Java-free Android Activity/WebView APKs, emit arm64-v8a/x64 .so & Windows .exe/.dll with zero-Python axilc.exe, use XMM8–15 spilling & Arena/RingBuf/io_uring, and run all 95 automated tests.',
+      'Download zero-Python axilc.exe (68.6 KB), lesilc.exe (26.6 KB), lesil_lsp.exe, axilfmt.exe, axillint.exe, and self-hosted lesilc.lesil (stage2 == stage3) with 105/105 automated tests.',
     breadcrumbName: 'Toolkit',
     hashPath: '#/toolkit'
   },
   'whats-new': {
-    title: 'Axil Changelog — v4.0.0, v3.5.0, v3.4.0, v3.3.0, v3.2.0, v3.1.0 & v3.0',
+    title: 'Axil & Lesil Changelog — v4.3.0 through v1.0',
     description:
-      'Explore Axil compiler milestones across v4.0.0 (XMM8–15 spilling, GVN/comptime, AVX2 prefetcht0, Arena/RingBuf/io_uring, 95/95 tests), v3.5.0, v3.4.0, v3.3.0, v3.2.0, v3.1.0, and v3.0.',
+      'Complete release history for Axil and Lesil including v4.3.0 (full zero-Python Lesil, 10-module stdlib, self-hosted lesilc.lesil stage2 == stage3, 105/105 tests), v4.2.0, v4.1.0, and v4.0.0.',
     breadcrumbName: 'Changelog',
     hashPath: '#/whats-new'
   }

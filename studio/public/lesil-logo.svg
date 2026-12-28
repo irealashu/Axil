@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <!-- Background Radial Energy Field (matching Axil Prism Geometry) -->
+    <radialGradient id="lesil-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.32" />
+      <stop offset="60%" stop-color="#0891b2" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Top Isometric Facet -->
+    <linearGradient id="lesil-facet-top" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7" />
+      <stop offset="35%" stop-color="#34d399" />
+      <stop offset="70%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+
+    <!-- Left Isometric Facet -->
+    <linearGradient id="lesil-facet-left" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14b8a6" />
+      <stop offset="25%" stop-color="#0d9488" />
+      <stop offset="65%" stop-color="#0f766e" />
+      <stop offset="100%" stop-color="#042f2e" />
+    </linearGradient>
+
+    <!-- Right Isometric Facet -->
+    <linearGradient id="lesil-facet-right" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="35%" stop-color="#0369a1" />
+      <stop offset="75%" stop-color="#075985" />
+      <stop offset="100%" stop-color="#082f49" />
+    </linearGradient>
+
+    <!-- Front Left Bevel -->
+    <linearGradient id="lesil-facet-front-left" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="50%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#065f46" />
+    </linearGradient>
+
+    <!-- Front Right Bevel -->
+    <linearGradient id="lesil-facet-front-right" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#075985" />
+    </linearGradient>
+
+    <!-- Floating 3D Core Energy Conduit -->
+    <linearGradient id="lesil-core-plasma" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="20%" stop-color="#a7f3d0" />
+      <stop offset="55%" stop-color="#34d399" />
+      <stop offset="85%" stop-color="#06b6d4" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+
+    <!-- Specular Edge Gradients -->
+    <linearGradient id="lesil-specular-top" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95" />
+      <stop offset="40%" stop-color="#a7f3d0" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.3" />
+    </linearGradient>
+
+    <linearGradient id="lesil-specular-spine" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9" />
+      <stop offset="30%" stop-color="#6ee7b7" stop-opacity="0.8" />
+      <stop offset="70%" stop-color="#0d9488" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#042f2e" stop-opacity="0.2" />
+    </linearGradient>
+
+    <!-- Inner Recessed Core -->
+    <linearGradient id="lesil-inner-void" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#020617" />
+      <stop offset="60%" stop-color="#041b1a" />
+      <stop offset="100%" stop-color="#062e2b" />
+    </linearGradient>
+
+    <filter id="lesil-shadow-floor" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="24" stdDeviation="20" flood-color="#020617" flood-opacity="0.9" />
+    </filter>
+
+    <filter id="lesil-laser-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur1" />
+      <feGaussianBlur stdDeviation="2" result="blur2" />
+      <feMerge>
+        <feMergeNode in="blur1" />
+        <feMergeNode in="blur2" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Ambient Radial Aura -->
+  <circle cx="256" cy="256" r="235" fill="url(#lesil-glow)" />
+
+  <!-- Ground Shadow -->
+  <ellipse cx="256" cy="460" rx="170" ry="38" fill="#010409" opacity="0.75" />
+
+  <!-- Main 3D Prism Structure (identical isometric geometry to Axil) -->
+  <g filter="url(#lesil-shadow-floor)">
+    <path d="M 256 52 L 78 155 L 78 355 L 256 458 L 256 255 Z" fill="url(#lesil-facet-left)" />
+    <path d="M 256 52 L 434 155 L 434 355 L 256 458 L 256 255 Z" fill="url(#lesil-facet-right)" />
+    <path d="M 256 52 L 434 155 L 256 255 L 78 155 Z" fill="url(#lesil-facet-top)" />
+
+    <!-- Inner Chamber -->
+    <g>
+      <path d="M 256 120 L 372 186 L 372 340 L 256 406 L 140 340 L 140 186 Z" fill="url(#lesil-inner-void)" />
+      <path d="M 140 186 L 256 252 L 256 406 L 140 340 Z" fill="#042b26" opacity="0.92" />
+      <path d="M 256 252 L 372 186 L 372 340 L 256 406 Z" fill="#032136" opacity="0.95" />
+      <path d="M 256 120 L 372 186 L 256 252 L 140 186 Z" fill="#064e44" opacity="0.8" />
+    </g>
+
+    <!-- Monolith L Structure (matching Axil's bevelled monolith style) -->
+    <path d="M 180 144 L 228 144 L 228 318 L 180 354 Z" fill="url(#lesil-facet-front-left)" />
+    <path d="M 180 354 L 228 318 L 352 318 L 336 354 Z" fill="url(#lesil-facet-front-right)" />
+
+    <!-- Specular Edges -->
+    <path d="M 78 155 L 256 52" stroke="url(#lesil-specular-top)" stroke-width="4.5" stroke-linecap="round" fill="none" />
+    <path d="M 256 52 L 434 155" stroke="url(#lesil-specular-top)" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.8" />
+    <path d="M 256 255 L 256 458" stroke="url(#lesil-specular-spine)" stroke-width="3.5" stroke-linecap="round" fill="none" />
+    <path d="M 78 155 L 78 355" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" fill="none" opacity="0.6" />
+    <path d="M 434 155 L 434 355" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" fill="none" opacity="0.5" />
+    <path d="M 78 355 L 256 458 L 434 355" stroke="#10b981" stroke-width="2" stroke-linecap="round" fill="none" opacity="0.4" />
+
+    <!-- Neon Core Conduit (L stream pipeline) -->
+    <g filter="url(#lesil-laser-glow)">
+      <path d="M 204 164 L 204 334 L 334 334" fill="none" stroke="url(#lesil-core-plasma)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" />
+      <polygon points="354,334 330,322 336,334 330,346" fill="#ffffff" />
+      <circle cx="204" cy="164" r="8" fill="#ffffff" />
+      <circle cx="204" cy="334" r="7" fill="#6ee7b7" />
+      <circle cx="334" cy="334" r="6" fill="#38bdf8" />
+    </g>
+
+    <!-- Lens Glint -->
+    <g transform="translate(256, 52)">
+      <ellipse cx="0" cy="0" rx="14" ry="1.5" fill="#ffffff" opacity="0.9" />
+      <ellipse cx="0" cy="0" rx="1.5" ry="14" fill="#ffffff" opacity="0.9" />
+      <circle cx="0" cy="0" r="3" fill="#ffffff" />
+    </g>
+  </g>
+</svg>

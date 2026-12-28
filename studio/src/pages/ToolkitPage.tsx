@@ -39,7 +39,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#16202e]">Toolkit</h1>
           <p className="mt-1 text-xs sm:text-sm text-[#52637a]">
-            Zero-Python native toolchain (<code className="font-mono text-[#16202e]">axilc.exe</code>, <code className="font-mono text-[#16202e]">axilfmt.exe</code>, <code className="font-mono text-[#16202e]">axillint.exe</code>) and <code className="font-mono text-[#16202e]">setup_axil.sh</code> installer.
+            Zero-Python native toolchains for <strong className="text-[#16202e]">Axil</strong> (<code className="font-mono text-[#16202e]">axilc.exe</code>, <code className="font-mono text-[#16202e]">axilfmt.exe</code>, <code className="font-mono text-[#16202e]">axillint.exe</code>) and <strong className="text-[#047857]">Lesil</strong> (<code className="font-mono text-[#16202e]">lesilc.exe</code>, <code className="font-mono text-[#16202e]">lesil_lsp.exe</code>, self-hosted <code className="font-mono text-[#16202e]">lesilc.lesil</code>).
           </p>
         </div>
 
@@ -66,9 +66,9 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
       {/* 3-Step Setup */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {[
-          { step: '01', title: 'Make executable', cmd: 'chmod +x setup_axil.sh' },
-          { step: '02', title: 'Extract & run tests', cmd: './setup_axil.sh' },
-          { step: '03', title: 'Compile any .axil file', cmd: './axil-lang/bin/axilc.exe app.axil -o app.exe' }
+          { step: '01', title: 'Build a Lesil app (1 command)', cmd: './lesil-lang/bin/lesilc.exe build app.lesil -o app.exe' },
+          { step: '02', title: 'Compile an Axil binary', cmd: './axil-lang/bin/axilc.exe app.axil -o app.exe' },
+          { step: '03', title: 'Emit Android arm64 .so + JNI', cmd: './axil-lang/bin/axilc.exe eng.axil --target android-arm64-so --android-pkg com.app.Eng -o libeng.so' }
         ].map((item) => (
           <div key={item.step} className="neu-raised rounded-2xl p-5 space-y-3">
             <div className="flex items-baseline gap-2">
@@ -85,8 +85,8 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
       {/* Verification Suite */}
       <div className="neu-raised rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between text-xs font-mono">
-          <h2 className="text-[#16202e] font-semibold">Automated Test Suite (python -m unittest discover -s axil-lang/tests -v)</h2>
-          <span className="text-[#047857] font-semibold">95 / 95 passing</span>
+          <h2 className="text-[#16202e] font-semibold">Automated Test Suite (axil-lang/tests + lesil-lang/tests)</h2>
+          <span className="text-[#047857] font-semibold">105 / 105 passing</span>
         </div>
 
         <div className="neu-inset rounded-xl overflow-x-auto">
@@ -115,51 +115,55 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
         </div>
       </div>
 
-      {/* 3-Stage Bootstrap Fixed Point */}
+      {/* Dual 3-Stage Bootstrap Fixed Point */}
       <div className="neu-raised rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between text-xs font-mono">
-          <h2 className="text-[#16202e] font-semibold">Reproducible 3-Stage Bootstrap (Zero Python at Stage 1+)</h2>
+          <h2 className="text-[#16202e] font-semibold">Dual Reproducible Self-Hosting Bootstrap (Axil + Lesil)</h2>
           <span className="text-[#047857] font-semibold">stage2 == stage3 (bit-for-bit)</span>
         </div>
         <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed space-y-1 overflow-x-auto">
-          <div><span className="text-sky-400">Stage 0 → Win64:</span> python axil-lang/bootstrap/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc.exe --target windows-x86_64-native <span className="text-slate-400">(68,608 B)</span></div>
-          <div><span className="text-sky-400">Stage 0 → ELF64:</span> python axil-lang/bootstrap/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(66,050 B, W^X)</span></div>
-          <div><span className="text-sky-400">Zero-Python Win:</span> ./axil-lang/bin/axilc.exe app.axil -o app.exe <span className="text-slate-400">(or -o lib.dll for native PE32+ DLL)</span></div>
-          <div><span className="text-sky-400">Zero-Python And:</span> ./axil-lang/bin/axilc.exe engine.axil --target android-arm64-so --android-pkg com.axil.Engine -o libengine.so <span className="text-slate-400">(arm64-v8a + JNI)</span></div>
-          <div className="pt-1 text-emerald-300">Verified: stage2 == stage3 byte-for-byte fixed point · v4.0.0 (95/95 tests)</div>
+          <div><span className="text-sky-400">Axil Native Win64:</span> ./axil-lang/bin/axilc.exe app.axil -o app.exe <span className="text-slate-400">(68,608 B compiler · zero Python)</span></div>
+          <div><span className="text-sky-400">Axil Android .so :</span> ./axil-lang/bin/axilc.exe engine.axil --target android-arm64-so --android-pkg com.axil.Engine -o libengine.so</div>
+          <div><span className="text-emerald-400">Lesil Native Win64:</span> ./lesil-lang/bin/lesilc.exe build app.lesil -o app.exe <span className="text-slate-400">(26,624 B compiler · zero Python)</span></div>
+          <div><span className="text-emerald-400">Lesil Self-Host  :</span> lesilc.lesil → stage1 → stage2 → stage3 <span className="text-slate-400">(7,168 B · SHA256 stage2 == stage3)</span></div>
+          <div className="pt-1 text-emerald-300">Verified: Dual stage2 == stage3 byte-for-byte fixed points · v4.3.0 (105/105 tests: 95 Axil + 10 Lesil)</div>
         </div>
       </div>
 
       {/* Layout & Flags */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="neu-raised rounded-2xl p-5 space-y-3">
-          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Directory Layout (v4.0.0)</h2>
+          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Monorepo Layout (v4.3.0)</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed overflow-x-auto">
-            <pre className="m-0">{`axil-lang/
-├── src/axilc.axil     # 100% pure-Axil compiler (ELF64, .exe, .dll, arm64-v8a & x86_64 .so)
-├── bootstrap/         # Stage 0 Python seed only (axilc.py, targets.py, elf64_run.py)
-├── bin/               # Zero-Python binaries: axilc.exe (68.6 KB), axilfmt.exe, axillint.exe
-├── lib/std.axil       # Reclaiming heap, Vec, HashMap, Mutex, UTF-8, Winsock
-├── lib/android.axil   # Android ARM64 syscalls, 28 JNIEnv* offsets, Logcat & FNV-1a
-├── lib/android_ui.axil# Pure-Axil Android UI & WebView framework (zero Java/Kotlin)
-├── tests/             # 95 automated tests (v4.0.0)
-├── tools/             # axilfmt.axil, axillint.axil, axilpkg.py, axil_lsp.py
-├── editors/vscode/    # VS Code TextMate syntax grammar
-├── benchmarks/        # Reproducible benchmark harness
-└── docs/              # Formal v2.1/v3.0 specification & ROADMAP.md`}</pre>
+            <pre className="m-0">{`Axil/
+├── studio/                   # Axil + Lesil Studio & Docs (Vite + React + TS)
+├── axil-lang/
+│   ├── src/axilc.axil        # 100% pure-Axil compiler (ELF64, .exe, .dll, Android .so)
+│   ├── bootstrap/            # Stage 0 Python seed (axilc.py, targets.py, elf64_run.py)
+│   ├── bin/                  # Zero-Python: axilc.exe (68.6 KB), axilfmt.exe, axillint.exe
+│   ├── lib/                  # std.axil (Arena/RingBuf/io_uring), android.axil, android_ui.axil
+│   └── tests/                # 95 automated Axil tests
+├── lesil-lang/
+│   ├── compiler/lesilc.axil  # Pure-Axil Lesil compiler -> bin/lesilc.exe (26.6 KB)
+│   ├── compiler/lesilc.lesil # Self-hosted Lesil compiler (7.1 KB, stage2 == stage3)
+│   ├── lsp/lesil_lsp.axil    # Pure-Axil LSP -> bin/lesil_lsp.exe (1.5 KB)
+│   ├── std/                  # 10 stdlib modules (core, io, mem, table, net, json, pal, ui/*)
+│   └── tests/                # 10 automated zero-Python Lesil tests
+├── TRADEMARK.md              # Axil & Lesil Trademark & Logo Policy
+└── LICENSE.md                # Apache License 2.0`}</pre>
           </div>
         </div>
 
         <div className="neu-raised rounded-2xl p-5 space-y-3">
-          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Compiler Flags &amp; Modes</h2>
+          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Compiler Flags &amp; CLI Commands</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed space-y-1.5 overflow-x-auto">
+            <div><span className="text-emerald-400">lesilc.exe build</span>  Single-command .lesil -&gt; .axil -&gt; native binary (zero Python)</div>
             <div><span className="text-sky-400">-o &lt;binary&gt;</span>       Specify output executable or shared library path</div>
             <div><span className="text-sky-400">--target &lt;t&gt;</span>      linux-x86_64 | windows-x86_64-native | windows-x86_64-dll | windows-x86_64 | android-arm64-so | android-x86_64-so | android-arm64 | android-dex | wasm32</div>
-            <div><span className="text-sky-400">--android-pkg</span>     Emit automatic Java_* JNI trampolines for Kotlin/Java</div>
-            <div><span className="text-sky-400">-O0 / -O2</span>         Unoptimized differential baseline vs full optimizations</div>
-            <div><span className="text-sky-400">--safe / --strict</span> Runtime ud2 traps + static borrow (&amp;/&amp;!), UAF &amp; div0 checks</div>
-            <div><span className="text-sky-400">--debug</span>           Emit sidecar .axildbg.json source-line &amp; symbol map</div>
-            <div><span className="text-sky-400">axilpkg new</span>       Scaffold cli, mt, ffi, or Android Gradle+Kotlin projects</div>
+            <div><span className="text-sky-400">--android-pkg</span>     Emit automatic Java_* JNI trampolines for Android</div>
+            <div><span className="text-sky-400">-O0 / -O2</span>         Unoptimized differential baseline vs full v4.0+ optimizations</div>
+            <div><span className="text-sky-400">--safe / --strict</span> Zero-cost bounds elision + ud2 traps + borrow/UAF/div0 checks</div>
+            <div><span className="text-sky-400">--pgo-gen / -use</span>  Hardware profile-guided branch layout optimization</div>
             <div><span className="text-sky-400">--dump-ir / -asm</span>  Inspect 32-bit V-ISA stream, regalloc, opt stats &amp; x86-64 ASM</div>
           </div>
         </div>

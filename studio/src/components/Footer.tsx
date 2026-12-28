@@ -31,8 +31,10 @@ export function Footer({ onNavigate }: FooterProps) {
             onClick={(e) => handleLinkClick(e, 'home')}
             className="font-bold text-[#16202e] hover:text-[#0369a1] transition cursor-pointer"
           >
-            Axil
+            Axil &amp; Lesil
           </a>
+          <span aria-hidden="true">·</span>
+          <span>v4.3.0</span>
           <span aria-hidden="true">·</span>
           <span>
             &copy; 2026{' '}
@@ -83,6 +85,14 @@ export function Footer({ onNavigate }: FooterProps) {
             className="hover:text-[#16202e] transition"
           >
             Issues
+          </a>
+          <a
+            href="https://github.com/irealashu/Axil/blob/main/TRADEMARK.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-[#16202e] transition"
+          >
+            Trademark
           </a>
           <a
             href="https://github.com/irealashu/Axil/blob/main/LICENSE.md"

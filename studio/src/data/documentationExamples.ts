@@ -1,7 +1,7 @@
 export interface DocExample {
   id: string;
   title: string;
-  category: 'Algorithms' | 'Control Flow' | 'Systems' | 'Business Logic' | 'Finance';
+  category: 'Algorithms' | 'Control Flow' | 'Systems' | 'Business Logic' | 'Finance' | 'Lesil';
   problem: string;
   description: string;
   code: string;
@@ -439,5 +439,39 @@ export const DOCUMENTATION_EXAMPLES: DocExample[] = [
     expectedOutput: 'Terminating with code 42\n',
     complexity: 'O(1) direct sys_exit(42)',
     binaryBytes: 428
+  },
+  // 6. Lesil Application Language (.lesil -> .axil -> Native)
+  {
+    id: 'lesil_soa_table',
+    title: 'Lesil: SoA table<T> & Fused |> Pipeline',
+    category: 'Lesil',
+    problem: 'Filter settled transactions and sum doubled amounts with zero intermediate allocations using Structure-of-Arrays fusion.',
+    description: 'Compiled by zero-Python lesilc.exe build into a single flat Axil @ loop over 32-byte-aligned .bss columns.',
+    code: `table Tx {\n    amount: i64\n    settled: i64\n}\nfn main() {\n    Tx.push(10, 1)\n    Tx.push(25, 0)\n    Tx.push(40, 1)\n    Tx.push(50, 1)\n    let total = Tx |> where(t => t.settled == 1) |> map(t => t.amount * 2) |> sum()\n    let cnt = Tx |> where(t => t.settled == 1) |> count()\n    print(total)\n    print(cnt)\n}`,
+    expectedOutput: '200\n3\n',
+    complexity: 'Single fused @ loop · 0 heap allocs',
+    binaryBytes: 2048
+  },
+  {
+    id: 'lesil_enum_match_region',
+    title: 'Lesil: Algebraic enum, Exhaustive match & region',
+    category: 'Lesil',
+    problem: 'Dispatch on a tagged enum with compile-time exhaustiveness checking and allocate scratch memory inside a lexical region.',
+    description: 'Missing any enum variant triggers ExhaustivenessError; returning a region_alloc pointer triggers RegionEscapeError.',
+    code: `enum Mode { Fast, Safe }\nfn check_mode(m: Mode) -> i64 {\n    match m {\n        Fast => 100,\n        Safe => 200,\n    }\n}\nfn main() {\n    region scratch {\n        let buf = region_alloc(64)\n        let r = check_mode(Safe)\n        print(r)\n    }\n}`,
+    expectedOutput: '200\n',
+    complexity: 'O(1) jump table + 1-cycle region reset',
+    binaryBytes: 2048
+  },
+  {
+    id: 'lesil_comptime_generics_target',
+    title: 'Lesil: comptime, <T> Generics & @target PAL',
+    category: 'Lesil',
+    problem: 'Fold 2 ** 10 at compile time, call a monomorphized generic function, and branch on OS target with zero runtime overhead.',
+    description: 'Compile with lesilc.exe build app.lesil -o app.exe — unused @target blocks emit zero machine instructions.',
+    code: `fn add_t<T>(a: T, b: T) -> T {\n    return a + b\n}\nfn main() {\n    let k = comptime (2 ** 10)\n    let mut acc = 0\n    for i in 0..5 {\n        acc = acc + i\n    }\n    if acc == 10 {\n        acc = add_t(acc, k)\n    }\n    @target("windows") {\n        acc = acc + 7\n    }\n    print(acc)\n}`,
+    expectedOutput: '1041\n',
+    complexity: 'O(1) comptime fold + zero-cost @target',
+    binaryBytes: 2048
   }
 ];

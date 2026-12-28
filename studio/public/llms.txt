@@ -1,16 +1,22 @@
-# Axil (v4.0.0)
+# Axil & Lesil (v4.3.0)
 
-> Self-hosting, keyword-free, stream-directional systems & mobile programming language for Linux, Windows, Android, and WebAssembly with a 100% pure-Axil compiler (`axil-lang/src/axilc.axil` -> `68.6 KB` zero-Python `axilc.exe`) emitting standalone Linux W^X ELF64, Windows PE32+ (`.exe` & `.dll`), Android 14–16 Bionic `.so` & Java-free Dalvik `classes.dex`, and WASM+WASI binaries — up to 6.93× faster than Rust `-O` and 22.3× faster compile latency.
+> Dual self-hosting, zero-dependency compiler stack for Linux, Windows, Android, and WebAssembly:
+> - **Axil (`axil-lang/`)**: Keyword-free, stream-directional systems language (`src/axilc.axil` -> `68.6 KB` zero-Python `axilc.exe`) emitting Linux W^X ELF64, Windows PE32+ (`.exe` & `.dll`), Android 14–16 Bionic `.so` & Java-free Dalvik `classes.dex`, and WASM+WASI — up to 6.93× faster than Rust `-O` and 22.3× faster compile latency.
+> - **Lesil (`lesil-lang/`)**: Zero-GC, data-oriented application language powered by Axil (`compiler/lesilc.axil` -> `26.6 KB` zero-Python `lesilc.exe`, `compiler/lesilc.lesil` -> `7.1 KB` self-hosted compiler with bit-for-bit `stage2 == stage3` SHA-256 fixed point, `lsp/lesil_lsp.axil` -> `1.5 KB` `lesil_lsp.exe`, and 10 zero-dependency `.lesil` stdlib modules).
 
 ## Key Facts
-- **Version**: 4.0.0
+- **Version**: 4.3.0
 - **Author**: Ashutosh Singh (@irealashu)
-- **License**: Apache 2.0
+- **License**: Apache 2.0 (`LICENSE.md`) · Trademark Policy (`TRADEMARK.md`)
 - **Source Repository**: https://github.com/irealashu/Axil
 - **9 Targets**: `linux-x86_64`, `windows-x86_64-native`, `windows-x86_64-dll`, `windows-x86_64`, `android-arm64-so`, `android-x86_64-so`, `android-arm64`, `android-dex`, `wasm32`
-- **Zero-Python Native Binaries (`axil-lang/bin/`)**: `axilc.exe` (`68,608 B` — ELF64, Win64 `.exe`/`.dll`, Android `arm64-v8a`/`x86_64` `.so` + `--android-pkg`), `axilfmt.exe` (`3,072 B`), `axillint.exe` (`3,584 B`)
-- **Pure-Axil Source (`axil-lang/src/`)**: `axilc.axil` only (Stage 0 Python seed isolated in `axil-lang/bootstrap/`)
-- **Verification**: 95/95 automated tests passing + reproducible `stage2 == stage3` 3-stage bootstrap fixed point + XMM8–15 spilling + 100% Java-free Android Activity/WebViewClient/WebChromeClient DEX & APK
+- **Zero-Python Native Binaries**:
+  - `axil-lang/bin/axilc.exe` (`68,608 B`), `axilfmt.exe` (`3,072 B`), `axillint.exe` (`3,584 B`)
+  - `lesil-lang/bin/lesilc.exe` (`26,624 B` — single-command `build`, SoA `table<T>`, fused `|>`, `region`, `enum`/`match`, `comptime`, `<T>`, `@target`), `lesil_lsp.exe` (`1,536 B`)
+- **Dual Self-Hosting Fixed Points**:
+  - `axil-lang/src/axilc.axil`: `stage2 == stage3` SHA-256 verified
+  - `lesil-lang/compiler/lesilc.lesil`: `stage2 == stage3` SHA-256 verified (`7,168 B` binary)
+- **Verification**: **105 / 105** automated tests passing (95 Axil + 10 Lesil)
 
 ## Verified Benchmarks vs. Rust 1.101.0 (`rustc -O`)
 - **500,000 × 9^81 (78 digits)**: 36.2 ms vs 250.7 ms (**6.93× faster**, 3,072 B vs 5.08 MB)
@@ -19,26 +25,27 @@
 - **2B i64 Array Sum (16 GB)**: 131.2 ms vs 186.5 ms (**1.42× faster**, 2,560 B vs 5.08 MB)
 - **2B Arithmetic Series**: 5.8 ms vs 7.4 ms (**1.27× faster**, 2,048 B vs 5.08 MB)
 - **10-Live-Var Irregular Kernel**: 65.7 ms vs 68.0 ms (**1.03× faster**, 2,560 B vs 5.08 MB)
-- **Compile Latency (Win64 `.exe`)**: 7.74 ms (`axilc.exe`, zero Python) vs 172.6 ms (`rustc -O -C linker=rust-lld`) — **22.3× faster**, 1,536 B vs 5.06 MB (**3,297× smaller**)
+- **Compile Latency (Win64 `.exe`)**: 7.74 ms (`axilc.exe`) vs 172.6 ms (`rustc -O + rust-lld`) — **22.3× faster**, 1,536 B vs 5.06 MB (**3,297× smaller**)
 
 ## CLI Usage
 ```bash
-# Zero-Python native compiler (.exe, .dll, Android 14-16 .so, Linux ELF64)
+# Single-command zero-Python Lesil build (.lesil -> native .exe)
+./lesil-lang/bin/lesilc.exe build app.lesil -o app.exe
+
+# Zero-Python Axil compiler (.exe, .dll, Android 14-16 arm64-v8a .so, Linux ELF64)
 ./axil-lang/bin/axilc.exe app.axil -o app.exe
 ./axil-lang/bin/axilc.exe lib.axil -o lib.dll
-./axil-lang/bin/axilc.exe engine.axil -o libengine.so
+./axil-lang/bin/axilc.exe engine.axil --target android-arm64-so --android-pkg com.axil.Engine -o libengine.so
 
-# Zero-Python formatter & linter
+# Zero-Python formatter, linter & Lesil LSP
 ./axil-lang/bin/axilfmt.exe -w app.axil
 ./axil-lang/bin/axillint.exe app.axil
-
-# Stage 0 multi-target compiler (Java-free Dalvik classes.dex, ARM64 .so, WASM)
-python3 axil-lang/bootstrap/axilc.py app.axil --target android-dex -o classes.dex
+./lesil-lang/bin/lesil_lsp.exe
 ```
 
 ## Site Sections
-- **Home (`#/`)**: Language overview, verified Rust head-to-head + compile latency benchmarks, core properties, and FAQ.
-- **Developer Studio (`#/studio`)**: Browser-based Axil compiler playground with live stdout, strace, ELF64 hex dump, x86-64 disassembly, register inspector, and shareable snippet links.
-- **Documentation (`#/docs`)**: Worked examples, formal v3.2.0 language specification, and operator reference.
-- **Toolkit (`#/toolkit`)**: Zero-Python native toolchain overview, 87/87 automated test matrix, 3-stage bootstrap, and directory layout.
-- **Changelog (`#/whats-new`)**: Complete release history from v1.0 through v3.2.0.
+- **Home (`#/`)**: Dual-language Axil + Lesil overview, side-by-side code, verified Rust benchmarks, and FAQ.
+- **Studio (`#/studio`)**: Interactive browser compiler with live stdout, strace, ELF64 hex dump, x86-64 disassembly, register inspector, and shareable links.
+- **Documentation (`#/docs`)**: Worked Axil & Lesil examples, 13-chapter v4.3.0 specification (including Lesil), and operator reference.
+- **Toolkit (`#/toolkit`)**: Zero-Python native toolchains for Axil & Lesil, 105/105 test matrix, dual `stage2 == stage3` bootstrap, and monorepo layout.
+- **Changelog (`#/whats-new`)**: Complete release history from v1.0 through v4.3.0.

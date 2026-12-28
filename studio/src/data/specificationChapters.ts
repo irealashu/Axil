@@ -173,7 +173,7 @@ i | @ [ > 0 : i | $ | i | - 1 > i ]`,
   {
     num: 8,
     title: 'Complete Formal EBNF Grammar',
-    summary: 'Concise formal EBNF production rules governing the core Axil v3.2.0 syntax.',
+    summary: 'Concise formal EBNF production rules governing the core Axil v4.3.0 syntax.',
     body: 'Every valid Axil core pipeline conforms to the following Extended Backus-Naur Form (EBNF) grammar:',
     codeSnippet: `program         = { statement ( "\\n" | ";" ) } ;
 statement       = stream_head { pipe_op | store_op } ;
@@ -235,7 +235,7 @@ IDENT           = ( letter | "_" ) { letter | digit | "_" } ;`
     num: 11,
     title: 'Compiler CLI, Diagnostics & Error Reference',
     summary: 'Command-line flags, binary introspection tools, and compile-time error diagnostics.',
-    body: 'As of v3.5.0, the self-hosted native axilc.exe (68.6 KB, zero Python) compiles directly to Linux W^X ELF64, Windows PE32+ (.exe and .dll), and Android 14–16 Bionic arm64-v8a & x86_64 .so with --android-pkg. The Stage 0 bootstrap CLI (axil-lang/bootstrap/axilc.py) adds 9-target emission including Java-free Dalvik classes.dex, WASM+WASI, and full inspection flags.',
+    body: 'As of v4.3.0, the zero-Python native compilers axilc.exe (68.6 KB) and lesilc.exe (26.6 KB) compile directly to Linux W^X ELF64, Windows PE32+ (.exe and .dll), and Android 14–16 Bionic arm64-v8a & x86_64 .so with --android-pkg. The Stage 0 bootstrap CLI (axil-lang/bootstrap/axilc.py) adds 9-target emission including Java-free Dalvik classes.dex, WASM+WASI, and full inspection flags.',
     codeSnippet: `# Zero-Python native compiler (Win64 .exe, .dll, Android .so, or Linux ELF64)
 ./axil-lang/bin/axilc.exe program.axil -o program.exe
 ./axil-lang/bin/axilc.exe mathlib.axil -o mathlib.dll
@@ -255,14 +255,42 @@ python3 axil-lang/bootstrap/axilc.py program.axil --dump-tokens --dump-asm --rea
   },
   {
     num: 12,
-    title: 'Multi-Target Systems Architecture (v3.5.0)',
-    summary: 'Delivered self-hosting, W^X memory safety, 9-target binary emission across Linux, Windows, Android & WASM, and zero-Python CLI tools.',
-    body: 'Axil v3.5.0 ships as a complete, self-hosting multi-target systems and mobile platform with 100% pure-Axil compiler source in axil-lang/src/ and 89/89 automated tests.',
+    title: 'Axil v4.0+ Multi-Target & Optimizer Architecture',
+    summary: '19 zero-memory register slots (11 GPRs + XMM8–15), GVN/comptime, AVX2 prefetcht0, Arena/RingBuf/io_uring, 9 targets, and zero-Python self-hosting.',
+    body: 'Axil v4.0+ (shipped in v4.3.0) delivers a complete, self-hosting multi-target systems and mobile platform with 100% pure-Axil compiler source in axil-lang/src/ and 95/95 automated Axil tests.',
     details: [
+      { label: '19 Zero-Memory Register Slots', text: '11 pinned GPRs plus 1-cycle vmovq spilling to XMM8–XMM15, single-pass GVN/CSE, comptime stream folding, dead-branch elimination, 64-token leaf inlining, and AVX2 prefetcht0.' },
       { label: 'Zero-Python Native Toolchain', text: 'Standalone axilc.exe (68.6 KB), axilfmt.exe (3.1 KB), and axillint.exe (3.6 KB) compile and verify Axil programs without Python, GCC, LLVM, or NDK.' },
-      { label: '9 Verified Binary Targets', text: 'Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 14–16 16 KB-aligned .so (arm64-v8a & x86_64) + arm64 PIE + Java-free Dalvik classes.dex, and WASM+WASI.' },
-      { label: 'Static Safety & Concurrency', text: 'Optional --safe ud2 hardware traps, --strict borrow (&/&!) / UAF / double-free checks, reclaiming free-list heap, and native OS multithreading.' },
-      { label: 'Reproducible 3-Stage Bootstrap', text: 'Self-hosted axilc.axil compiles itself to a bit-for-bit fixed point (stage2 == stage3) with Stage 0 Python isolated in axil-lang/bootstrap/.' }
+      { label: '9 Verified Binary Targets', text: 'Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 14–16 16 KB-aligned .so (arm64-v8a & x86_64) + arm64 PIE + 100% Java-free Dalvik classes.dex, and WASM+WASI.' },
+      { label: 'Systems Runtime & Safety', text: 'Bump-Pointer Arena, Lock-Free RingBuf, Linux io_uring in lib/std.axil, zero-cost --safe bounds elision, --strict borrow/UAF checks, and --pgo-gen/--pgo-use.' }
+    ]
+  },
+  {
+    num: 13,
+    title: 'Lesil Application Language Specification (v4.3.0)',
+    summary: 'Zero-GC, data-oriented application language compiling directly onto Axil with lexical regions, SoA table<T> SIMD fusion, exhaustive match, and self-hosted lesilc.lesil.',
+    body: 'Lesil (.lesil) is the high-level application language built directly on top of Axil. Its pure-Axil compiler (lesilc.exe, 26.6 KB) and self-hosted compiler (lesilc.lesil, 7.1 KB, stage2 == stage3 SHA-256 verified) lower ergonomic application code into register-friendly Axil pipelines with zero GC, zero runtime VM, and zero Python.',
+    codeSnippet: `table Tx { amount: i64, settled: i64 }
+enum Mode { Fast, Safe }
+fn main() {
+    let k = comptime (2 ** 10)
+    Tx.push(40, 1); Tx.push(50, 1)
+    let total = Tx |> where(t => t.settled == 1) |> map(t => t.amount * 2) |> sum()
+    print(total + k)
+}`,
+    tableHeaders: ['Construct', 'Syntax', 'Lowering & Guarantee'],
+    tableRows: [
+      ['Lexical Region', 'region r { let p = region_alloc(64) }', '1-cycle bump-pointer arena; compile-time RegionEscapeError on leak'],
+      ['SoA Table + Fusion', 'Tx |> where(...) |> map(...) |> sum()/count()', '32B-aligned columns fused into one flat Axil @ loop (zero intermediate allocs)'],
+      ['Algebraic Enum & Match', 'enum Mode { Fast, Safe }; match m { ... }', 'Unboxed integer tags; compile-time ExhaustivenessError on missing variants'],
+      ['Comptime & Generics', 'comptime (2 ** 10); fn add_t<T>(a: T, b: T)', 'Evaluated at compile time; zero-cost monomorphized subroutines'],
+      ['Compile-Time PAL', '@target("linux"|"windows"|"android"|"wasm")', 'Dead targets pruned at compile time (zero runtime branch cost)'],
+      ['Inline Axil Interop', 'axil { 7 | * 6 > raw }', 'Direct zero-overhead escape hatch to Axil registers, SIMD, and syscalls']
+    ],
+    details: [
+      { label: 'Single-Command Native Build', text: 'Run lesilc.exe build app.lesil -o app.exe to compile .lesil -> .axil -> native binary in one step with zero Python.' },
+      { label: '10-Module Zero-Dep Stdlib', text: 'Ships std/core, io, mem, table, net (io_uring / Win64 IOCP), json, pal, ui/android, ui/desktop (Win32 / Wayland), and ui/wasm.' },
+      { label: 'Self-Hosted Fixed Point', text: 'lesil-lang/compiler/lesilc.lesil compiles itself to a 7,168 B native binary with bit-for-bit identical stage2 == stage3 SHA-256 hashes.' }
     ]
   }
 ];

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { AxilLogo } from './AxilLogo';
+import { LesilLogo } from './LesilLogo';
 import { getPageHref } from '../utils/seo';
 
 export type PageId = 'home' | 'studio' | 'docs' | 'toolkit' | 'whats-new';
@@ -36,11 +37,16 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
         <a
           href={getPageHref('home')}
           onClick={(e) => handleLinkClick(e, 'home')}
-          className="flex items-center gap-2.5 cursor-pointer text-left shrink-0 rounded-lg py-1"
-          title="Axil Home"
+          className="flex items-center gap-2 cursor-pointer text-left shrink-0 rounded-lg py-1"
+          title="Axil & Lesil Home"
         >
-          <AxilLogo className="w-6 h-6 object-contain" />
+          <div className="flex items-center -space-x-1">
+            <AxilLogo className="w-6 h-6 object-contain" />
+            <LesilLogo className="w-6 h-6 object-contain" />
+          </div>
           <span className="font-bold text-base tracking-tight text-[#16202e] font-mono">Axil</span>
+          <span className="text-slate-400 font-mono text-xs">+</span>
+          <span className="font-bold text-base tracking-tight text-[#047857] font-mono">Lesil</span>
           <span className="text-[11px] font-mono text-[#52637a]">4.3.0</span>
         </a>
 

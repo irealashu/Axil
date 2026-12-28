@@ -1,32 +1,34 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { PageId } from '../components/Navbar';
+import { AxilLogo } from '../components/AxilLogo';
+import { LesilLogo } from '../components/LesilLogo';
 import { getPageHref } from '../utils/seo';
 
 interface HomePageProps {
   onNavigate: (page: PageId) => void;
 }
 
-const FAQ_ITEMS = [
+const FAQ_ITEMS: { question: string; answer: string }[] = [
   {
-    question: 'What is the Axil programming language?',
+    question: 'What are Axil and Lesil?',
     answer:
-      'Axil is an original, keyword-free, stream-directional systems language where values flow left-to-right through pipe operators (|) into arithmetic, bitwise, SIMD, conditional (?), loop (@), subroutine (::/->), and output ($) stages without operator precedence tables.'
+      'Axil (.axil) is a keyword-free, stream-directional systems language that compiles directly to standalone native machine code with zero external dependencies. Lesil (.lesil) is the high-level, zero-GC, data-oriented application language built directly on top of Axil — adding lexical region arenas, SoA table<T> pipelines, algebraic enums, exhaustive match, comptime, and monomorphized generics.'
   },
   {
-    question: 'How does Axil compile native binaries without GCC, LLVM, NDK, or a linker?',
+    question: 'Do Axil and Lesil require Python, GCC, LLVM, or a linker?',
     answer:
-      'Axil lowers source code into a verified 32-bit Linear Stream IR, runs optimizing passes (11-GPR Chaitin register allocation, SCEV, 8× AVX2, cmovcc, GPR-SROA, SPCDD, and middle-end constant folding), and emits standalone Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 16 KB-aligned ET_DYN .so (arm64-v8a & x86_64) + Dalvik classes.dex, or WASM+WASI binaries directly to disk.'
+      'No. Both compilers ship as standalone zero-Python native binaries: axilc.exe (68.6 KB) and lesilc.exe (26.6 KB), plus self-hosted lesilc.lesil (7.1 KB) and axilc.axil with bit-for-bit verified stage2 == stage3 SHA-256 fixed points. They emit Linux W^X ELF64, Windows PE32+ (.exe & .dll), Android 14–16 Bionic .so & Java-free Dalvik classes.dex, and WASM+WASI directly.'
   },
   {
-    question: 'How fast is Axil compared to Rust -O?',
+    question: 'How fast are Axil and Lesil compared to Rust -O?',
     answer:
-      'On 5 interleaved native Windows x86-64 runs against Rust 1.101.0 (rustc -O) with bit-for-bit identical outputs, Axil beats Rust across all 6 compute fronts: 500k × 9^81 (36.2 ms vs 250.7 ms — 6.93× faster), 2,000 × 1000! (263.8 ms vs 445.9 ms — 1.69×), 4-thread parallel 2,000 × 1000! (109.7 ms vs 156.4 ms — 1.43× in 3.5 KB), 2B i64 array sum (1.42×), 2B series (1.27×), and 10-live-var irregular kernel (1.03×).'
+      'On 5 interleaved native Windows x86-64 runs against Rust 1.101.0 (rustc -O) with bit-for-bit identical outputs, Axil beats Rust across all 6 compute fronts: 500k × 9^81 (36.2 ms vs 250.7 ms — 6.93× faster), 2,000 × 1000! (263.8 ms vs 445.9 ms — 1.69×), 4-thread parallel 2,000 × 1000! (109.7 ms vs 156.4 ms — 1.43× in 3.5 KB), 2B i64 array sum (1.42×), 2B series (1.27×), and 10-live-var irregular kernel (1.03×), with 22.3× faster compile latency.'
   },
   {
-    question: 'What platforms, security controls, and developer tools are included in v4.0.0?',
+    question: 'What is included in v4.3.0 across both toolchains?',
     answer:
-      'v4.0.0 introduces 19 zero-memory register slots (11 GPRs + XMM8–XMM15 1-cycle vmovq spilling), single-pass GVN/CSE, comptime stream evaluation, constant dead-branch folding, 64-token leaf inlining, AVX2 prefetcht0, zero-cost --safe bounds elision, --pgo-gen/--pgo-use, Bump-Pointer Arena & Lock-Free Ring Buffer + io_uring in lib/std.axil, 100% Java-free Android Activity/WebView DEX emission, zero-Python axilc.exe/axilfmt.exe/axillint.exe, and 95 automated tests across Linux, Windows, Android, and WASM.'
+      'v4.3.0 delivers 19 zero-memory register slots (11 GPRs + XMM8–XMM15 1-cycle spilling), single-pass GVN/comptime, AVX2 prefetcht0, 64-token leaf inlining, Arena/RingBuf/io_uring, 100% Java-free Android Activity/WebView DEX, full zero-Python Lesil (table<T> SoA fusion, region escape checking, enum/exhaustive match, generics, @target, single-command lesilc.exe build, 10-module stdlib), self-hosted lesilc.lesil, and 105/105 automated tests.'
   }
 ];
 
@@ -42,17 +44,30 @@ export function HomePage({ onNavigate }: HomePageProps) {
   return (
     <div className="flex-1 flex flex-col">
       {/* Hero */}
-      <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
+      <section className="pt-14 pb-16 sm:pt-20 sm:pb-20 px-4 sm:px-6 max-w-5xl mx-auto text-center">
+        <div className="flex items-center justify-center gap-4 mb-5">
+          <div className="neu-raised rounded-2xl p-2.5 flex items-center gap-2">
+            <AxilLogo className="w-8 h-8" />
+            <span className="font-mono text-xs font-bold text-[#16202e] pr-1">Axil</span>
+          </div>
+          <span className="font-mono text-xs text-[#52637a] font-semibold">+</span>
+          <div className="neu-raised rounded-2xl p-2.5 flex items-center gap-2">
+            <LesilLogo className="w-8 h-8" />
+            <span className="font-mono text-xs font-bold text-[#047857] pr-1">Lesil</span>
+          </div>
+        </div>
+
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v4.3.0 · 105/105 Tests (95 Axil + 10 Zero-Python Lesil) · Self-Hosted lesilc.lesil (stage2 == stage3) &amp; lesilc.exe (26 KB) · Linux · Windows · Android · WASM
+          v4.3.0 · 105/105 Tests (95 Axil + 10 Lesil) · Self-Hosted axilc.exe (68.6 KB) &amp; lesilc.exe (26.6 KB) · Linux · Windows · Android · WASM
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
-          Self-hosting stream code, compiled directly to native binaries.
+          Two self-hosting languages. One zero-dependency native stack.
         </h1>
 
-        <p className="mt-5 text-[#52637a] text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-          Axil compiles keyword-free, left-to-right data pipelines straight into standalone Linux W^X ELF64, Windows PE32+ (.exe &amp; .dll), Android 16 KB-aligned JNI .so &amp; Java-free Dalvik classes.dex, and WebAssembly+WASI binaries — no GCC, no NDK, no linker, and no libc.
+        <p className="mt-5 text-[#52637a] text-base sm:text-lg max-w-3xl mx-auto leading-relaxed">
+          <strong className="text-[#16202e]">Axil</strong> gives you bare-metal, keyword-free stream pipelines and direct machine-code emission.{' '}
+          <strong className="text-[#047857]">Lesil</strong> layers zero-GC lexical regions, SoA <code className="font-mono text-sm text-[#16202e]">table&lt;T&gt;</code> SIMD fusion, and algebraic types straight onto Axil — targeting Linux W^X ELF64, Windows PE32+ (.exe &amp; .dll), Android 14–16 Bionic .so &amp; Java-free Dalvik DEX, and WASM with zero GCC, LLVM, NDK, or libc.
         </p>
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
@@ -70,7 +85,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
             onClick={(e) => handleLinkClick(e, 'docs')}
             className="neu-btn px-6 py-2.5 rounded-xl font-medium text-sm cursor-pointer"
           >
-            Documentation
+            Docs &amp; Spec
           </a>
 
           <a
@@ -78,31 +93,70 @@ export function HomePage({ onNavigate }: HomePageProps) {
             onClick={(e) => handleLinkClick(e, 'toolkit')}
             className="neu-btn px-6 py-2.5 rounded-xl font-medium text-sm cursor-pointer"
           >
-            Download Compiler
+            Download Compilers
           </a>
         </div>
 
-        {/* Code Example */}
-        <div className="mt-14 max-w-2xl mx-auto neu-raised rounded-2xl p-4 text-left">
-          <div className="flex items-center justify-between px-1 pb-2.5 text-xs font-mono text-[#52637a]">
-            <span>main.axil</span>
-            <span>x86-64 ELF64</span>
+        {/* Dual-Language Code Examples: Axil + Lesil */}
+        <div className="mt-14 grid grid-cols-1 lg:grid-cols-2 gap-6 text-left">
+          <div className="neu-raised rounded-2xl p-4 flex flex-col">
+            <div className="flex items-center justify-between px-1 pb-2.5 text-xs font-mono text-[#52637a]">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#16202e]">
+                <AxilLogo className="w-4 h-4" />
+                main.axil
+              </span>
+              <span>Systems Layer · 68.6 KB axilc.exe</span>
+            </div>
+            <div className="neu-code-well rounded-xl p-4 sm:p-5 font-mono text-xs sm:text-[13px] leading-relaxed space-y-1.5 overflow-x-auto flex-1">
+              <p className="text-slate-400 italic"># Keyword-free stream pipeline &amp; direct syscalls</p>
+              <p>
+                <span className="text-amber-300">2</span>{' '}
+                <span className="text-sky-400">|</span>{' '}
+                <span className="text-sky-400">**</span>{' '}
+                <span className="text-amber-300">10</span>{' '}
+                <span className="text-sky-400">&gt;</span>{' '}
+                <span className="text-slate-100">kb</span>
+              </p>
+              <p>
+                <span className="text-emerald-300">&quot;1 KB = &#123;kb&#125; bytes\n&quot;</span>{' '}
+                <span className="text-sky-400">|</span>{' '}
+                <span className="text-amber-300">$</span>
+              </p>
+              <p className="text-slate-400 italic pt-1"># 256-bit AVX2 / 19 zero-mem reg slots</p>
+              <p>
+                <span className="text-slate-100">5</span>{' '}
+                <span className="text-sky-400">&gt;</span>{' '}
+                <span className="text-slate-100">n; 1 &gt; acc</span>
+              </p>
+              <p>
+                <span className="text-slate-100">n</span>{' '}
+                <span className="text-sky-400">| @ [</span>{' '}
+                <span className="text-amber-300">&gt; 0</span>{' '}
+                <span className="text-sky-400">:</span>{' '}
+                <span className="text-slate-100">acc | * n &gt; acc | n | -- &gt; n</span>{' '}
+                <span className="text-sky-400">]</span>
+              </p>
+            </div>
           </div>
-          <div className="neu-code-well rounded-xl p-4 sm:p-5 font-mono text-xs sm:text-[13px] leading-relaxed space-y-1.5 overflow-x-auto">
-            <p className="text-slate-400 italic"># Left-to-right arithmetic, bitwise shifts, and compile-time interpolation</p>
-            <p>
-              <span className="text-amber-300">2</span>{' '}
-              <span className="text-sky-400">|</span>{' '}
-              <span className="text-sky-400">**</span>{' '}
-              <span className="text-amber-300">10</span>{' '}
-              <span className="text-sky-400">&gt;</span>{' '}
-              <span className="text-slate-100">kb</span>
-            </p>
-            <p>
-              <span className="text-emerald-300">&quot;1 KB = &#123;kb&#125; bytes\n&quot;</span>{' '}
-              <span className="text-sky-400">|</span>{' '}
-              <span className="text-amber-300">$</span>
-            </p>
+
+          <div className="neu-raised rounded-2xl p-4 flex flex-col">
+            <div className="flex items-center justify-between px-1 pb-2.5 text-xs font-mono text-[#52637a]">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#047857]">
+                <LesilLogo className="w-4 h-4" />
+                app.lesil
+              </span>
+              <span>Application Layer · 26.6 KB lesilc.exe</span>
+            </div>
+            <div className="neu-code-well rounded-xl p-4 sm:p-5 font-mono text-xs sm:text-[13px] leading-relaxed space-y-1 overflow-x-auto flex-1">
+              <p className="text-slate-400 italic">// SoA table&lt;T&gt;, fused |&gt; pipeline &amp; lexical region</p>
+              <p><span className="text-emerald-300">table</span> <span className="text-sky-300">Tx</span> &#123; amount: i64, settled: i64 &#125;</p>
+              <p><span className="text-emerald-300">fn</span> <span className="text-sky-300">main</span>() &#123;</p>
+              <p className="pl-3"><span className="text-emerald-300">let</span> k = <span className="text-amber-300">comptime</span> (2 ** 10)</p>
+              <p className="pl-3">Tx.push(40, 1); Tx.push(50, 1)</p>
+              <p className="pl-3"><span className="text-emerald-300">let</span> sum = Tx <span className="text-sky-400">|&gt;</span> where(t =&gt; t.settled == 1) <span className="text-sky-400">|&gt;</span> map(t =&gt; t.amount * 2) <span className="text-sky-400">|&gt;</span> sum()</p>
+              <p className="pl-3">print(sum + k)</p>
+              <p>&#125;</p>
+            </div>
           </div>
         </div>
       </section>
@@ -119,16 +173,16 @@ export function HomePage({ onNavigate }: HomePageProps) {
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
-            <h3 className="text-sm font-bold text-[#16202e]">W^X Security &amp; 9 Verified Targets</h3>
+            <h3 className="text-sm font-bold text-[#047857]">Lesil: Zero-GC Regions &amp; SoA Fusion</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Separate <code className="font-mono text-[#16202e]">R-X</code> / <code className="font-mono text-[#16202e]">RW-</code> segments (zero RWX), Windows <code className="font-mono text-[#16202e]">.exe</code> &amp; <code className="font-mono text-[#16202e]">.dll</code>, Android <code className="font-mono text-[#16202e]">arm64-v8a</code>/<code className="font-mono text-[#16202e]">x86_64</code> <code className="font-mono text-[#16202e]">.so</code> + Java-free Dalvik <code className="font-mono text-[#16202e]">classes.dex</code>, WASM+WASI, and static borrow/UAF checks.
+              Lexical <code className="font-mono text-[#16202e]">region</code> bump arenas with compile-time <code className="font-mono text-[#16202e]">RegionEscapeError</code>, columnar <code className="font-mono text-[#16202e]">table&lt;T&gt;</code> fused <code className="font-mono text-[#16202e]">|&gt;</code> pipelines, exhaustive <code className="font-mono text-[#16202e]">match</code>, <code className="font-mono text-[#16202e]">comptime</code>, <code className="font-mono text-[#16202e]">&lt;T&gt;</code> generics, <code className="font-mono text-[#16202e]">@target</code>, and 10 stdlib modules.
             </p>
           </article>
 
           <article className="neu-raised rounded-2xl p-6 space-y-2">
-            <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting &amp; Complete App Platform</h3>
+            <h3 className="text-sm font-bold text-[#16202e]">Dual Self-Hosting &amp; 9 Targets</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              100% pure-Axil <code className="font-mono text-[#16202e]">src/</code> with native 68.6 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code>, Java-free <code className="font-mono text-[#16202e]">Activity</code>/<code className="font-mono text-[#16202e]">WebViewClient</code> DEX emission + <code className="font-mono text-[#16202e]">lib/android_ui.axil</code>, bump-pointer Arena + lock-free RingBuf + <code className="font-mono text-[#16202e]">io_uring</code>, <code className="font-mono text-[#16202e]">stage2 == stage3</code> bootstrap, and 95 automated tests.
+              Both <code className="font-mono text-[#16202e]">axilc.axil</code> and <code className="font-mono text-[#16202e]">lesilc.lesil</code> pass bit-for-bit <code className="font-mono text-[#16202e]">stage2 == stage3</code> SHA-256 verification. Emit Linux W^X ELF64, Windows <code className="font-mono text-[#16202e]">.exe</code>/<code className="font-mono text-[#16202e]">.dll</code>, Android 14–16 <code className="font-mono text-[#16202e]">.so</code> + Java-free Dalvik DEX, and WASM — <strong className="text-[#16202e]">105/105 tests passing</strong>.
             </p>
           </article>
         </div>
@@ -150,7 +204,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <thead>
                 <tr className="border-b border-slate-300/60 text-[#52637a]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil v4.0.0</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil + Lesil v4.3.0</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Speedup</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>
@@ -207,11 +261,11 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   <td className="py-2.5 px-4 text-right text-[#16202e]">1,536 B vs 5.06 MB (3,297×)</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">Compile Latency (Win64 .dll / Android .so)</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">7.82 ms (.dll) · 11.36 ms (.so)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">External linker / Android NDK</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">Zero SDK / Zero Linker</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">1,536 B (.dll) · 17,008 B (.so)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">Lesil Compiler Footprint</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">lesilc.exe (26.6 KB) · lesilc.lesil (7.1 KB)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">rustc + LLVM (~1 GB+)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">stage2 == stage3</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">Zero Python · Zero LLVM</td>
                 </tr>
               </tbody>
             </table>
@@ -234,7 +288,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
             >
               Documentation
             </a>{' '}
-            or install the{' '}
+            or download the{' '}
             <a
               href={getPageHref('toolkit')}
               onClick={(e) => handleLinkClick(e, 'toolkit')}

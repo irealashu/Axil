@@ -1,7 +1,7 @@
 {
-  "name": "Axil — Native ELF64 Compiler & Studio",
-  "short_name": "Axil",
-  "description": "Keyword-free, stream-directional programming language that compiles directly to standalone Linux x86-64 ELF64 executables.",
+  "name": "Axil & Lesil — Native Compilers & Studio",
+  "short_name": "Axil+Lesil",
+  "description": "Dual self-hosting, zero-dependency systems (Axil) and application (Lesil) programming languages for Linux, Windows, Android, and WebAssembly.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#edf1f7",
@@ -9,6 +9,11 @@
   "icons": [
     {
       "src": "./logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "./lesil-logo.svg",
       "sizes": "any",
       "type": "image/svg+xml"
     },

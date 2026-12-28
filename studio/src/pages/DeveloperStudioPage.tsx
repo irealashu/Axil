@@ -68,6 +68,13 @@ export const PLAYGROUND_PRESETS: PlaygroundPreset[] = [
     filename: '08_exit_code.axil',
     code: `# Increment, interpolation & custom exit code\n41 | ++ > answer\n"Computed answer: {answer}\\n" | $\nanswer | !!`,
     description: 'Unary increment, string interpolation, and sys_exit(42).'
+  },
+  {
+    id: 'lesil_lowered',
+    name: '09_lesil_lowered.axil',
+    filename: '09_lesil_lowered.axil',
+    code: `# Lowered from Lesil: comptime (2 ** 10) + fused for loop\n1024 > k\n0 > acc\n0 > i\ni | @ [ < 5 : acc | + i > acc | i | + 1 > i ]\nacc | + k | + 7 > total\n"Lesil lowered result = {total}\\n" | $`,
+    description: 'Exact Axil pipeline emitted by lesilc.exe for comptime + for loop.'
   }
 ];
 

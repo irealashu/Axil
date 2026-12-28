@@ -22,7 +22,7 @@ export function DocsPage({ onLoadExampleToPlayground }: DocsPageProps) {
     Prism.highlightAll();
   }, [selectedExampleId, selectedChapterNum, docView, opCategory]);
 
-  const categories = ['Algorithms', 'Control Flow', 'Systems', 'Business Logic', 'Finance'] as const;
+  const categories = ['Algorithms', 'Control Flow', 'Systems', 'Business Logic', 'Finance', 'Lesil'] as const;
   const opCategories = ['All', 'Stream & Sinks', 'Memory & Subroutines', 'Arithmetic & Power', 'Bitwise & Shifts', 'Unary Transforms', 'Control Flow'] as const;
 
   const currentExample = useMemo(() => {
@@ -63,7 +63,7 @@ export function DocsPage({ onLoadExampleToPlayground }: DocsPageProps) {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#16202e]">Documentation</h1>
           <p className="mt-1 text-xs sm:text-sm text-[#52637a]">
-            Language specification, operator reference, and runnable examples.
+            Axil &amp; Lesil v4.3.0 specification, operator reference, and runnable examples.
           </p>
         </div>
 

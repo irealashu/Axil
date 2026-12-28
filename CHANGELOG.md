@@ -1,6 +1,24 @@
 # Changelog
 
-All notable changes to Axil are documented in this file.
+All notable changes to **Axil** and **Lesil** are documented in this file.
+
+## [4.3.0] — Complete Zero-Python Lesil Language, Full Stdlib, Self-Hosted `lesilc.lesil` & Website/Trademark Update
+- Ported all Lesil language features directly into pure-Axil `lesil-lang/compiler/lesilc.axil` → `lesil-lang/bin/lesilc.exe` (`26,624 B`, zero Python): `table<T>` SoA columnar layout + fused `|> where(...) |> map(...) |> sum()/count()`, `if`/`else`, `for i in start..end`, `struct`, `enum`, exhaustive `match` (`ExhaustivenessError`), `T ! E` (`fail`), `comptime (a op b)`, monomorphized `<T>` generics, `@target("linux"|"windows"|"android"|"wasm")`, and single-command `lesilc.exe build <app.lesil> -o <out.exe>`.
+- Shipped complete 10-module zero-dependency Lesil standard library (`std/core`, `io`, `mem`, `table`, `net` over `io_uring`/IOCP, `json`, `pal`, `ui/android`, `ui/desktop`, `ui/wasm`).
+- Achieved reproducible self-hosting in Lesil itself (`lesil-lang/compiler/lesilc.lesil`, `7,168 B` native binary) with bit-for-bit SHA-256 `stage2 == stage3` verification across both `.axil` and `.exe` outputs.
+- Added `TRADEMARK.md`, the isometric Prism-L Lesil logo (`studio/public/lesil-logo.svg` & `LesilLogo.tsx`), and updated the entire `studio/` website, specification (Chapter 13), examples, and `llms.txt` for both Axil and Lesil (**105/105 tests passing**).
+
+## [4.2.0] — 100% Pure-Axil Zero-Python Lesil Compiler & LSP
+- Removed all Python files from `lesil-lang/compiler/` and `lesil-lang/lsp/` and shipped native `lesilc.exe` and `lesil_lsp.exe` (`1,536 B`).
+
+## [4.1.0] — Lesil Application Language Launch & Monorepo Layout
+- Organized monorepo into `studio/`, `axil-lang/`, and `lesil-lang/`; fixed string-interpolation liveness and Win64 volatile register preservation.
+
+## [4.0.0] — Axil v4.0 Optimizer & Systems Architecture
+- Added 19 zero-memory register slots (`11 GPRs + XMM8–XMM15` 1-cycle `vmovq` spilling), single-pass GVN/CSE, `comptime` folding, dead-branch folding, 64-token leaf inlining, AVX2 `prefetcht0`, zero-cost `--safe` bounds elision, `--pgo-gen`/`--pgo-use`, and Bump-Pointer Arena + Lock-Free RingBuf + `io_uring` in `lib/std.axil` (**95/95 Axil tests**).
+
+## [3.2.0 – 3.5.0] — Pure-Axil `src/`, Native Android ARM64 `.so` & 100% Java-Free Dalvik DEX
+- Isolated Stage 0 Python into `axil-lang/bootstrap/` (100% pure-Axil `axil-lang/src/`), shipped zero-Python `axilc.exe` (`68.6 KB`), `axilfmt.exe`, and `axillint.exe`, added native `--target android-arm64-so` + `--android-pkg` JNI mangling, implemented 3-class Java-free Dalvik DEX (`MainActivity`, `AxilWebViewClient`, `AxilWebChromeClient`) + `lib/android_ui.axil`, and focused on 9 targets across Linux, Windows, Android, and WASM.
 
 ## [3.0.0] — 5-Stage Roadmap Completion
 ### Stage 1 (`v2.1-alpha`) — Compiler Correctness & Validation
