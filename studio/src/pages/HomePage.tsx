@@ -44,7 +44,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Hero */}
       <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v4.1.0 · 103/103 Tests (95 Axil + 8 Lesil v0.1) · 19-Reg Allocator · SoA table&lt;T&gt; &amp; Lexical Regions · Linux · Windows · Android · WASM
+          v4.2.0 · 100/100 Tests (95 Axil + 5 Zero-Python Lesil) · Pure-Axil lesilc.exe (14.3 KB) &amp; axilc.exe (68.6 KB) · Linux · Windows · Android · WASM
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">

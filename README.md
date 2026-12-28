@@ -135,7 +135,7 @@ bash axil-lang/bootstrap_test.sh
 Axil/
 ├── studio/       # Web IDE, documentation, and interactive Studio (Vite + React + TS)
 ├── axil-lang/    # Self-hosting Axil v4.0.0 compiler, stdlib, tools, and 95-test suite
-└── lesil-lang/   # Lesil v0.1.0 high-level application language powered by Axil (8/8 tests)
+└── lesil-lang/   # 100% pure-Axil Lesil compiler (lesilc.axil -> 14.3 KB lesilc.exe, zero Python!)
 ```
 
 ## Studio Web App Development & Build

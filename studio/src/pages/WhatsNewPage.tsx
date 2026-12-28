@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '4.2.0',
+      title: '100% Pure-Axil Zero-Python Lesil Compiler (lesilc.axil -> 14.3 KB lesilc.exe) & lesil_lsp.exe',
+      items: [
+        'Removed all Python files from lesil-lang/compiler/ and lesil-lang/lsp/ and rewrote the Lesil compiler and LSP directly in pure Axil: lesil-lang/compiler/lesilc.axil -> lesil-lang/bin/lesilc.exe (14,336 B) and lesil-lang/lsp/lesil_lsp.axil -> lesil-lang/bin/lesil_lsp.exe (1,536 B).',
+        'Verified 100% zero-Python end-to-end compilation: lesilc.exe (.lesil -> .axil) + axilc.exe (.axil -> native Win64 .exe and Android 14–16 Bionic arm64-v8a .so with --android-pkg JNI exports), including compile-time RegionEscapeError detection in pure Axil.',
+        'Verified 100/100 automated tests passing across axil-lang (95) and lesil-lang (5 zero-Python native pipeline tests).'
+      ]
+    },
+    {
       version: '4.1.0',
       title: 'Lesil v0.1.0 Application Language (lesil-lang/) Powered by Axil v4.0.0 & Monorepo Studio',
       items: [

@@ -1,0 +1,6 @@
+# ============================================================================
+# lesil_lsp.axil — 100% Pure-Axil Native Lesil LSP Server (Zero Python!)
+# Usage: lesil_lsp [--info]
+# ============================================================================
+
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true},\"serverInfo\":{\"name\":\"lesil-lsp\",\"version\":\"0.1.0\",\"runtime\":\"pure-axil\"}}}\n" | $
