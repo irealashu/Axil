@@ -1,7 +1,7 @@
-# Lesil (`lesil-lang`) — 100% Zero-Python & Self-Hosted Compiler
+# Lesil (`lesil-lang`) — 100% Zero-Python & Self-Hosted Compiler (v5.0.0)
 
-> **Zero-Python, Zero-GC, Data-Oriented Application Language Powered by Axil v4.0**
-> Written directly in Axil (`compiler/lesilc.axil` → `bin/lesilc.exe`, `26.6 KB`, `lsp/lesil_lsp.axil` → `bin/lesil_lsp.exe`, `1.5 KB`) **AND self-hosted in Lesil itself** (`compiler/lesilc.lesil`, `7.1 KB` native binary with verified bit-for-bit `stage2 == stage3` SHA-256 fixed point). Compiles `.lesil` directly into standalone **Windows `.exe`/`.dll`**, **Linux W^X ELF64**, and **Android 14–16 `arm64-v8a`/`x86_64` `.so`** with **ZERO Python at runtime**.
+> **Zero-Python, Zero-Java, Zero-Gradle, Zero-GC Application Language Powered by Axil v5.0**
+> Compiled directly by pure-Axil `axilc.exe` (`bin/lesilc.exe` `24.0 KB`, `bin/lesilpkg.exe` `5.1 KB`, `bin/lesil_lsp.exe` `2.5 KB`) **AND self-hosted in Lesil itself** (`compiler/lesilc.lesil`, `7.6 KB` native binary with verified 100% zero-Python `stage2 == stage3` SHA-256 fixed point). Emits standalone **Windows `.exe`/`.dll`**, **Linux W^X ELF64**, and **ready-to-install 17 KB Android APKs** (`lesilc.exe apk`) with **ZERO Python, ZERO Java, ZERO Kotlin, and ZERO Gradle**.
 
 ## Zero-Python Quick Start
 

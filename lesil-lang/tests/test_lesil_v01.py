@@ -10,6 +10,7 @@ LESIL_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 REPO_ROOT = os.path.abspath(os.path.join(LESIL_ROOT, '..'))
 LESILC_EXE = os.path.join(LESIL_ROOT, 'bin', 'lesilc.exe')
 LESIL_LSP_EXE = os.path.join(LESIL_ROOT, 'bin', 'lesil_lsp.exe')
+LESILPKG_EXE = os.path.join(LESIL_ROOT, 'bin', 'lesilpkg.exe')
 AXILC_EXE = os.path.join(REPO_ROOT, 'axil-lang', 'bin', 'axilc.exe')
 
 sys.path.insert(0, os.path.join(REPO_ROOT, 'axil-lang', 'bootstrap'))
@@ -255,7 +256,7 @@ class TestLesilZeroPythonNative(unittest.TestCase):
             for fn in files:
                 if fn.endswith('.lesil'):
                     std_files.append(os.path.join(root, fn))
-        self.assertGreaterEqual(len(std_files), 10)
+        self.assertGreaterEqual(len(std_files), 14)
         with tempfile.TemporaryDirectory() as td:
             for sf in std_files:
                 out_axil = os.path.join(td, os.path.basename(sf) + '.axil')
@@ -263,10 +264,9 @@ class TestLesilZeroPythonNative(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, f"Failed to compile {sf}: {r.stderr}")
 
     @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(LESILC_EXE), "Requires native Windows lesilc.exe")
-    def test_10_self_hosted_lesilc_lesil_stage2_equals_stage3_fixed_point(self):
+    def test_10_self_hosted_lesilc_lesil_zero_python_stage2_equals_stage3(self):
         import hashlib
         lesilc_src = os.path.join(LESIL_ROOT, 'compiler', 'lesilc.lesil')
-        axilc_py = os.path.join(REPO_ROOT, 'axil-lang', 'bootstrap', 'axilc.py')
         with tempfile.TemporaryDirectory() as td:
             s1_a = os.path.join(td, 's1.axil')
             s1_e = os.path.join(td, 's1.exe')
@@ -275,15 +275,13 @@ class TestLesilZeroPythonNative(unittest.TestCase):
             s3_a = os.path.join(td, 's3.axil')
             s3_e = os.path.join(td, 's3.exe')
 
-            # Stage 1: pure-Axil lesilc.exe compiles lesilc.lesil
+            # 100% ZERO-PYTHON 3-stage bootstrap using ONLY lesilc.exe + axilc.exe!
             self.assertEqual(subprocess.run([LESILC_EXE, lesilc_src, '-o', s1_a], timeout=15).returncode, 0)
-            self.assertEqual(subprocess.run([sys.executable, axilc_py, s1_a, '--target', 'windows-x86_64-native', '-o', s1_e], timeout=15).returncode, 0)
-            # Stage 2: self-hosted stage1.exe compiles lesilc.lesil
+            self.assertEqual(subprocess.run([AXILC_EXE, s1_a, '-o', s1_e], timeout=15).returncode, 0)
             self.assertEqual(subprocess.run([s1_e, lesilc_src, '-o', s2_a], timeout=15).returncode, 0)
-            self.assertEqual(subprocess.run([sys.executable, axilc_py, s2_a, '--target', 'windows-x86_64-native', '-o', s2_e], timeout=15).returncode, 0)
-            # Stage 3: self-hosted stage2.exe compiles lesilc.lesil
+            self.assertEqual(subprocess.run([AXILC_EXE, s2_a, '-o', s2_e], timeout=15).returncode, 0)
             self.assertEqual(subprocess.run([s2_e, lesilc_src, '-o', s3_a], timeout=15).returncode, 0)
-            self.assertEqual(subprocess.run([sys.executable, axilc_py, s3_a, '--target', 'windows-x86_64-native', '-o', s3_e], timeout=15).returncode, 0)
+            self.assertEqual(subprocess.run([AXILC_EXE, s3_a, '-o', s3_e], timeout=15).returncode, 0)
 
             def _sha(path):
                 with open(path, 'rb') as f:
@@ -293,6 +291,63 @@ class TestLesilZeroPythonNative(unittest.TestCase):
             h2e, h3e = _sha(s2_e), _sha(s3_e)
             self.assertEqual(h2a, h3a, "stage2.axil != stage3.axil")
             self.assertEqual(h2e, h3e, "stage2.exe != stage3.exe")
+
+    @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(LESILC_EXE), "Requires native Windows lesilc.exe")
+    def test_11_zero_python_native_android_dex_and_apk(self):
+        import struct
+        import zipfile
+        import zlib
+        with tempfile.TemporaryDirectory() as td:
+            src_p = os.path.join(td, 'mob.lesil')
+            apk_p = os.path.join(td, 'mob.apk')
+            dex_p = os.path.join(td, 'native.dex')
+            with open(src_p, 'w', encoding='utf-8') as f:
+                f.write("fn triple(x: i64) -> i64 { return x * 3 }\n")
+
+            r_dex = subprocess.run(
+                [AXILC_EXE, os.path.join(REPO_ROOT, 'axil-lang', 'examples', '01_hello.axil'), '--target', 'android-dex', '-o', dex_p],
+                capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(r_dex.returncode, 0, r_dex.stderr)
+            with open(dex_p, 'rb') as f:
+                dex = f.read()
+            self.assertEqual(dex[:8], b'dex\n035\x00')
+            self.assertEqual(struct.unpack_from('<I', dex, 8)[0], zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+
+            r_apk = subprocess.run(
+                [LESILC_EXE, 'apk', src_p, '-o', apk_p],
+                cwd=REPO_ROOT, capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(r_apk.returncode, 0, r_apk.stderr + r_apk.stdout)
+            with zipfile.ZipFile(apk_p, 'r') as zf:
+                self.assertIsNone(zf.testzip())
+                self.assertIn('AndroidManifest.xml', zf.namelist())
+                self.assertIn('classes.dex', zf.namelist())
+                self.assertIn('lib/arm64-v8a/libaxil_app.so', zf.namelist())
+                so_info = targets.validate_android_elf_so(zf.read('lib/arm64-v8a/libaxil_app.so'), arch='arm64')
+                self.assertEqual(so_info['page_align'], 0x4000)
+                self.assertIn('triple', so_info['exports'])
+
+    @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(LESILPKG_EXE), "Requires native Windows lesilpkg.exe")
+    def test_12_zero_python_lesilpkg_exe_and_vscode_grammar(self):
+        rv = subprocess.run([LESILPKG_EXE, 'version'], capture_output=True, text=True, timeout=15)
+        self.assertEqual(rv.returncode, 0, rv.stderr)
+        self.assertIn('lesilpkg 5.0.0', rv.stdout)
+        with tempfile.TemporaryDirectory() as td:
+            proj = os.path.join(td, 'myapp')
+            exe_p = os.path.join(td, 'myapp.exe')
+            self.assertEqual(subprocess.run([LESILPKG_EXE, 'new', proj], cwd=REPO_ROOT, timeout=15).returncode, 0)
+            self.assertTrue(os.path.exists(os.path.join(proj, 'lesil.toml')))
+            self.assertEqual(
+                subprocess.run([LESILPKG_EXE, 'build', os.path.join(proj, 'main.lesil'), '-o', exe_p], cwd=REPO_ROOT, timeout=15).returncode,
+                0,
+            )
+            r_run = subprocess.run([exe_p], capture_output=True, text=True, timeout=15)
+            self.assertEqual(r_run.stdout.strip(), '1024')
+        grammar_p = os.path.join(LESIL_ROOT, 'editors', 'vscode', 'syntaxes', 'lesil.tmLanguage.json')
+        with open(grammar_p, 'r', encoding='utf-8') as f:
+            g = json.load(f)
+        self.assertEqual(g['scopeName'], 'source.lesil')
 
 
 if __name__ == '__main__':

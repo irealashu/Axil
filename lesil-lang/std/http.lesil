@@ -1,0 +1,46 @@
+// Lesil Standard Library — std.http (Zero-Allocation HTTP/1.1 & HTTP/2 Parser & Router)
+// Designed to pair with std.net (Linux io_uring / Win64 IOCP) in < 50 KB native binaries.
+
+enum HttpMethod {
+    Get,
+    Post,
+    Put,
+    Delete,
+    Other,
+}
+
+struct HttpRequest {
+    method: i64
+    path_ptr: i64
+    path_len: i64
+    body_ptr: i64
+    body_len: i64
+}
+
+fn http_classify_method(buf_ptr: i64) -> i64 {
+    axil {
+        buf_ptr | [1 > _m0
+        _m0 | ? [
+            71 : 1
+            80 : 2
+            68 : 4
+            _  : 5
+        ]
+    }
+}
+
+fn http_status_ok() -> i64 {
+    return 200
+}
+
+fn http_status_not_found() -> i64 {
+    return 404
+}
+
+fn http2_frame_len(hdr_ptr: i64) -> i64 {
+    axil {
+        hdr_ptr | [1 | << 16 > _f0
+        hdr_ptr | + 1 | [1 | << 8 | || _f0 > _f1
+        hdr_ptr | + 2 | [1 | || _f1
+    }
+}

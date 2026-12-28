@@ -3,14 +3,14 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![Trademark Policy](https://img.shields.io/badge/Trademark-Policy-047857.svg)](TRADEMARK.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v4.3.0](https://img.shields.io/badge/Version-v4.3.0%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Version: v5.0.0](https://img.shields.io/badge/Version-v5.0.0%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
 [![Targets: Linux | Windows | Android | WASM](https://img.shields.io/badge/Targets-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
-[![Tests: 105/105 Passing](https://img.shields.io/badge/Tests-105%2F105%20Passing-emerald.svg)](https://github.com/irealashu/Axil)
+[![Tests: 107/107 Passing](https://img.shields.io/badge/Tests-107%2F107%20Passing-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
 
 **Axil** (`axil-lang/`) and **Lesil** (`lesil-lang/`) form a dual self-hosting, zero-dependency programming stack that compiles directly into standalone Linux W^X ELF64, Windows PE32+ (`.exe` & `.dll`), Android 14–16 Bionic `.so` & Java-free Dalvik `classes.dex`, and WebAssembly+WASI binaries — with no GCC, no Clang, no LLVM, no NDK, and no libc.
 
-As of **v4.3.0**, the stack ships **105/105 passing tests** (95 Axil + 10 Lesil), dual bit-for-bit reproducible **`stage2 == stage3`** self-hosting fixed points (`axilc.axil` & `lesilc.lesil`), zero-Python native compilers (`axilc.exe` `68.6 KB`, `lesilc.exe` `26.6 KB`, `lesil_lsp.exe` `1.5 KB`), **19 zero-memory register slots (11 GPRs + `XMM8–XMM15`)**, Lesil **SoA `table<T>` fused `|>` pipelines**, **lexical `region` escape checking**, **10-module Lesil stdlib**, **100% Java-free Android Activity/WebView DEX**, and verified **1.03×–6.93× speedups over Rust 1.101.0 (`rustc -O`)** + **22.3× faster compile latency**. See [TRADEMARK.md](TRADEMARK.md) for brand and logo usage guidelines.
+As of **v5.0.0**, the stack ships **107/107 passing tests** (95 Axil + 12 zero-Python Lesil), **100% zero-Python native Win64 `GetCommandLineA` + 6-arg dynamic FFI** inside `axilc.exe` (so `axilc.exe` compiles `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, and the full 3-stage `lesilc.lesil` `stage2 == stage3` bootstrap with zero Python!), **native Dalvik `classes.dex` & 17 KB 16 KB-aligned Android APK packaging** (`lesilc.exe apk`, zero Python/Java/Kotlin/Gradle!), **14 pure-Lesil stdlib modules** (`crypto`, `http`, `kv`, `ui/gpu`, `net`, `json`, `table`, `mem`, `io`, `pal`, `core`, `ui/android`, `ui/desktop`, `ui/wasm`), **VS Code extension**, and verified **1.03×–6.93× speedups over Rust 1.101.0 (`rustc -O`)** + **22.3× faster compile latency**. See [TRADEMARK.md](TRADEMARK.md) for brand and logo usage guidelines.
 
 ---
 

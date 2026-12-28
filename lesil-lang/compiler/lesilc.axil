@@ -1680,13 +1680,24 @@
 ]
 
 ::parse_pos_arg [
-  # Check if arg is "build" (b=98, u=117)
-  p_a | [1 | ? [ == 98 : -> chk_build_cmd | -> set_in_path ]
+  # Check if arg is "build" (b=98, u=117) or "apk" (a=97, p=112, k=107)
+  p_a | [1 | ? [
+    98 : -> chk_build_cmd
+    97 : -> chk_apk_cmd
+    _  : -> set_in_path
+  ]
 ]
 ::chk_build_cmd [
   p_a | + 1 | [1 | ? [ == 117 : -> mark_build_mode | -> set_in_path ]
 ]
+::chk_apk_cmd [
+  p_a | + 1 | [1 | ? [ == 112 : -> chk_apk_cmd2 | -> set_in_path ]
+]
+::chk_apk_cmd2 [
+  p_a | + 2 | [1 | ? [ == 107 : -> mark_apk_mode | -> set_in_path ]
+]
 ::mark_build_mode [ 1 > build_mode | k | + 1 > k ]
+::mark_apk_mode   [ 1 > build_mode | 3 > tgt_os | k | + 1 > k ]
 ::set_in_path [
   in_path | ? [ == 0 : p_a > in_path | 0 ]
   k | + 1 > k
@@ -1747,6 +1758,7 @@
   tgt_os | ? [
     0 : -> cmd_tgt_linux
     2 : -> cmd_tgt_and
+    3 : -> cmd_tgt_apk
     _ : 0
   ]
   " -o \"" > p_a
@@ -1764,6 +1776,7 @@
 ]
 ::cmd_tgt_linux [ " --target linux-x86_64" > p_a | -> cmd_str ]
 ::cmd_tgt_and   [ " --target android-arm64-so" > p_a | -> cmd_str ]
+::cmd_tgt_apk   [ " --target android-apk" > p_a | -> cmd_str ]
 
 ::write_out_file [
   257 | $$ (-100, out_path, 577, 420) > k

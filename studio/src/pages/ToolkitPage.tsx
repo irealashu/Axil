@@ -29,7 +29,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
     { stage: 'v3.4.0 (Java-Free Android DEX)', suite: 'test_stage12_android_dex_and_minimal.py', scope: '3-class Dalvik DEX (MainActivity extends Activity + AxilWebViewClient + AxilWebChromeClient), lib/android_ui.axil, android-pure-axil template (0 .java/.kt files), direct 16 KB-aligned pack-apk, full JNIEnv*, f64 C/JNI ABI', count: '6 / 6', status: 'Pass' },
     { stage: 'v3.3.0 (Zero-Python Native)', suite: 'test_stage11_native_multitarget.py', scope: 'Pure-Axil axilc.exe directly emits working Windows .exe & .dll (live ctypes), Android 14–16 arm64-v8a & x86_64 .so with --android-pkg JNI mangling & blr x16 IP0 FFI, and W^X ELF64; zero-Python axilfmt.exe & axillint.exe; 100% pure-Axil src/', count: '8 / 8', status: 'Pass' },
     { stage: 'v4.0.0 (Optimizer & Runtime)', suite: 'test_v4_optimizations.py', scope: 'XMM8–XMM15 1-cycle spilling (19 zero-mem vars), comptime & dead-branch folding, single-pass GVN/CSE, zero-cost --safe bounds elision, 64-token leaf inlining, AVX2 prefetcht0, Bump-Pointer Arena, Lock-Free RingBuf, io_uring & PGO CLI', count: '6 / 6', status: 'Pass' },
-    { stage: 'v4.3.0 (Lesil Zero-Python & Self-Host)', suite: 'lesil-lang/tests/test_lesil_v01.py', scope: 'Pure-Axil lesilc.exe (26 KB) single-command build, SoA table<T> + fused |> pipelines, enum/exhaustive match, if/else, for, comptime, generics <T>, @target, 10-module stdlib, lesil_lsp.exe, and self-hosted lesilc.lesil stage2 == stage3 SHA-256 fixed point', count: '10 / 10', status: 'Pass' }
+    { stage: 'v5.0.0 (Zero-Python Complete Platform)', suite: 'lesil-lang/tests/test_lesil_v01.py', scope: 'axilc.exe Win64 GetCommandLineA + FFI, native --target android-dex & lesilc.exe apk (17 KB APK, 0 Python/Java/Gradle), 14-module stdlib (crypto/http/kv/gpu), native lesilpkg.exe, lesil_lsp.exe, VS Code grammar, and 100% zero-Python lesilc.lesil stage2 == stage3 fixed point', count: '12 / 12', status: 'Pass' }
   ];
 
   return (
@@ -86,7 +86,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
       <div className="neu-raised rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between text-xs font-mono">
           <h2 className="text-[#16202e] font-semibold">Automated Test Suite (axil-lang/tests + lesil-lang/tests)</h2>
-          <span className="text-[#047857] font-semibold">105 / 105 passing</span>
+          <span className="text-[#047857] font-semibold">107 / 107 passing</span>
         </div>
 
         <div className="neu-inset rounded-xl overflow-x-auto">

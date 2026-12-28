@@ -58,7 +58,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </div>
 
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v4.3.0 · 105/105 Tests (95 Axil + 10 Lesil) · Self-Hosted axilc.exe (68.6 KB) &amp; lesilc.exe (26.6 KB) · Linux · Windows · Android · WASM
+          v5.0.0 · 107/107 Tests (95 Axil + 12 Zero-Python Lesil) · Pure-Axil axilc.exe + lesilc.exe + lesilpkg.exe + Native Android APK · Linux · Windows · Android · WASM
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -204,7 +204,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <thead>
                 <tr className="border-b border-slate-300/60 text-[#52637a]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil + Lesil v4.3.0</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil + Lesil v5.0.0</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Speedup</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>

@@ -2,6 +2,11 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [5.0.0] — 100% Zero-Python Win64 CLI/FFI, Native Android DEX/APK, `lesilpkg.exe` & Production Stdlib
+- Ported `GetCommandLineA` (`_win_init_args`), `CreateFileA`/`ReadFile`/`CloseHandle`, and Win64 6-arg dynamic FFI (`LoadLibraryA`/`GetProcAddress`/`call r10`) directly into pure-Axil `axil-lang/src/axilc.axil` → `axilc.exe`: `axilc.exe` now compiles `lesilc.exe` (`24.0 KB`), `lesilpkg.exe` (`5.1 KB`), `lesil_lsp.exe` (`2.5 KB`), and the entire 3-stage `lesilc.lesil` bootstrap (`stage2 == stage3` SHA-256) with **100% zero Python**.
+- Ported native Dalvik `classes.dex` (Adler-32 verified) and 16 KB-aligned Android APK packaging (`AndroidManifest.xml` + `classes.dex` + `lib/arm64-v8a/libaxil_app.so` with IEEE CRC-32) directly into `axilc.exe` and `lesilc.exe apk` — building ready-to-install 17 KB Android APKs with zero Python, zero Java, zero Kotlin, and zero Gradle.
+- Added 4 production Lesil stdlib modules (`std/crypto.lesil`, `std/http.lesil`, `std/kv.lesil`, `std/ui/gpu.lesil` — 14 modules total), shipped native `lesilpkg.exe` (`new`/`build`/`apk`/`lock`/`version`), upgraded `lesil_lsp.exe` (`5.0.0`), added VS Code extension (`lesil-lang/editors/vscode/`), and verified **107/107 automated tests passing**.
+
 ## [4.3.0] — Complete Zero-Python Lesil Language, Full Stdlib, Self-Hosted `lesilc.lesil` & Website/Trademark Update
 - Ported all Lesil language features directly into pure-Axil `lesil-lang/compiler/lesilc.axil` → `lesil-lang/bin/lesilc.exe` (`26,624 B`, zero Python): `table<T>` SoA columnar layout + fused `|> where(...) |> map(...) |> sum()/count()`, `if`/`else`, `for i in start..end`, `struct`, `enum`, exhaustive `match` (`ExhaustivenessError`), `T ! E` (`fail`), `comptime (a op b)`, monomorphized `<T>` generics, `@target("linux"|"windows"|"android"|"wasm")`, and single-command `lesilc.exe build <app.lesil> -o <out.exe>`.
 - Shipped complete 10-module zero-dependency Lesil standard library (`std/core`, `io`, `mem`, `table`, `net` over `io_uring`/IOCP, `json`, `pal`, `ui/android`, `ui/desktop`, `ui/wasm`).

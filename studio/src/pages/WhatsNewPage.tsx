@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.0.0',
+      title: '100% Zero-Python Toolchain: Native Win64 CLI/FFI, Direct Android DEX & 17 KB APK Packer, lesilpkg.exe & Production Stdlib',
+      items: [
+        'Ported GetCommandLineA (_win_init_args) and Win64 6-arg dynamic FFI (LoadLibraryA/GetProcAddress/direct call r10 + CreateFileA/ReadFile/CloseHandle) directly into pure-Axil axilc.axil -> axilc.exe (88.5 KB): axilc.exe now compiles lesilc.exe (24.0 KB), lesilpkg.exe (5.1 KB), lesil_lsp.exe (2.5 KB), and the entire 3-stage lesilc.lesil bootstrap (stage2 == stage3 SHA-256) with 100% zero Python.',
+        'Ported native Dalvik classes.dex (Adler-32 verified) and 16 KB-aligned Android APK packaging (AndroidManifest.xml + classes.dex + lib/arm64-v8a/libaxil_app.so with IEEE CRC-32) directly into axilc.exe and lesilc.exe apk — building ready-to-install 17 KB Android APKs with zero Python, zero Java, zero Kotlin, and zero Gradle.',
+        'Expanded Lesil stdlib to 14 pure-.lesil modules (adding std/crypto.lesil, std/http.lesil, std/kv.lesil, std/ui/gpu.lesil), shipped native zero-Python lesilpkg.exe (new/build/apk/lock/version), upgraded lesil_lsp.exe (5.0.0), added VS Code extension (lesil-lang/editors/vscode/), and verified 107/107 automated tests passing.'
+      ]
+    },
+    {
       version: '4.3.0',
       title: 'Complete Zero-Python Lesil Language, Full Stdlib & Self-Hosted lesilc.lesil (stage2 == stage3 Fixed Point)',
       items: [

@@ -216,7 +216,7 @@ export function DeveloperStudioPage({
       <div className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-4">
           <h1 className="text-xl font-bold tracking-tight text-[#16202e]">Axil &amp; Lesil Studio</h1>
-          <span className="text-xs font-mono text-[#52637a]">axilc + lesilc 4.3.2</span>
+          <span className="text-xs font-mono text-[#52637a]">axilc + lesilc 5.0.0</span>
         </div>
 
         <div className="flex items-center flex-wrap gap-2">

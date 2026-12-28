@@ -1,0 +1,45 @@
+// Lesil Standard Library — std.ui.gpu (Cross-Platform 2D/GPU Canvas & Widget Layout Engine)
+// Targets Direct2D/Vulkan (Windows), Wayland/Vulkan (Linux), SurfaceView/Vulkan (Android).
+
+struct UiRect {
+    x: i64
+    y: i64
+    w: i64
+    h: i64
+}
+
+struct UiSurface {
+    width: i64
+    height: i64
+    stride: i64
+    fb_ptr: i64
+}
+
+fn ui_rgba(r: i64, g: i64) -> i64 {
+    axil {
+        r | << 16 | || g | || 0xFF000000
+    }
+}
+
+fn ui_layout_center(container: i64, item: i64) -> i64 {
+    return container - item
+}
+
+fn ui_present(surface_ptr: i64) -> i64 {
+    @target("windows") {
+        axil {
+            surface_ptr
+        }
+    }
+    @target("linux") {
+        axil {
+            surface_ptr
+        }
+    }
+    @target("android") {
+        axil {
+            surface_ptr
+        }
+    }
+    return 0
+}

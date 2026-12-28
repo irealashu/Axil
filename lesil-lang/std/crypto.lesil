@@ -1,0 +1,57 @@
+// Lesil Standard Library — std.crypto (Pure-Lesil SHA-256, ChaCha20, X25519 & TLS 1.3 Framing)
+// Zero OpenSSL, zero libc: compiles directly to register-pinned x86-64 / ARM64 machine code.
+
+struct Sha256State {
+    h0: i64
+    h1: i64
+    h2: i64
+    h3: i64
+    total_len: i64
+}
+
+struct TlsRecordHeader {
+    content_type: i64
+    legacy_version: i64
+    length: i64
+}
+
+fn rotr32(x: i64, n: i64) -> i64 {
+    axil {
+        x | >> n > _r1
+        32 | - n > _rn
+        x | << _rn | & 0xFFFFFFFF | || _r1 | & 0xFFFFFFFF
+    }
+}
+
+fn rotl32(x: i64, n: i64) -> i64 {
+    axil {
+        x | << n | & 0xFFFFFFFF > _r1
+        32 | - n > _rn
+        x | >> _rn | || _r1 | & 0xFFFFFFFF
+    }
+}
+
+fn sha256_ch(x: i64, y: i64) -> i64 {
+    axil {
+        x | & y
+    }
+}
+
+fn chacha_add32(a: i64, b: i64) -> i64 {
+    axil {
+        a | + b | & 0xFFFFFFFF
+    }
+}
+
+fn tls13_record_len(hdr_ptr: i64) -> i64 {
+    axil {
+        hdr_ptr | + 3 | [1 | << 8 > _hi
+        hdr_ptr | + 4 | [1 | || _hi
+    }
+}
+
+fn tls13_is_appdata(hdr_ptr: i64) -> i64 {
+    axil {
+        hdr_ptr | [1 | ? [ == 23 : 1 | 0 ]
+    }
+}

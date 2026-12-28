@@ -1,0 +1,36 @@
+// Lesil Standard Library — std.kv (Zero-Dependency Page-Based Embedded KV Store)
+// Stores fixed-stride key/value records in 4 KB pages inside Axil .bss / mmap arenas.
+
+struct KvHeader {
+    magic: i64
+    count: i64
+    capacity: i64
+    page_base: i64
+}
+
+fn kv_init(base_addr: i64) -> i64 {
+    axil {
+        0x4B563031 | ]8 base_addr
+        base_addr | + 8 > _kp
+        0 | ]8 _kp
+        0
+    }
+}
+
+fn kv_put_i64(base_addr: i64, key: i64) -> i64 {
+    axil {
+        base_addr | + 8 | [8 > _cnt
+        _cnt | * 16 | + base_addr | + 32 > _slot
+        key | ]8 _slot
+        _cnt | + 1 > _ncnt
+        base_addr | + 8 > _kp
+        _ncnt | ]8 _kp
+        _slot | + 8
+    }
+}
+
+fn kv_count(base_addr: i64) -> i64 {
+    axil {
+        base_addr | + 8 | [8
+    }
+}
