@@ -1,15 +1,22 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler (Zero Python!)
-# Compiles .lesil source directly into .axil (which axilc.exe compiles to
-# native Windows .exe/.dll, Linux ELF64, or Android arm64-v8a/x86_64 .so).
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v0.2.0 (Zero Python!)
 #
-# Usage: lesilc <input.lesil> [-o <output.axil>]
+# Usage:
+#   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
+#   lesilc build <input.lesil> [-o <out.exe|.dll|.so>] [--target <t>]
 #
-# Memory Arena (0x500000 - 0x6FFFFF):
-#   0x500000 : SRC_BUF   (256 KB) Input .lesil source text
-#   0x540000 : OUT_BUF   (256 KB) Emitted .axil source text
-#   0x580000 : TOK_BUF   (512 KB) Lexed tokens (24B/tok: kind, ptr, len)
-#   0x600000 : RPTR_TAB  ( 16 KB) Region-allocated ptr vars (24B: ptr, len, depth)
+# Features (100% pure Axil, zero Python):
+#   - fn / fn main / multi-arg params / generic monomorphization fn f<T>(...)
+#   - let / let mut / assign / arithmetic (+ - * / % **) / comparisons
+#   - if / else, while, for i in start..end
+#   - struct Name { f: t } -> Axil ::Name { ... }
+#   - enum Name { V1, V2(x: i64) } + fail + catch + exhaustive match (ExhaustivenessError)
+#   - table Name { f: t } + table<Name>(cap) + .push(...) + fused |> where/map/sum/count
+#   - region name { ... } + region_alloc(sz) + compile-time RegionEscapeError
+#   - comptime (expr) compile-time integer folding
+#   - @target("linux"|"windows"|"android"|"wasm") { ... } compile-time pruning
+#   - inline axil { ... } verbatim passthrough
+#   - single-command `lesilc build` invoking axilc.exe via Win64 FFI (zero Python!)
 # ============================================================================
 
 0x540000 > out_ptr
@@ -32,10 +39,17 @@
 0 > b_a
 0 > b_b
 0 > match_ok
+0 > in_path
 0 > out_path
+0 > build_mode
+0 > tgt_os
 0 > reg_depth
 0 > rptr_cnt
 0 > is_rptr
+0 > enum_cnt
+0 > enum_id_seq
+0 > tbl_col_cnt
+0 > tbl_bss_cur
 0 > in_main
 0 > loop_ok
 0 > v_ptr
@@ -50,6 +64,19 @@
 0 > fn_len
 0 > a_cnt
 0 > d_cnt
+0 > m_enum_id
+0 > m_cov_mask
+0 > m_has_wild
+0 > ct_a
+0 > ct_b
+0 > ct_op
+0 > pipe_pred_col
+0 > pipe_map_col
+0 > pipe_map_op
+0 > pipe_map_imm
+0 > pipe_is_cnt
+0 > lbl_seq
+0 > cmd_ptr
 
 # ---- Low-level output emitters ----
 
@@ -58,16 +85,10 @@
   out_ptr | + 1 > out_ptr
 ]
 
-::emit_nl [
-  10 | -> emit_ch
-]
-
-::emit_sp [
-  32 | -> emit_ch
-]
+::emit_nl [ 10 | -> emit_ch ]
+::emit_sp [ 32 | -> emit_ch ]
 
 ::emit_slice [
-  # Emits [p_a .. p_a + tmp2) to OUT_BUF
   0 > j
   j | @ [ < tmp2 :
     p_a | + j | [1 | -> emit_ch
@@ -75,23 +96,55 @@
   ]
 ]
 
-::emit_cstr [
-  # Emits Axil length-prefixed string descriptor at p_a to OUT_BUF
+::emit_str [
   p_a | [8 > tmp2
   p_a | + 8 > p_a
   -> emit_slice
 ]
 
-::emit_pipe [
-  32 | -> emit_ch
-  124 | -> emit_ch
-  32 | -> emit_ch
+::emit_pipe [ 32 | -> emit_ch | 124 | -> emit_ch | 32 | -> emit_ch ]
+::emit_gt   [ 32 | -> emit_ch | 62 | -> emit_ch | 32 | -> emit_ch ]
+
+::emit_u64 [
+  # Emits signed 64-bit integer in tmp to OUT_BUF as decimal ASCII
+  tmp | ? [ == 0 : -> emit_u64_zero | -> emit_u64_nz ]
 ]
 
-::emit_gt [
-  32 | -> emit_ch
-  62 | -> emit_ch
-  32 | -> emit_ch
+::emit_u64_zero [
+  48 | -> emit_ch
+]
+
+::emit_u64_nz [
+  tmp | ? [ < 0 : -> emit_u64_neg | 0 ]
+  0 > j
+  tmp | @ [ > 0 :
+    tmp | % 10 | + 48 > b_a
+    0x612000 | + j > e_addr
+    b_a | ]1 e_addr
+    j | + 1 > j
+    tmp | / 10 > tmp
+  ]
+  j | @ [ > 0 :
+    j | - 1 > j
+    0x612000 | + j | [1 | -> emit_ch
+    j
+  ]
+]
+
+::emit_u64_neg [
+  45 | -> emit_ch
+  0 | - tmp > tmp
+]
+
+::parse_u64_slice [
+  # Parses decimal ASCII (p_a, tmp2) -> tmp
+  0 > tmp
+  0 > j
+  j | @ [ < tmp2 :
+    p_a | + j | [1 | - 48 > b_a
+    tmp | * 10 | + b_a > tmp
+    j | + 1 > j
+  ]
 ]
 
 # ---- Token buffer helpers ----
@@ -113,19 +166,13 @@
   e_addr | + 16 | [8 > t_len
 ]
 
-::peek_tok [
-  tok_pos | -> load_tok
-]
-
-::next_tok [
-  tok_pos | -> load_tok
-  tok_pos | + 1 > tok_pos
-]
+::peek_tok [ tok_pos | -> load_tok ]
+::next_tok [ tok_pos | -> load_tok | tok_pos | + 1 > tok_pos ]
 
 # ---- String comparison helpers ----
 
-::str_eq_cstr [
-  # Compares slice (t_ptr, t_len) against Axil length-prefixed string descriptor at p_b -> match_ok
+::str_eq [
+  # Compares slice (t_ptr, t_len) against Axil string descriptor at p_b -> match_ok
   0 > match_ok
   p_b | [8 > tmp3
   p_b | + 8 > p_b
@@ -144,7 +191,6 @@
 ]
 
 ::slice_eq [
-  # Compares (p_a, tmp2) vs (p_b, tmp3) -> match_ok
   0 > match_ok
   tmp2 | ? [ == tmp3 : -> slice_eq_loop | 0 ]
 ]
@@ -160,10 +206,9 @@
   ]
 ]
 
-# ---- Region Escape Tracker ----
+# ---- Region Escape Tracker (0x600000) ----
 
 ::reg_mark_rptr [
-  # Records (v_ptr, v_len, reg_depth) in RPTR_TAB (0x600000)
   rptr_cnt | * 24 | + 0x600000 > e_addr
   v_ptr | ]8 e_addr
   e_addr | + 8 > e_addr
@@ -174,7 +219,6 @@
 ]
 
 ::reg_is_rptr [
-  # Checks if (t_ptr, t_len) is a region-allocated ptr -> is_rptr (depth > 0 or 0)
   0 > is_rptr
   0 > k
   k | @ [ < rptr_cnt :
@@ -189,38 +233,95 @@
   ]
 ]
 
-::reg_hit_rptr [
-  e_addr | + 16 | [8 > is_rptr
+::reg_hit_rptr [ e_addr | + 16 | [8 > is_rptr ]
+
+# ---- Enum Variant Table (0x604000, 32B: vptr, vlen, tag_id, enum_id) ----
+
+::add_enum_var [
+  enum_cnt | * 32 | + 0x604000 > e_addr
+  v_ptr | ]8 e_addr
+  e_addr | + 8 > e_addr
+  v_len | ]8 e_addr
+  e_addr | + 8 > e_addr
+  tmp | ]8 e_addr
+  e_addr | + 8 > e_addr
+  enum_id_seq | ]8 e_addr
+  enum_cnt | + 1 > enum_cnt
 ]
 
+::find_enum_var [
+  # Searches (t_ptr, t_len) in ENUM_TAB -> tmp = tag_id (0 if not found), tmp3 = enum_id
+  0 > tmp
+  0 > tmp3
+  0 > k
+  k | @ [ < enum_cnt :
+    k | * 32 | + 0x604000 > e_addr
+    e_addr | [8 > p_a
+    e_addr | + 8 | [8 > tmp2
+    t_ptr > p_b
+    t_len > tmp3
+    -> slice_eq
+    match_ok | ? [ == 1 : -> hit_enum_var | 0 ]
+    k | + 1 > k
+  ]
+]
+
+::hit_enum_var [
+  e_addr | + 16 | [8 > tmp
+  e_addr | + 24 | [8 > m_enum_id
+]
+
+# ---- SoA Table Column Table (0x608000, 32B: fptr, flen, col_addr, reserved) ----
+
+::add_tbl_col [
+  tbl_col_cnt | * 32 | + 0x608000 > e_addr
+  v_ptr | ]8 e_addr
+  e_addr | + 8 > e_addr
+  v_len | ]8 e_addr
+  e_addr | + 8 > e_addr
+  tbl_bss_cur | ]8 e_addr
+  tbl_bss_cur | + 256 > tbl_bss_cur
+  tbl_col_cnt | + 1 > tbl_col_cnt
+]
+
+::find_tbl_col [
+  # Searches field (t_ptr, t_len) in TBL_COL_TAB -> tmp = col_addr (0 if not found)
+  0 > tmp
+  0 > k
+  k | @ [ < tbl_col_cnt :
+    k | * 32 | + 0x608000 > e_addr
+    e_addr | [8 > p_a
+    e_addr | + 8 | [8 > tmp2
+    t_ptr > p_b
+    t_len > tmp3
+    -> slice_eq
+    match_ok | ? [ == 1 : -> hit_tbl_col | 0 ]
+    k | + 1 > k
+  ]
+]
+
+::hit_tbl_col [ e_addr | + 16 | [8 > tmp ]
+
 # ============================================================================
-# Lexer: scans SRC_BUF (0x500000..src_len) into TOK_BUF (0x580000)
+# Lexer
 # ============================================================================
 
 ::is_alpha [
-  # Input: cur_ch. Output: tmp (1 if a-z, A-Z, _)
   0 > tmp
   cur_ch | ? [ == 95 : 1 > tmp | 0 ]
   cur_ch | ? [ >= 65 : -> chk_az_hi | 0 ]
   cur_ch | ? [ >= 97 : -> chk_lo_hi | 0 ]
 ]
 
-::chk_az_hi [
-  cur_ch | ? [ <= 90 : 1 > tmp | 0 ]
-]
-
-::chk_lo_hi [
-  cur_ch | ? [ <= 122 : 1 > tmp | 0 ]
-]
+::chk_az_hi [ cur_ch | ? [ <= 90 : 1 > tmp | 0 ] ]
+::chk_lo_hi [ cur_ch | ? [ <= 122 : 1 > tmp | 0 ] ]
 
 ::is_dig [
   0 > tmp
   cur_ch | ? [ >= 48 : -> chk_dig_hi | 0 ]
 ]
 
-::chk_dig_hi [
-  cur_ch | ? [ <= 57 : 1 > tmp | 0 ]
-]
+::chk_dig_hi [ cur_ch | ? [ <= 57 : 1 > tmp | 0 ] ]
 
 ::is_alnum [
   -> is_alpha
@@ -242,70 +343,68 @@
 
 ::lex_one [
   cur_ch | ? [
-    32 : -> lex_adv1
-    9  : -> lex_adv1
-    10 : -> lex_adv1
-    13 : -> lex_adv1
-    34 : -> lex_str
+    32  : -> lex_adv1
+    9   : -> lex_adv1
+    10  : -> lex_adv1
+    13  : -> lex_adv1
+    34  : -> lex_str
     123 : -> lex_lbrace
     125 : -> lex_rbrace
-    40 : -> lex_lparen
-    41 : -> lex_rparen
-    44 : -> lex_comma
-    58 : -> lex_colon
-    46 : -> lex_dot
-    59 : -> lex_semi
-    43 : -> lex_op1
-    42 : -> lex_op1
-    37 : -> lex_op1
-    45 : -> lex_minus
-    47 : -> lex_slash
+    40  : -> lex_lparen
+    41  : -> lex_rparen
+    44  : -> lex_comma
+    58  : -> lex_colon
+    46  : -> lex_dot
+    59  : -> lex_semi
+    64  : -> lex_at
+    43  : -> lex_op1
+    42  : -> lex_star
+    37  : -> lex_op1
+    45  : -> lex_minus
+    47  : -> lex_slash
     124 : -> lex_pipe
-    61 : -> lex_eq
-    60 : -> lex_lt
-    62 : -> lex_gt
-    33 : -> lex_bang
-    _  : -> lex_word_or_num
+    61  : -> lex_eq
+    60  : -> lex_lt
+    62  : -> lex_gt
+    33  : -> lex_bang
+    _   : -> lex_word_or_num
   ]
 ]
 
-::lex_adv1 [
-  cur_pos | + 1 > cur_pos
-]
-
+::lex_adv1   [ cur_pos | + 1 > cur_pos ]
 ::lex_lbrace [ 4 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 ::lex_rbrace [ 5 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 ::lex_lparen [ 6 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 ::lex_rparen [ 7 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 ::lex_comma  [ 9 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 ::lex_colon  [ 10 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
-::lex_dot    [ 11 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 ::lex_semi   [ 12 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
+::lex_at     [ 20 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 ::lex_op1    [ 15 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
+
+::lex_dot [
+  cur_pos | + 1 | ? [ < src_len : -> lex_dot_chk | -> lex_dot1 ]
+]
+::lex_dot_chk [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 46 : -> lex_dotdot | -> lex_dot1 ] ]
+::lex_dot1    [ 11 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
+::lex_dotdot  [ 19 > t_kind | 0x500000 | + cur_pos > t_ptr | 2 > t_len | -> add_tok | cur_pos | + 2 > cur_pos ]
+
+::lex_star [
+  cur_pos | + 1 | ? [ < src_len : -> lex_star_chk | -> lex_op1 ]
+]
+::lex_star_chk [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 42 : -> lex_pow | -> lex_op1 ] ]
+::lex_pow      [ 15 > t_kind | 0x500000 | + cur_pos > t_ptr | 2 > t_len | -> add_tok | cur_pos | + 2 > cur_pos ]
 
 ::lex_minus [
   cur_pos | + 1 | ? [ < src_len : -> lex_minus_chk | -> lex_op1 ]
 ]
-
-::lex_minus_chk [
-  0x500000 | + cur_pos | + 1 | [1 | ? [ == 62 : -> lex_arrow | -> lex_op1 ]
-]
-
-::lex_arrow [
-  14 > t_kind
-  0x500000 | + cur_pos > t_ptr
-  2 > t_len
-  -> add_tok
-  cur_pos | + 2 > cur_pos
-]
+::lex_minus_chk [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 62 : -> lex_arrow | -> lex_op1 ] ]
+::lex_arrow     [ 14 > t_kind | 0x500000 | + cur_pos > t_ptr | 2 > t_len | -> add_tok | cur_pos | + 2 > cur_pos ]
 
 ::lex_slash [
   cur_pos | + 1 | ? [ < src_len : -> lex_slash_chk | -> lex_op1 ]
 ]
-
-::lex_slash_chk [
-  0x500000 | + cur_pos | + 1 | [1 | ? [ == 47 : -> lex_skip_cmt | -> lex_op1 ]
-]
+::lex_slash_chk [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 47 : -> lex_skip_cmt | -> lex_op1 ] ]
 
 ::lex_skip_cmt [
   1 > loop_ok
@@ -314,7 +413,6 @@
     loop_ok
   ]
 ]
-
 ::lex_cmt_step [
   0x500000 | + cur_pos | [1 > cur_ch
   cur_pos | + 1 > cur_pos
@@ -324,74 +422,31 @@
 ::lex_pipe [
   cur_pos | + 1 | ? [ < src_len : -> lex_pipe_chk | -> lex_adv1 ]
 ]
-
-::lex_pipe_chk [
-  0x500000 | + cur_pos | + 1 | [1 | ? [ == 62 : -> lex_pipe_gt | -> lex_adv1 ]
-]
-
-::lex_pipe_gt [
-  13 > t_kind
-  0x500000 | + cur_pos > t_ptr
-  2 > t_len
-  -> add_tok
-  cur_pos | + 2 > cur_pos
-]
+::lex_pipe_chk [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 62 : -> lex_pipe_gt | -> lex_adv1 ] ]
+::lex_pipe_gt  [ 13 > t_kind | 0x500000 | + cur_pos > t_ptr | 2 > t_len | -> add_tok | cur_pos | + 2 > cur_pos ]
 
 ::lex_eq [
   cur_pos | + 1 | ? [ < src_len : -> lex_eq_chk | -> lex_eq1 ]
 ]
-
 ::lex_eq_chk [
-  0x500000 | + cur_pos | + 1 | [1 | ? [ == 61 : -> lex_cmp2 | -> lex_eq1 ]
+  0x500000 | + cur_pos | + 1 | [1 | ? [
+    61 : -> lex_cmp2
+    62 : -> lex_fat_arrow
+    _  : -> lex_eq1
+  ]
 ]
+::lex_eq1       [ 8 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
+::lex_fat_arrow [ 18 > t_kind | 0x500000 | + cur_pos > t_ptr | 2 > t_len | -> add_tok | cur_pos | + 2 > cur_pos ]
+::lex_cmp2      [ 16 > t_kind | 0x500000 | + cur_pos > t_ptr | 2 > t_len | -> add_tok | cur_pos | + 2 > cur_pos ]
+::lex_cmp1      [ 16 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 
-::lex_eq1 [
-  8 > t_kind
-  0x500000 | + cur_pos > t_ptr
-  1 > t_len
-  -> add_tok
-  cur_pos | + 1 > cur_pos
-]
-
-::lex_cmp2 [
-  16 > t_kind
-  0x500000 | + cur_pos > t_ptr
-  2 > t_len
-  -> add_tok
-  cur_pos | + 2 > cur_pos
-]
-
-::lex_cmp1 [
-  16 > t_kind
-  0x500000 | + cur_pos > t_ptr
-  1 > t_len
-  -> add_tok
-  cur_pos | + 1 > cur_pos
-]
-
-::lex_lt [
-  cur_pos | + 1 | ? [ < src_len : -> lex_lt_chk | -> lex_cmp1 ]
-]
-
-::lex_lt_chk [
-  0x500000 | + cur_pos | + 1 | [1 | ? [ == 61 : -> lex_cmp2 | -> lex_cmp1 ]
-]
-
-::lex_gt [
-  cur_pos | + 1 | ? [ < src_len : -> lex_gt_chk | -> lex_cmp1 ]
-]
-
-::lex_gt_chk [
-  0x500000 | + cur_pos | + 1 | [1 | ? [ == 61 : -> lex_cmp2 | -> lex_cmp1 ]
-]
-
-::lex_bang [
-  cur_pos | + 1 | ? [ < src_len : -> lex_bang_chk | -> lex_adv1 ]
-]
-
-::lex_bang_chk [
-  0x500000 | + cur_pos | + 1 | [1 | ? [ == 61 : -> lex_cmp2 | -> lex_adv1 ]
-]
+::lex_lt [ cur_pos | + 1 | ? [ < src_len : -> lex_lt_chk | -> lex_cmp1 ] ]
+::lex_lt_chk [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 61 : -> lex_cmp2 | -> lex_cmp1 ] ]
+::lex_gt [ cur_pos | + 1 | ? [ < src_len : -> lex_gt_chk | -> lex_cmp1 ] ]
+::lex_gt_chk [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 61 : -> lex_cmp2 | -> lex_cmp1 ] ]
+::lex_bang [ cur_pos | + 1 | ? [ < src_len : -> lex_bang_chk | -> lex_bang1 ] ]
+::lex_bang_chk [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 61 : -> lex_cmp2 | -> lex_bang1 ] ]
+::lex_bang1 [ 21 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 
 ::lex_str [
   0x500000 | + cur_pos > t_ptr
@@ -406,20 +461,12 @@
   cur_pos | - tmp3 > t_len
   -> add_tok
 ]
-
 ::lex_str_step [
   0x500000 | + cur_pos | [1 > cur_ch
   cur_ch | ? [ == 92 : -> lex_str_esc | -> lex_str_norm ]
 ]
-
-::lex_str_esc [
-  cur_pos | + 2 > cur_pos
-]
-
-::lex_str_norm [
-  cur_pos | + 1 > cur_pos
-  cur_ch | ? [ == 34 : 0 > loop_ok | 0 ]
-]
+::lex_str_esc  [ cur_pos | + 2 > cur_pos ]
+::lex_str_norm [ cur_pos | + 1 > cur_pos | cur_ch | ? [ == 34 : 0 > loop_ok | 0 ] ]
 
 ::lex_word_or_num [
   -> is_dig
@@ -438,7 +485,6 @@
   cur_pos | - tmp3 > t_len
   -> add_tok
 ]
-
 ::lex_num_step [
   0x500000 | + cur_pos | [1 > cur_ch
   -> is_dig
@@ -460,12 +506,10 @@
   ]
   1 > t_kind
   cur_pos | - tmp3 > t_len
-  # Check if keyword "axil" followed by '{' -> raw inline Axil block!
   "axil" > p_b
-  -> str_eq_cstr
+  -> str_eq
   match_ok | ? [ == 1 : -> lex_try_axil_blk | -> add_tok ]
 ]
-
 ::lex_id_step [
   0x500000 | + cur_pos | [1 > cur_ch
   -> is_alnum
@@ -473,14 +517,12 @@
 ]
 
 ::lex_try_axil_blk [
-  # Skip whitespace; if '{', capture verbatim body until matching '}'
   1 > loop_ok
   loop_ok | @ [ == 1 :
     cur_pos | ? [ >= src_len : 0 > loop_ok | -> lex_axil_ws_step ]
     loop_ok
   ]
 ]
-
 ::lex_axil_ws_step [
   0x500000 | + cur_pos | [1 > cur_ch
   cur_ch | ? [
@@ -491,12 +533,10 @@
     _  : -> lex_axil_chk
   ]
 ]
-
 ::lex_axil_chk [
   0 > loop_ok
   cur_ch | ? [ == 123 : -> lex_axil_capture | -> add_tok ]
 ]
-
 ::lex_axil_capture [
   cur_pos | + 1 > cur_pos
   0x500000 | + cur_pos > t_ptr
@@ -510,28 +550,26 @@
   cur_pos | - 1 | - tmp3 > t_len
   -> add_tok
 ]
-
 ::lex_axil_step [
   0x500000 | + cur_pos | [1 > cur_ch
   cur_ch | ? [ == 123 : -> lex_axil_inc | 0 ]
   cur_ch | ? [ == 125 : -> lex_axil_dec | 0 ]
   cur_pos | + 1 > cur_pos
 ]
-
 ::lex_axil_inc [ d_cnt | + 1 > d_cnt ]
 ::lex_axil_dec [ d_cnt | - 1 > d_cnt ]
 
 # ============================================================================
-# Parser & Direct Axil Emitter (lesil -> axil, zero Python!)
+# Parser & Direct Axil v4.0 Lowering Emitter
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe (100% Pure Axil, Zero Python!)\n" > p_a
-  -> emit_cstr
-  "0x580000 | ]8 0x57FFF8\n" > p_a
-  -> emit_cstr
+  "# Compiled by lesilc.exe v0.2.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  -> emit_str
+  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _fn_a1\n" > p_a
+  -> emit_str
   "::_lesil_region_alloc [\n  + 7 | & -8 > _ra_sz\n  0x57FFF8 | [8 > _ra_p\n  _ra_p | + _ra_sz | ]8 0x57FFF8\n  _ra_p\n]\n" > p_a
-  -> emit_cstr
+  -> emit_str
 ]
 
 ::compile_all [
@@ -539,6 +577,10 @@
   0 > tok_pos
   0 > reg_depth
   0 > rptr_cnt
+  0 > enum_cnt
+  0 > enum_id_seq
+  0 > tbl_col_cnt
+  0x520000 > tbl_bss_cur
   1 > loop_ok
   loop_ok | @ [ == 1 :
     -> peek_tok
@@ -552,9 +594,13 @@
 
 ::compile_top_item [
   -> peek_tok
+  t_kind | ? [ == 20 : -> compile_target_block | -> chk_top_import ]
+]
+
+::chk_top_import [
   "import" > p_b
-  -> str_eq_cstr
-  match_ok | ? [ == 1 : -> skip_import | -> chk_top_fn ]
+  -> str_eq
+  match_ok | ? [ == 1 : -> skip_import | -> chk_top_struct ]
 ]
 
 ::skip_import [
@@ -571,21 +617,159 @@
     tmp
   ]
 ]
+::skip_imp_seg   [ -> next_tok | -> next_tok | 1 > tmp ]
+::skip_semi_done [ -> next_tok | 0 > tmp ]
 
-::skip_imp_seg [
+::chk_top_struct [
+  "struct" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_struct | -> chk_top_enum ]
+]
+
+::compile_struct [
+  # struct Name { f1: t1, f2: t2 } -> comment + layout metadata (100% axilc.exe compatible)
   -> next_tok
   -> next_tok
+  "# struct " > p_a
+  -> emit_str
+  t_ptr > p_a
+  t_len > tmp2
+  -> emit_slice
+  " { " > p_a
+  -> emit_str
+  -> next_tok
+  0 > a_cnt
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [
+      5  : -> struct_end
+      99 : 0 > tmp
+      _  : -> struct_one_field
+    ]
+    tmp
+  ]
+  "size: " > p_a
+  -> emit_str
+  a_cnt | * 8 > tmp
+  -> emit_u64
+  " }\n" > p_a
+  -> emit_str
+]
+::struct_end [ -> next_tok | 0 > tmp ]
+::struct_one_field [
+  -> next_tok
+  t_ptr > p_a
+  t_len > tmp2
+  -> emit_slice
+  ": " > p_a
+  -> emit_str
+  a_cnt | * 8 > tmp
+  -> emit_u64
+  ", " > p_a
+  -> emit_str
+  a_cnt | + 1 > a_cnt
+  # skip `: type` and optional `,`
+  -> next_tok
+  -> next_tok
+  -> peek_tok
+  t_kind | ? [ == 9 : -> next_tok | 0 ]
   1 > tmp
 ]
 
-::skip_semi_done [
+::chk_top_enum [
+  "enum" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_enum | -> chk_top_table ]
+]
+
+::compile_enum [
+  # enum Name { V1, V2(x: i64) } -> register variants in ENUM_TAB
   -> next_tok
-  0 > tmp
+  -> next_tok
+  -> next_tok
+  enum_id_seq | + 1 > enum_id_seq
+  1 > a_cnt
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [
+      5  : -> enum_end
+      99 : 0 > tmp
+      _  : -> enum_one_var
+    ]
+    tmp
+  ]
+]
+::enum_end [ -> next_tok | 0 > tmp ]
+::enum_one_var [
+  -> next_tok
+  t_ptr > v_ptr
+  t_len > v_len
+  a_cnt > tmp
+  -> add_enum_var
+  a_cnt | + 1 > a_cnt
+  # Skip optional `(x: i64)`
+  -> peek_tok
+  t_kind | ? [ == 6 : -> skip_paren_grp | 0 ]
+  -> peek_tok
+  t_kind | ? [ == 9 : -> next_tok | 0 ]
+  1 > tmp
+]
+::skip_paren_grp [
+  -> next_tok
+  1 > d_cnt
+  d_cnt | @ [ > 0 :
+    -> next_tok
+    t_kind | ? [
+      6  : -> lex_axil_inc
+      7  : -> lex_axil_dec
+      99 : 0 > d_cnt
+      _  : 0
+    ]
+    d_cnt
+  ]
+]
+
+::chk_top_table [
+  "table" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_table_def | -> chk_top_fn ]
+]
+
+::compile_table_def [
+  # table Name { f1: t1, f2: t2 } -> allocate 32-byte-aligned SoA columns in .bss
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [
+      5  : -> tbl_def_end
+      99 : 0 > tmp
+      _  : -> tbl_one_col
+    ]
+    tmp
+  ]
+]
+::tbl_def_end [ -> next_tok | 0 > tmp ]
+::tbl_one_col [
+  -> next_tok
+  t_ptr > v_ptr
+  t_len > v_len
+  -> add_tbl_col
+  # skip `: type` and optional `,`
+  -> next_tok
+  -> next_tok
+  -> peek_tok
+  t_kind | ? [ == 9 : -> next_tok | 0 ]
+  1 > tmp
 ]
 
 ::chk_top_fn [
   "fn" > p_b
-  -> str_eq_cstr
+  -> str_eq
   match_ok | ? [ == 1 : -> compile_fn | -> compile_stmt ]
 ]
 
@@ -595,88 +779,86 @@
   t_ptr > fn_ptr
   t_len > fn_len
   "main" > p_b
-  -> str_eq_cstr
+  -> str_eq
   match_ok > in_main
-  # Skip parameter list (...) and optional `-> ret_type`
+  # Optional generic `<T>` -> monomorphize as `name__i64`
+  0 > d_cnt
+  -> peek_tok
+  t_kind | ? [ == 16 : -> fn_skip_generics | 0 ]
+  # Parameter list `(...)`
   -> next_tok
   0 > a_cnt
   1 > tmp
   tmp | @ [ == 1 :
     -> peek_tok
     t_kind | ? [
-      7 : -> fn_end_params
+      7  : -> fn_end_params
       99 : 0 > tmp
-      _ : -> fn_scan_param
+      _  : -> fn_scan_param
     ]
     tmp
   ]
-  # Optional `-> ret_type`
+  # Optional `-> ret_type [! ErrType]`
   -> peek_tok
   t_kind | ? [ == 14 : -> fn_skip_ret | 0 ]
+  -> peek_tok
+  t_kind | ? [ == 21 : -> fn_skip_err | 0 ]
   in_main | ? [ == 1 : -> compile_main_body | -> compile_sub_body ]
 ]
-
-::fn_end_params [
-  -> next_tok
-  0 > tmp
-]
-
+::fn_skip_generics [ -> next_tok | -> next_tok | -> next_tok | 1 > d_cnt ]
+::fn_end_params [ -> next_tok | 0 > tmp ]
 ::fn_scan_param [
   -> next_tok
   t_kind | ? [ == 1 : -> fn_save_p0 | 0 ]
-  # Skip `: type` if present
   -> peek_tok
   t_kind | ? [ == 10 : -> fn_skip_ptype | 0 ]
   -> peek_tok
   t_kind | ? [ == 9 : -> next_tok | 0 ]
   1 > tmp
 ]
-
 ::fn_save_p0 [
-  a_cnt | ? [ == 0 : -> fn_rec_p0 | 0 ]
+  a_cnt | ? [
+    0 : -> fn_rec_p0
+    1 : -> fn_rec_p1
+    _ : 0
+  ]
   a_cnt | + 1 > a_cnt
 ]
+::fn_rec_p0  [ t_ptr > v_ptr | t_len > v_len ]
+::fn_rec_p1  [ t_ptr | ]8 0x628010 | t_len | ]8 0x628018 ]
+::fn_skip_ptype [ -> next_tok | -> next_tok ]
+::fn_skip_ret   [ -> next_tok | -> next_tok ]
+::fn_skip_err   [ -> next_tok | -> next_tok ]
 
-::fn_rec_p0 [
-  t_ptr > v_ptr
-  t_len > v_len
-]
-
-::fn_skip_ptype [
-  -> next_tok
-  -> next_tok
-]
-
-::fn_skip_ret [
-  -> next_tok
-  -> next_tok
-]
-
-::compile_main_body [
-  -> next_tok
-  -> compile_block_stmts
-  -> next_tok
-]
+::compile_main_body [ -> next_tok | -> compile_block_stmts | -> next_tok ]
 
 ::compile_sub_body [
   "::" > p_a
-  -> emit_cstr
+  -> emit_str
   fn_ptr > p_a
   fn_len > tmp2
   -> emit_slice
   " [\n" > p_a
-  -> emit_cstr
+  -> emit_str
   a_cnt | ? [ > 0 : -> emit_sub_p0 | 0 ]
+  a_cnt | ? [ > 1 : -> emit_sub_p1 | 0 ]
   -> next_tok
   -> compile_block_stmts
   -> next_tok
   "]\n" > p_a
-  -> emit_cstr
+  -> emit_str
 ]
-
+::emit_sub_p1 [
+  "  _fn_a1 > " > p_a
+  -> emit_str
+  0x628010 | [8 > p_a
+  0x628018 | [8 > tmp2
+  -> emit_slice
+  -> emit_nl
+]
 ::emit_sub_p0 [
   "  > " > p_a
-  -> emit_cstr
+  -> emit_str
   v_ptr > p_a
   v_len > tmp2
   -> emit_slice
@@ -688,82 +870,102 @@
   tmp | @ [ == 1 :
     -> peek_tok
     t_kind | ? [
-      5 : 0 > tmp
+      5  : 0 > tmp
       99 : 0 > tmp
-      _ : -> compile_one_stmt
+      _  : -> compile_one_stmt
     ]
     tmp
   ]
 ]
-
-::compile_one_stmt [
-  -> compile_stmt
-  1 > tmp
-]
+::compile_one_stmt [ -> compile_stmt | 1 > tmp ]
 
 ::compile_stmt [
   -> peek_tok
-  t_kind | ? [ == 17 : -> emit_raw_axil | -> chk_stmt_kw ]
+  t_kind | ? [
+    17 : -> emit_raw_axil
+    20 : -> compile_target_block
+    _  : -> chk_stmt_let
+  ]
 ]
 
-::emit_raw_axil [
+::emit_raw_axil [ -> next_tok | t_ptr > p_a | t_len > tmp2 | -> emit_slice | -> emit_nl ]
+
+::compile_target_block [
+  # @target("windows"|"linux"|"android"|"wasm") { ... }
   -> next_tok
-  t_ptr > p_a
-  t_len > tmp2
-  -> emit_slice
-  -> emit_nl
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  # Check first char of string literal (`t_ptr + 1`): l=108(0), w=119(1/3), a=97(2)
+  t_ptr | + 1 | [1 > b_a
+  0 > match_ok
+  b_a | ? [ == 108 : -> chk_tgt_linux | 0 ]
+  b_a | ? [ == 119 : -> chk_tgt_win | 0 ]
+  b_a | ? [ == 97  : -> chk_tgt_and | 0 ]
+  -> next_tok
+  match_ok | ? [ == 1 : -> compile_tgt_taken | -> skip_brace_grp ]
+]
+::chk_tgt_linux [ tgt_os | ? [ == 0 : 1 > match_ok | 0 ] ]
+::chk_tgt_win   [ tgt_os | ? [ == 1 : 1 > match_ok | 0 ] ]
+::chk_tgt_and   [ tgt_os | ? [ == 2 : 1 > match_ok | 0 ] ]
+::compile_tgt_taken [ -> next_tok | -> compile_block_stmts | -> next_tok ]
+::skip_brace_grp [
+  -> next_tok
+  1 > d_cnt
+  d_cnt | @ [ > 0 :
+    -> next_tok
+    t_kind | ? [
+      4  : -> lex_axil_inc
+      5  : -> lex_axil_dec
+      99 : 0 > d_cnt
+      _  : 0
+    ]
+    d_cnt
+  ]
 ]
 
-::chk_stmt_kw [
-  "let" > p_b
-  -> str_eq_cstr
-  match_ok | ? [ == 1 : -> compile_let | -> chk_stmt_ret ]
-]
-
-::chk_stmt_ret [
-  "return" > p_b
-  -> str_eq_cstr
-  match_ok | ? [ == 1 : -> compile_return | -> chk_stmt_region ]
-]
-
-::chk_stmt_region [
-  "region" > p_b
-  -> str_eq_cstr
-  match_ok | ? [ == 1 : -> compile_region | -> chk_stmt_while ]
-]
-
-::chk_stmt_while [
-  "while" > p_b
-  -> str_eq_cstr
-  match_ok | ? [ == 1 : -> compile_while | -> chk_stmt_io ]
-]
-
-::chk_stmt_io [
-  "io" > p_b
-  -> str_eq_cstr
-  match_ok | ? [ == 1 : -> compile_io_print | -> chk_stmt_print ]
-]
-
-::chk_stmt_print [
-  "print" > p_b
-  -> str_eq_cstr
-  match_ok | ? [ == 1 : -> compile_print_call | -> compile_assign_or_expr ]
-]
+::chk_stmt_let    [ "let" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_let | -> chk_stmt_ret ] ]
+::chk_stmt_ret    [ "return" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_return | -> chk_stmt_fail ] ]
+::chk_stmt_fail   [ "fail" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_fail | -> chk_stmt_region ] ]
+::chk_stmt_region [ "region" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_region | -> chk_stmt_if ] ]
+::chk_stmt_if     [ "if" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_if | -> chk_stmt_while ] ]
+::chk_stmt_while  [ "while" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_while | -> chk_stmt_for ] ]
+::chk_stmt_for    [ "for" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_for | -> chk_stmt_match ] ]
+::chk_stmt_match  [ "match" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_match_stmt | -> chk_stmt_io ] ]
+::chk_stmt_io     [ "io" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_io_print | -> chk_stmt_print ] ]
+::chk_stmt_print  [ "print" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_print_call | -> compile_assign_or_expr ] ]
 
 ::compile_let [
   -> next_tok
   -> peek_tok
   "mut" > p_b
-  -> str_eq_cstr
+  -> str_eq
   match_ok | ? [ == 1 : -> next_tok | 0 ]
   -> next_tok
   t_ptr > v_ptr
   t_len > v_len
-  # Skip optional `: type`
   -> peek_tok
   t_kind | ? [ == 10 : -> fn_skip_ptype | 0 ]
-  # Consume '='
   -> next_tok
+  # Check `table<Name>(cap)` initialization
+  -> peek_tok
+  "table" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_let_table | -> compile_let_expr ]
+]
+
+::compile_let_table [
+  # table<Name>(cap) -> emit `0 > _tbl_len`
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> skip_paren_grp
+  "0 > _tbl_len\n" > p_a
+  -> emit_str
+]
+
+::compile_let_expr [
   0 > is_rptr
   -> compile_expr
   is_rptr | ? [ > 0 : -> reg_mark_rptr | 0 ]
@@ -779,31 +981,95 @@
 ::compile_return [
   -> next_tok
   -> peek_tok
-  # Compile-time Region Escape Check!
   reg_depth | ? [ > 0 : -> chk_ret_escape | 0 ]
   -> compile_expr
   -> emit_nl
   -> peek_tok
   t_kind | ? [ == 12 : -> next_tok | 0 ]
 ]
-
 ::chk_ret_escape [
   -> reg_is_rptr
   is_rptr | ? [ > 0 : "RegionEscapeError: cannot return inner-region pointer\n" | !$ | 0 ]
+]
+
+::compile_fail [
+  # fail Variant[(payload)] -> set _lesil_err_tag (0x57FFF0) and _lesil_err_val (0x57FFE8)
+  -> next_tok
+  -> next_tok
+  -> find_enum_var
+  tmp | ? [ == 0 : 1 > tmp | 0 ]
+  -> emit_u64
+  " | ]8 0x57FFF0\n" > p_a
+  -> emit_str
+  -> peek_tok
+  t_kind | ? [ == 6 : -> compile_fail_payload | 0 ]
+  "0\n" > p_a
+  -> emit_str
+]
+::compile_fail_payload [
+  -> next_tok
+  -> compile_expr
+  -> next_tok
+  " | ]8 0x57FFE8\n" > p_a
+  -> emit_str
 ]
 
 ::compile_region [
   -> next_tok
   -> next_tok
   "  0x57FFF8 | [8 > _reg_save\n" > p_a
-  -> emit_cstr
+  -> emit_str
   reg_depth | + 1 > reg_depth
   -> next_tok
   -> compile_block_stmts
   -> next_tok
   reg_depth | - 1 > reg_depth
   "  _reg_save | ]8 0x57FFF8\n" > p_a
-  -> emit_cstr
+  -> emit_str
+]
+
+::compile_if [
+  # if lhs cmp rhs { then_body } [else { else_body }]
+  # Lower via _if_t / _if_e one-shot @ blocks so multi-statement & piped arms always work in axilc.exe
+  -> next_tok
+  "0 > _if_t\n1 > _if_e\n" > p_a
+  -> emit_str
+  -> next_tok
+  t_ptr > p_a
+  t_len > tmp2
+  -> emit_slice
+  " | ? [ " > p_a
+  -> emit_str
+  -> next_tok
+  t_ptr > p_a
+  t_len > tmp2
+  -> emit_slice
+  -> emit_sp
+  -> next_tok
+  t_ptr > p_a
+  t_len > tmp2
+  -> emit_slice
+  " : 1 > _if_t | 0 ]\n_if_t | ? [ == 1 : 0 > _if_e | 0 ]\n_if_t | @ [ == 1 :\n" > p_a
+  -> emit_str
+  -> next_tok
+  -> compile_block_stmts
+  -> next_tok
+  "0 > _if_t\n]\n" > p_a
+  -> emit_str
+  -> peek_tok
+  "else" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_else_arm | 0 ]
+]
+::compile_else_arm [
+  -> next_tok
+  "_if_e | @ [ == 1 :\n" > p_a
+  -> emit_str
+  -> next_tok
+  -> compile_block_stmts
+  -> next_tok
+  "0 > _if_e\n]\n" > p_a
+  -> emit_str
 ]
 
 ::compile_while [
@@ -821,7 +1087,7 @@
   v_len > tmp2
   -> emit_slice
   " | @ [ " > p_a
-  -> emit_cstr
+  -> emit_str
   cmp_ptr > p_a
   cmp_len > tmp2
   -> emit_slice
@@ -830,7 +1096,7 @@
   rhs_len > tmp2
   -> emit_slice
   " :\n" > p_a
-  -> emit_cstr
+  -> emit_str
   -> next_tok
   -> compile_block_stmts
   -> next_tok
@@ -838,27 +1104,152 @@
   v_len > tmp2
   -> emit_slice
   "\n]\n" > p_a
-  -> emit_cstr
+  -> emit_str
 ]
 
-::compile_io_print [
+::compile_for [
+  # for i in start..end { body }
   -> next_tok
   -> next_tok
+  t_ptr > v_ptr
+  t_len > v_len
+  v_ptr | ]8 0x628000
+  v_len | ]8 0x628008
   -> next_tok
-  -> compile_print_args
+  -> next_tok
+  t_ptr > p_a
+  t_len > tmp2
+  -> emit_slice
+  -> emit_gt
+  v_ptr > p_a
+  v_len > tmp2
+  -> emit_slice
+  -> emit_nl
+  -> next_tok
+  -> next_tok
+  t_ptr > rhs_ptr
+  t_len > rhs_len
+  v_ptr > p_a
+  v_len > tmp2
+  -> emit_slice
+  " | @ [ < " > p_a
+  -> emit_str
+  rhs_ptr > p_a
+  rhs_len > tmp2
+  -> emit_slice
+  " :\n" > p_a
+  -> emit_str
+  -> next_tok
+  -> compile_block_stmts
+  -> next_tok
+  0x628000 | [8 > p_a
+  0x628008 | [8 > tmp2
+  -> emit_slice
+  " | + 1 > " > p_a
+  -> emit_str
+  0x628000 | [8 > p_a
+  0x628008 | [8 > tmp2
+  -> emit_slice
+  "\n]\n" > p_a
+  -> emit_str
 ]
 
-::compile_print_call [
+::compile_match_stmt [
+  # match scrut { Variant => expr, ... } with compile-time ExhaustivenessError!
   -> next_tok
-  -> compile_print_args
+  -> next_tok
+  t_ptr > p_a
+  t_len > tmp2
+  -> emit_slice
+  " | ? [\n" > p_a
+  -> emit_str
+  -> next_tok
+  0 > m_enum_id
+  0 > m_cov_mask
+  0 > m_has_wild
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [
+      5  : -> match_end
+      99 : 0 > tmp
+      _  : -> match_one_arm
+    ]
+    tmp
+  ]
+  # Check exhaustiveness if an enum was matched and no `_` wildcard
+  m_enum_id | ? [ > 0 : -> chk_match_exhaust | 0 ]
+  "]\n" > p_a
+  -> emit_str
+]
+::match_end [ -> next_tok | 0 > tmp ]
+::match_one_arm [
+  -> next_tok
+  "_" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> match_wild_arm | -> match_val_arm ]
+  # Consume `=>`
+  -> next_tok
+  " : " > p_a
+  -> emit_str
+  -> compile_expr
+  -> emit_nl
+  -> peek_tok
+  t_kind | ? [ == 9 : -> next_tok | 0 ]
+  1 > tmp
+]
+::match_wild_arm [
+  1 > m_has_wild
+  "  _" > p_a
+  -> emit_str
+]
+::match_val_arm [
+  -> find_enum_var
+  tmp | ? [ > 0 : -> match_enum_tag | -> match_raw_pat ]
+]
+::match_enum_tag [
+  # Mark bit (1 << tag) in m_cov_mask
+  1 | << tmp | || m_cov_mask > m_cov_mask
+  "  " > p_a
+  -> emit_str
+  -> emit_u64
+  # Skip optional `(bind)`
+  -> peek_tok
+  t_kind | ? [ == 6 : -> skip_paren_grp | 0 ]
+]
+::match_raw_pat [
+  "  " > p_a
+  -> emit_str
+  t_ptr > p_a
+  t_len > tmp2
+  -> emit_slice
+]
+::chk_match_exhaust [
+  m_has_wild | ? [ == 0 : -> chk_enum_bits | 0 ]
+]
+::chk_enum_bits [
+  # Compute expected bitmask for m_enum_id
+  0 > tmp2
+  0 > k
+  k | @ [ < enum_cnt :
+    k | * 32 | + 0x604018 | [8 | ? [ == m_enum_id : -> add_exp_bit | 0 ]
+    k | + 1 > k
+  ]
+  m_cov_mask | ? [ != tmp2 : "ExhaustivenessError: non-exhaustive match on enum\n" | !$ | 0 ]
+]
+::add_exp_bit [
+  k | * 32 | + 0x604010 | [8 > tmp
+  1 | << tmp | || tmp2 > tmp2
 ]
 
+::compile_io_print   [ -> next_tok | -> next_tok | -> next_tok | -> compile_print_args ]
+::compile_print_call [ -> next_tok | -> compile_print_args ]
 ::compile_print_args [
   -> next_tok
   -> compile_expr
   -> next_tok
   " | $\n" > p_a
-  -> emit_cstr
+  -> emit_str
   -> peek_tok
   t_kind | ? [ == 12 : -> next_tok | 0 ]
 ]
@@ -868,7 +1259,68 @@
   t_ptr > v_ptr
   t_len > v_len
   -> peek_tok
-  t_kind | ? [ == 8 : -> compile_assign_rhs | -> compile_expr_tail ]
+  t_kind | ? [
+    8  : -> compile_assign_rhs
+    11 : -> compile_method_stmt
+    _  : -> compile_expr_tail
+  ]
+]
+
+::compile_method_stmt [
+  # Handles `txs.push(col1: v1, col2: v2)` AND positional `txs.push(v1, v2)` on SoA table<T>
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  0 | ]8 0x628020
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [
+      7  : -> push_end
+      99 : 0 > tmp
+      _  : -> push_one_field
+    ]
+    tmp
+  ]
+  "_tbl_len | + 1 > _tbl_len\n" > p_a
+  -> emit_str
+]
+::push_end [ -> next_tok | 0 > tmp ]
+::push_one_field [
+  # Check if named `col: val` (next+1 is `:`, kind 10) or positional `val`
+  tok_pos | + 1 | -> load_tok
+  t_kind | ? [ == 10 : -> push_named_field | -> push_pos_field ]
+  -> peek_tok
+  t_kind | ? [ == 9 : -> next_tok | 0 ]
+  0x628020 | [8 | + 1 | ]8 0x628020
+  1 > tmp
+]
+::push_named_field [
+  -> next_tok
+  -> find_tbl_col
+  tmp > rhs_ptr
+  -> next_tok
+  "_tbl_len | * 8 | + " > p_a
+  -> emit_str
+  rhs_ptr > tmp
+  -> emit_u64
+  " > _tslot\n" > p_a
+  -> emit_str
+  -> compile_expr
+  " | ]8 _tslot\n" > p_a
+  -> emit_str
+]
+::push_pos_field [
+  0x628020 | [8 | * 32 | + 0x608010 | [8 > rhs_ptr
+  "_tbl_len | * 8 | + " > p_a
+  -> emit_str
+  rhs_ptr > tmp
+  -> emit_u64
+  " > _tslot\n" > p_a
+  -> emit_str
+  -> compile_expr
+  " | ]8 _tslot\n" > p_a
+  -> emit_str
 ]
 
 ::compile_assign_rhs [
@@ -893,11 +1345,61 @@
 
 ::compile_expr [
   -> next_tok
-  # Check `region_alloc(sz)`
-  "region_alloc" > p_b
-  -> str_eq_cstr
-  match_ok | ? [ == 1 : -> compile_region_alloc | -> compile_expr_atom ]
+  # 1. `comptime (a op b)` -> compile-time integer fold!
+  "comptime" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_comptime | -> chk_expr_reg_alloc ]
   -> compile_binop_chain
+]
+
+::compile_comptime [
+  # Evaluates `comptime (a op b)` or `comptime N` at compile time!
+  -> next_tok
+  -> next_tok
+  t_ptr > p_a
+  t_len > tmp2
+  -> parse_u64_slice
+  tmp > ct_a
+  -> next_tok
+  t_ptr | [1 > ct_op
+  t_len > d_cnt
+  -> next_tok
+  t_ptr > p_a
+  t_len > tmp2
+  -> parse_u64_slice
+  tmp > ct_b
+  -> next_tok
+  # Evaluate +, -, *, /, %, **
+  ct_op | ? [
+    43 : -> ct_do_add
+    45 : -> ct_do_sub
+    47 : -> ct_do_div
+    37 : -> ct_do_mod
+    42 : -> ct_do_mul_or_pow
+    _  : 0
+  ]
+  ct_a > tmp
+  -> emit_u64
+]
+::ct_do_add [ ct_a | + ct_b > ct_a ]
+::ct_do_sub [ ct_a | - ct_b > ct_a ]
+::ct_do_div [ ct_a | / ct_b > ct_a ]
+::ct_do_mod [ ct_a | % ct_b > ct_a ]
+::ct_do_mul_or_pow [ d_cnt | ? [ == 2 : -> ct_do_pow | -> ct_do_mul ] ]
+::ct_do_mul [ ct_a | * ct_b > ct_a ]
+::ct_do_pow [
+  1 > tmp
+  ct_b | @ [ > 0 :
+    tmp | * ct_a > tmp
+    ct_b | - 1 > ct_b
+  ]
+  tmp > ct_a
+]
+
+::chk_expr_reg_alloc [
+  "region_alloc" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_region_alloc | -> chk_expr_bool ]
 ]
 
 ::compile_region_alloc [
@@ -909,14 +1411,204 @@
   -> emit_slice
   -> next_tok
   " | -> _lesil_region_alloc" > p_a
-  -> emit_cstr
+  -> emit_str
   reg_depth > is_rptr
 ]
 
-::compile_expr_atom [
+::chk_expr_bool [
+  "true" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> emit_one | -> chk_expr_false ]
+]
+::emit_one [ "1" > p_a | -> emit_str ]
+::chk_expr_false [
+  "false" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> emit_zero | -> chk_expr_enum_or_call ]
+]
+::emit_zero [ "0" > p_a | -> emit_str ]
+
+::chk_expr_enum_or_call [
+  -> find_enum_var
+  tmp | ? [ > 0 : -> emit_u64 | -> chk_expr_call_or_atom ]
+]
+
+::chk_expr_call_or_atom [
+  # Check if followed by `<T>(arg)` (monomorphized generic) or `(arg)` (direct call) or `|> where/map/sum` (SoA table fusion!)
+  t_ptr > fn_ptr
+  t_len > fn_len
+  -> peek_tok
+  t_kind | ? [
+    16 : -> compile_generic_call
+    6  : -> compile_direct_call
+    13 : -> chk_soa_or_val_pipe
+    _  : -> emit_atom_fn
+  ]
+]
+
+::emit_atom_fn [ fn_ptr > p_a | fn_len > tmp2 | -> emit_slice ]
+
+::emit_tok_val [
+  -> find_enum_var
+  tmp | ? [ > 0 : -> emit_u64 | -> emit_tok_raw ]
+]
+::emit_tok_raw [ t_ptr > p_a | t_len > tmp2 | -> emit_slice ]
+
+::compile_generic_call [
+  # fn<i64>(a [, b]) -> [b > _fn_a1\n] a | -> fn
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> compile_direct_call
+]
+
+::compile_direct_call [
+  # fn(a) or fn(a, b) -> [b > _fn_a1\n] a | -> fn
+  fn_ptr | ]8 0x628028
+  fn_len | ]8 0x628030
+  -> next_tok
+  -> next_tok
+  t_ptr | ]8 0x628038
+  t_len | ]8 0x628040
+  -> peek_tok
+  t_kind | ? [ == 9 : -> call_emit_arg2 | 0 ]
+  -> next_tok
+  0x628038 | [8 > t_ptr
+  0x628040 | [8 > t_len
+  -> emit_tok_val
+  " | -> " > p_a
+  -> emit_str
+  0x628028 | [8 > p_a
+  0x628030 | [8 > tmp2
+  -> emit_slice
+]
+::call_emit_arg2 [
+  -> next_tok
+  -> next_tok
+  -> emit_tok_val
+  " > _fn_a1\n" > p_a
+  -> emit_str
+]
+
+::chk_soa_or_val_pipe [
+  # Peek past `|>` to see if next token is `where` or `map` (SoA table fusion!)
+  tok_pos | + 1 | -> load_tok
+  "where" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_fused_soa_pipe | -> emit_atom_fn ]
+]
+
+::compile_fused_soa_pipe [
+  # Fuses `tbl |> where(t => t.col) |> map(t => t.col2 * K) |> sum()/count()` into ONE flat Axil @ loop!
+  0 > pipe_pred_col
+  0 > pipe_map_col
+  0 > pipe_map_op
+  1 > pipe_map_imm
+  0 > pipe_is_cnt
+  1 > loop_ok
+  loop_ok | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [ == 13 : -> parse_one_soa_stage | 0 > loop_ok ]
+    loop_ok
+  ]
+  # Emit single fused Axil @ loop over SoA columns!
+  "0 > _pa\n0 > _pi\n_pi | @ [ < _tbl_len :\n  _pi | * 8 | + " > p_a
+  -> emit_str
+  pipe_pred_col > tmp
+  -> emit_u64
+  " | [8 | ? [ != 0 : " > p_a
+  -> emit_str
+  pipe_is_cnt | ? [ == 1 : -> emit_soa_cnt_step | -> emit_soa_sum_step ]
+  " | 0 ]\n  _pi | + 1 > _pi\n]\n_pa" > p_a
+  -> emit_str
+]
+
+::emit_soa_cnt_step [
+  "_pa | + 1 > _pa" > p_a
+  -> emit_str
+]
+
+::emit_soa_sum_step [
+  "_pi | * 8 | + " > p_a
+  -> emit_str
+  pipe_map_col > tmp
+  -> emit_u64
+  " | [8 | * " > p_a
+  -> emit_str
+  pipe_map_imm > tmp
+  -> emit_u64
+  " | + _pa > _pa" > p_a
+  -> emit_str
+]
+
+::parse_one_soa_stage [
+  -> next_tok
+  -> next_tok
+  "where" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> parse_soa_where | -> chk_soa_map ]
+]
+
+::parse_soa_where [
+  # (t => t.col [== 1])
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> find_tbl_col
+  tmp > pipe_pred_col
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [
+      7  : -> soa_close_p
+      99 : 0 > tmp
+      _  : -> soa_skip_t
+    ]
+    tmp
+  ]
+]
+::soa_close_p [ -> next_tok | 0 > tmp ]
+::soa_skip_t  [ -> next_tok | 1 > tmp ]
+
+::chk_soa_map [
+  "map" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> parse_soa_map | -> chk_soa_term ]
+]
+
+::parse_soa_map [
+  # (t => t.col * K)
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> find_tbl_col
+  tmp > pipe_map_col
+  -> peek_tok
+  t_kind | ? [ == 15 : -> parse_soa_map_imm | 0 ]
+  -> next_tok
+]
+
+::parse_soa_map_imm [
+  -> next_tok
+  -> next_tok
   t_ptr > p_a
   t_len > tmp2
-  -> emit_slice
+  -> parse_u64_slice
+  tmp > pipe_map_imm
+]
+
+::chk_soa_term [
+  "count" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : 1 > pipe_is_cnt | 0 ]
+  -> next_tok
+  -> next_tok
 ]
 
 ::compile_binop_chain [
@@ -947,11 +1639,10 @@
 ]
 
 ::emit_pipe_call [
-  # `|> fn()` -> `| -> fn`
   -> next_tok
   -> next_tok
   " | -> " > p_a
-  -> emit_cstr
+  -> emit_str
   t_ptr > p_a
   t_len > tmp2
   -> emit_slice
@@ -960,22 +1651,119 @@
   1 > tmp
 ]
 
-::skip_call_parens [
-  -> next_tok
-  -> next_tok
-]
+::skip_call_parens [ -> next_tok | -> next_tok ]
 
 # ============================================================================
-# Main Driver
+# Main Driver & Single-Command `lesilc build` (Zero Python!)
 # ============================================================================
 
-::check_out_arg [
-  arg2 | [1 | ? [ == 45 : -> check_out_o | 0 ]
+::init_argv [
+  0x69FE08 | [8 | ? [ == 0 : -> seed_argv | 0 ]
+]
+::seed_argv [
+  arg1 | ]8 0x69FE08
+  arg2 | ]8 0x69FE10
+  arg3 | ]8 0x69FE18
 ]
 
-::check_out_o [
-  arg2 | + 1 | [1 | ? [ == 111 : arg3 > out_path | 0 ]
+::parse_cli [
+  -> init_argv
+  1 > k
+  k | @ [ < argc :
+    k | ? [ < 8 : -> parse_one_arg | argc > k ]
+  ]
 ]
+
+::parse_one_arg [
+  k | * 8 | + 0x69FE00 | [8 > p_a
+  p_a | [1 | ? [ == 45 : -> parse_flag | -> parse_pos_arg ]
+]
+
+::parse_pos_arg [
+  # Check if arg is "build" (b=98, u=117)
+  p_a | [1 | ? [ == 98 : -> chk_build_cmd | -> set_in_path ]
+]
+::chk_build_cmd [
+  p_a | + 1 | [1 | ? [ == 117 : -> mark_build_mode | -> set_in_path ]
+]
+::mark_build_mode [ 1 > build_mode | k | + 1 > k ]
+::set_in_path [
+  in_path | ? [ == 0 : p_a > in_path | 0 ]
+  k | + 1 > k
+]
+
+::parse_flag [
+  p_a | + 1 | [1 | ? [
+    111 : -> flag_o
+    45  : -> flag_long
+    _   : k | + 1 > k
+  ]
+]
+::flag_o [
+  k | + 1 | * 8 | + 0x69FE00 | [8 > out_path
+  k | + 2 > k
+]
+::flag_long [
+  p_a | + 2 | [1 | ? [ == 116 : -> flag_target | k | + 1 > k ]
+]
+::flag_target [
+  k | + 1 | * 8 | + 0x69FE00 | [8 > p_b
+  p_b | [1 | ? [
+    108 : 0 > tgt_os
+    119 : 1 > tgt_os
+    97  : 2 > tgt_os
+    _   : 1 > tgt_os
+  ]
+  k | + 2 > k
+]
+
+::cmd_ch [ ]1 cmd_ptr | cmd_ptr | + 1 > cmd_ptr ]
+::cmd_str [
+  p_a | [8 > tmp2
+  p_a | + 8 > p_a
+  0 > j
+  j | @ [ < tmp2 : p_a | + j | [1 | -> cmd_ch | j | + 1 > j ]
+]
+::cmd_cstr [
+  0 > j
+  p_a | + j | [1 | @ [ != 0 :
+    p_a | + j | [1 | -> cmd_ch
+    j | + 1 > j
+    p_a | + j | [1
+  ]
+]
+
+::run_build_mode [
+  # Write lowered .axil to `_lesil_tmp.axil`, then invoke `axil-lang\bin\axilc.exe` via msvcrt.dll!system!
+  257 | $$ (-100, "_lesil_tmp.axil", 577, 420) > k
+  k | ? [ < 0 : "Error: cannot write _lesil_tmp.axil\n" | !$ | 0 ]
+  out_ptr | - 0x540000 > tmp2
+  1 | $$ (k, 0x540000, tmp2, 0)
+  3 | $$ (k, 0, 0, 0)
+
+  0x610000 > cmd_ptr
+  "axil-lang\\bin\\axilc.exe _lesil_tmp.axil" > p_a
+  -> cmd_str
+  tgt_os | ? [
+    0 : -> cmd_tgt_linux
+    2 : -> cmd_tgt_and
+    _ : 0
+  ]
+  " -o \"" > p_a
+  -> cmd_str
+  out_path > p_a
+  -> cmd_cstr
+  "\" && del _lesil_tmp.axil" > p_a
+  -> cmd_str
+  0 | -> cmd_ch
+
+  300 | $$ ("msvcrt.dll") > tmp
+  301 | $$ (tmp, "system") > tmp2
+  302 | $$ (tmp2, 0x610000) > k
+  k | ? [ != 0 : "Error: axilc.exe build failed\n" | !$ | 0 ]
+]
+::cmd_tgt_linux [ " --target linux-x86_64" > p_a | -> cmd_str ]
+::cmd_tgt_and   [ " --target android-arm64-so" > p_a | -> cmd_str ]
 
 ::write_out_file [
   257 | $$ (-100, out_path, 577, 420) > k
@@ -990,15 +1778,23 @@
   1 | $$ (1, 0x540000, tmp2, 0)
 ]
 
-argc | ? [ < 2 : "Usage: lesilc <input.lesil> [-o <output.axil>]\n" | !$ | 0 ]
-0 > out_path
-argc | ? [ >= 4 : -> check_out_arg | 0 ]
+::finish_axil_out [
+  out_path | ? [ != 0 : -> write_out_file | -> write_out_stdout ]
+]
 
-257 | $$ (-100, arg1, 0, 0) > k
+argc | ? [ < 2 : "Usage: lesilc [build] <input.lesil> [-o <out>] [--target <linux|windows|android>]\n" | !$ | 0 ]
+0 > in_path
+0 > out_path
+0 > build_mode
+1 > tgt_os
+-> parse_cli
+in_path | ? [ == 0 : arg1 > in_path | 0 ]
+
+257 | $$ (-100, in_path, 0, 0) > k
 k | ? [ < 0 : "Error: cannot open input .lesil file\n" | !$ | 0 ]
 0 | $$ (k, 0x500000, 262144, 0) > src_len
 3 | $$ (k, 0, 0, 0)
 
 -> lex_all
 -> compile_all
-out_path | ? [ != 0 : -> write_out_file | -> write_out_stdout ]
+build_mode | ? [ == 1 : -> run_build_mode | -> finish_axil_out ]

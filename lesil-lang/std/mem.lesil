@@ -1,0 +1,46 @@
+// Lesil Standard Library — std.mem (Region Bump Arenas, Slab & Atomics)
+// 1-cycle bump-pointer allocation backed by Axil .bss / mmap / VirtualAlloc.
+
+struct ArenaHeader {
+    base: i64
+    cursor: i64
+    limit: i64
+}
+
+fn arena_alloc(bytes: i64) -> i64 {
+    axil {
+        bytes | -> _lesil_region_alloc
+    }
+}
+
+fn arena_mark() -> i64 {
+    axil {
+        0x57FFF8 | [8
+    }
+}
+
+fn arena_reset(mark: i64) -> i64 {
+    axil {
+        mark | ]8 0x57FFF8
+        0
+    }
+}
+
+fn load_u64(addr: i64) -> i64 {
+    axil {
+        addr | [8
+    }
+}
+
+fn store_u64(addr: i64, val: i64) -> i64 {
+    axil {
+        val | ]8 addr
+        0
+    }
+}
+
+fn atomic_add(addr: i64, delta: i64) -> i64 {
+    axil {
+        addr | +! delta
+    }
+}

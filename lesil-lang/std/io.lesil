@@ -1,0 +1,39 @@
+// Lesil Standard Library — std.io (Zero-Dependency Buffered I/O)
+// Lowers directly to Axil v4.0 .bss ring-buffered stdout/stderr/file syscalls.
+
+fn write_stdout(fd: i64, ptr: i64) -> i64 {
+    axil {
+        1 | $$ (1, ptr, fd, 0)
+    }
+}
+
+fn read_stdin(buf: i64, max_len: i64) -> i64 {
+    axil {
+        0 | $$ (0, buf, max_len, 0)
+    }
+}
+
+fn open_read(path_ptr: i64) -> i64 {
+    axil {
+        257 | $$ (-100, path_ptr, 0, 0)
+    }
+}
+
+fn open_write(path_ptr: i64) -> i64 {
+    axil {
+        257 | $$ (-100, path_ptr, 577, 420)
+    }
+}
+
+fn close_fd(fd: i64) -> i64 {
+    axil {
+        3 | $$ (fd, 0, 0, 0)
+    }
+}
+
+fn print_i64(val: i64) -> i64 {
+    axil {
+        val | $
+        0
+    }
+}

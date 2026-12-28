@@ -1,0 +1,53 @@
+// Lesil Standard Library — std.ui.desktop (Native Win32 & Linux Wayland/X11 Windowing)
+// Zero Electron, zero GTK/Qt runtime: compiles directly to Win32 user32.dll or Wayland socket.
+
+struct DesktopWindow {
+    handle: i64
+    width: i64
+    height: i64
+}
+
+fn desktop_msgbox(title_ptr: i64, body_ptr: i64) -> i64 {
+    @target("windows") {
+        axil {
+            300 | $$ ("user32.dll") > _u32
+            301 | $$ (_u32, "MessageBoxA") > _fn_mb
+            302 | $$ (_fn_mb, 0, body_ptr, title_ptr, 0)
+        }
+    }
+    @target("linux") {
+        axil {
+            // Wayland/X11 fallback: write title to stdout
+            1 | $$ (1, body_ptr, 32, 0)
+        }
+    }
+    return 0
+}
+
+fn desktop_screen_width() -> i64 {
+    @target("windows") {
+        axil {
+            300 | $$ ("user32.dll") > _u32
+            301 | $$ (_u32, "GetSystemMetrics") > _fn_gsm
+            302 | $$ (_fn_gsm, 0)
+        }
+    }
+    @target("linux") {
+        return 1920
+    }
+    return 1280
+}
+
+fn desktop_screen_height() -> i64 {
+    @target("windows") {
+        axil {
+            300 | $$ ("user32.dll") > _u32
+            301 | $$ (_u32, "GetSystemMetrics") > _fn_gsm
+            302 | $$ (_fn_gsm, 1)
+        }
+    }
+    @target("linux") {
+        return 1080
+    }
+    return 720
+}

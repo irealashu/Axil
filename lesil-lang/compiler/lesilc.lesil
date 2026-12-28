@@ -1,0 +1,533 @@
+// ============================================================================
+// lesilc.lesil — Self-Hosted Lesil Compiler written in Lesil itself!
+// Zero Python, Zero C, Zero LLVM.
+//
+// Reproducible 3-Stage Native Bootstrap:
+//   lesilc.exe lesilc.lesil -o stage1.axil && axilc.exe stage1.axil -o stage1.exe
+//   stage1.exe lesilc.lesil -o stage2.axil && axilc.exe stage2.axil -o stage2.exe
+//   stage2.exe lesilc.lesil -o stage3.axil && axilc.exe stage3.axil -o stage3.exe
+//   Verify: SHA256(stage2.axil) == SHA256(stage3.axil)
+//           SHA256(stage2.exe)  == SHA256(stage3.exe)
+// ============================================================================
+
+struct SelfHostMeta {
+    version_major: i64
+    version_minor: i64
+    bss_src_base: i64
+    bss_out_base: i64
+}
+
+axil {
+    0 > sh_pos
+    0 > sh_len
+    0 > sh_out
+    0 > sh_k
+    0 > sh_sl
+    0 > sh_sp
+    0 > sh_ok
+    0 > sh_go
+    0 > sh_ch
+    0 > sh_lc
+    0 > sh_id_p
+    0 > sh_id_s
+    0 > sh_id_l
+    0 > sh_ig
+    0 > sh_eq
+    0 > sh_c1
+    0 > sh_c2
+    0 > sh_d
+    0 > sh_ab_p
+    0 > sh_ab_s
+    0 > sh_ab_l
+    0 > sh_ug
+    0 > sh_bg
+    0 > sh_vp
+    0 > sh_vl
+    0 > sh_ss
+    0 > sh_fnp
+    0 > sh_fnl
+    0 > sh_is_main
+    0 > sh_pcnt
+    0 > sh_pg
+    0 > sh_p0p
+    0 > sh_p0l
+    0 > sh_p1p
+    0 > sh_p1l
+    0 > sh_top
+    0 > sh_fd
+}
+
+fn sh_emit_byte(b: i64) -> i64 {
+    axil {
+        b | ]1 sh_out
+        sh_out | + 1 > sh_out
+        0
+    }
+}
+
+fn sh_emit_slice(ptr: i64, len: i64) -> i64 {
+    axil {
+        0 > sh_k
+        sh_k | @ [ < len :
+            ptr | + sh_k | [1 | ]1 sh_out
+            sh_out | + 1 > sh_out
+            sh_k | + 1 > sh_k
+        ]
+        0
+    }
+}
+
+fn sh_emit_str(s: i64) -> i64 {
+    axil {
+        s | [8 > sh_sl
+        s | + 8 > sh_sp
+        0 > sh_k
+        sh_k | @ [ < sh_sl :
+            sh_sp | + sh_k | [1 | ]1 sh_out
+            sh_out | + 1 > sh_out
+            sh_k | + 1 > sh_k
+        ]
+        0
+    }
+}
+
+fn sh_chk_d(ch: i64) -> i64 { axil { ch | ? [ <= 57 : 1 > sh_ok | 0 ] } }
+fn sh_chk_u(ch: i64) -> i64 { axil { ch | ? [ <= 90 : 1 > sh_ok | 0 ] } }
+fn sh_chk_l(ch: i64) -> i64 { axil { ch | ? [ <= 122 : 1 > sh_ok | 0 ] } }
+
+fn sh_is_alnum(ch: i64) -> i64 {
+    axil {
+        0 > sh_ok
+        ch | ? [ == 95 : 1 > sh_ok | 0 ]
+        ch | ? [ >= 48 : -> sh_chk_d | 0 ]
+        ch | ? [ >= 65 : -> sh_chk_u | 0 ]
+        ch | ? [ >= 97 : -> sh_chk_l | 0 ]
+        sh_ok
+    }
+}
+
+fn sh_skip_ws() -> i64 {
+    axil {
+        1 > sh_go
+        sh_go | @ [ == 1 :
+            sh_pos | ? [ >= sh_len : 0 > sh_go | -> sh_ws_step ]
+            sh_go
+        ]
+        0
+    }
+}
+
+fn sh_adv1() -> i64 { axil { sh_pos | + 1 > sh_pos } }
+
+fn sh_ws_step() -> i64 {
+    axil {
+        0x500000 | + sh_pos | [1 > sh_ch
+        sh_ch | ? [
+            32 : -> sh_adv1
+            9  : -> sh_adv1
+            10 : -> sh_adv1
+            13 : -> sh_adv1
+            47 : -> sh_chk_cmt
+            _  : 0 > sh_go
+        ]
+    }
+}
+
+fn sh_chk_cmt() -> i64 {
+    axil {
+        sh_pos | + 1 | + 0x500000 | [1 | ? [ == 47 : -> sh_skip_line | 0 > sh_go ]
+    }
+}
+
+fn sh_skip_line() -> i64 {
+    axil {
+        sh_pos | + 2 > sh_pos
+        1 > sh_lc
+        sh_lc | @ [ == 1 :
+            sh_pos | ? [ >= sh_len : 0 > sh_lc | -> sh_line_step ]
+            sh_lc
+        ]
+    }
+}
+
+fn sh_line_step() -> i64 {
+    axil {
+        0x500000 | + sh_pos | [1 > sh_ch
+        sh_pos | + 1 > sh_pos
+        sh_ch | ? [ == 10 : 0 > sh_lc | 0 ]
+    }
+}
+
+fn sh_read_ident() -> i64 {
+    axil {
+        -> sh_skip_ws
+        0x500000 | + sh_pos > sh_id_p
+        sh_pos > sh_id_s
+        1 > sh_ig
+        sh_ig | @ [ == 1 :
+            sh_pos | ? [ >= sh_len : 0 > sh_ig | -> sh_id_step ]
+            sh_ig
+        ]
+        sh_pos | - sh_id_s > sh_id_l
+        0
+    }
+}
+
+fn sh_id_step() -> i64 {
+    axil {
+        0x500000 | + sh_pos | [1 | -> sh_is_alnum > sh_ok
+        sh_ok | ? [ == 1 : -> sh_adv1 | 0 > sh_ig ]
+    }
+}
+
+fn sh_id_eq(lit: i64) -> i64 {
+    axil {
+        lit | [8 > sh_sl
+        lit | + 8 > sh_sp
+        0 > sh_eq
+        sh_id_l | ? [ == sh_sl : -> sh_id_eq_bytes | 0 ]
+        sh_eq
+    }
+}
+
+fn sh_id_eq_bytes() -> i64 {
+    axil {
+        1 > sh_eq
+        0 > sh_k
+        sh_k | @ [ < sh_id_l :
+            sh_id_p | + sh_k | [1 > sh_c1
+            sh_sp | + sh_k | [1 > sh_c2
+            sh_c1 | ? [ != sh_c2 : 0 > sh_eq | 0 ]
+            sh_k | + 1 > sh_k
+        ]
+    }
+}
+
+fn sh_skip_braces() -> i64 {
+    axil {
+        1 > sh_d
+        sh_d | @ [ > 0 :
+            sh_pos | ? [ >= sh_len : 0 > sh_d | -> sh_sb_step ]
+            sh_d
+        ]
+        0
+    }
+}
+
+fn sh_d_inc() -> i64 { axil { sh_d | + 1 > sh_d } }
+fn sh_d_dec() -> i64 { axil { sh_d | - 1 > sh_d } }
+
+fn sh_sb_step() -> i64 {
+    axil {
+        0x500000 | + sh_pos | [1 > sh_ch
+        sh_pos | + 1 > sh_pos
+        sh_ch | ? [
+            123 : -> sh_d_inc
+            125 : -> sh_d_dec
+            _   : 0
+        ]
+    }
+}
+
+fn sh_copy_axil_blk() -> i64 {
+    axil {
+        -> sh_skip_ws
+        sh_pos | + 1 > sh_pos
+        0x500000 | + sh_pos > sh_ab_p
+        sh_pos > sh_ab_s
+        -> sh_skip_braces
+        sh_pos | - 1 | - sh_ab_s > sh_ab_l
+        sh_ab_l > _fn_a1
+        sh_ab_p | -> sh_emit_slice
+        10 | -> sh_emit_byte
+        0
+    }
+}
+
+fn sh_skip_until_lbrace() -> i64 {
+    axil {
+        1 > sh_ug
+        sh_ug | @ [ == 1 :
+            sh_pos | ? [ >= sh_len : 0 > sh_ug | -> sh_ulb_step ]
+            sh_ug
+        ]
+        0
+    }
+}
+
+fn sh_ulb_step() -> i64 {
+    axil {
+        0x500000 | + sh_pos | [1 > sh_ch
+        sh_pos | + 1 > sh_pos
+        sh_ch | ? [ == 123 : 0 > sh_ug | 0 ]
+    }
+}
+
+fn sh_compile_fn_body() -> i64 {
+    axil {
+        1 > sh_bg
+        sh_bg | @ [ == 1 :
+            -> sh_skip_ws
+            sh_pos | ? [ >= sh_len : 0 > sh_bg | -> sh_body_step ]
+            sh_bg
+        ]
+        0
+    }
+}
+
+fn sh_body_step() -> i64 {
+    axil {
+        0x500000 | + sh_pos | [1 > sh_ch
+        sh_ch | ? [ == 125 : -> sh_body_end | -> sh_body_stmt ]
+    }
+}
+
+fn sh_body_end() -> i64 {
+    axil {
+        sh_pos | + 1 > sh_pos
+        0 > sh_bg
+    }
+}
+
+fn sh_body_stmt() -> i64 {
+    axil {
+        -> sh_read_ident
+        "axil" | -> sh_id_eq | ? [ == 1 : -> sh_copy_axil_blk | -> sh_chk_print ]
+    }
+}
+
+fn sh_chk_print() -> i64 {
+    axil {
+        "print" | -> sh_id_eq | ? [ == 1 : -> sh_do_print | -> sh_chk_let ]
+    }
+}
+
+fn sh_do_print() -> i64 {
+    axil {
+        -> sh_skip_ws
+        sh_pos | + 1 > sh_pos
+        -> sh_read_ident
+        sh_id_l > _fn_a1
+        sh_id_p | -> sh_emit_slice
+        " | $\n" | -> sh_emit_str
+        -> sh_skip_ws
+        sh_pos | + 1 > sh_pos
+        0
+    }
+}
+
+fn sh_chk_let() -> i64 {
+    axil {
+        "let" | -> sh_id_eq | ? [ == 1 : -> sh_do_let | -> sh_skip_stmt ]
+    }
+}
+
+fn sh_do_let() -> i64 {
+    axil {
+        -> sh_read_ident
+        "mut" | -> sh_id_eq | ? [ == 1 : -> sh_read_ident | 0 ]
+        sh_id_p > sh_vp
+        sh_id_l > sh_vl
+        -> sh_skip_ws
+        sh_pos | + 1 > sh_pos
+        -> sh_read_ident
+        sh_id_l > _fn_a1
+        sh_id_p | -> sh_emit_slice
+        " > " | -> sh_emit_str
+        sh_vl > _fn_a1
+        sh_vp | -> sh_emit_slice
+        10 | -> sh_emit_byte
+        0
+    }
+}
+
+fn sh_skip_stmt() -> i64 {
+    axil {
+        1 > sh_ss
+        sh_ss | @ [ == 1 :
+            sh_pos | ? [ >= sh_len : 0 > sh_ss | -> sh_ss_step ]
+            sh_ss
+        ]
+        0
+    }
+}
+
+fn sh_ss_step() -> i64 {
+    axil {
+        0x500000 | + sh_pos | [1 > sh_ch
+        sh_pos | + 1 > sh_pos
+        sh_ch | ? [ == 10 : 0 > sh_ss | 0 ]
+    }
+}
+
+fn sh_compile_fn_item() -> i64 {
+    axil {
+        -> sh_read_ident
+        sh_id_p > sh_fnp
+        sh_id_l > sh_fnl
+        "main" | -> sh_id_eq > sh_is_main
+        # Parse up to 2 params inside (...)
+        0 > sh_pcnt
+        -> sh_skip_ws
+        sh_pos | + 1 > sh_pos
+        1 > sh_pg
+        sh_pg | @ [ == 1 :
+            -> sh_skip_ws
+            0x500000 | + sh_pos | [1 | ? [ == 41 : -> sh_p_done | -> sh_p_one ]
+            sh_pg
+        ]
+        -> sh_skip_until_lbrace
+        sh_is_main | ? [ == 1 : -> sh_compile_fn_body | -> sh_emit_sub_fn ]
+        0
+    }
+}
+
+fn sh_p_done() -> i64 {
+    axil {
+        sh_pos | + 1 > sh_pos
+        0 > sh_pg
+    }
+}
+
+fn sh_p_one() -> i64 {
+    axil {
+        -> sh_read_ident
+        sh_pcnt | ? [
+            0 : -> sh_rec_p0
+            1 : -> sh_rec_p1
+            _ : 0
+        ]
+        sh_pcnt | + 1 > sh_pcnt
+        -> sh_skip_ws
+        0x500000 | + sh_pos | [1 | ? [ == 58 : -> sh_p_type | 0 ]
+        -> sh_skip_ws
+        0x500000 | + sh_pos | [1 | ? [ == 44 : -> sh_adv1 | 0 ]
+    }
+}
+fn sh_rec_p0() -> i64 { axil { sh_id_p > sh_p0p | sh_id_l > sh_p0l } }
+fn sh_rec_p1() -> i64 { axil { sh_id_p > sh_p1p | sh_id_l > sh_p1l } }
+fn sh_p_type() -> i64 { axil { sh_pos | + 1 > sh_pos | -> sh_read_ident } }
+
+fn sh_emit_sub_fn() -> i64 {
+    axil {
+        "::" | -> sh_emit_str
+        sh_fnl > _fn_a1
+        sh_fnp | -> sh_emit_slice
+        " [\n" | -> sh_emit_str
+        sh_pcnt | ? [ > 0 : -> sh_emit_p0 | 0 ]
+        sh_pcnt | ? [ > 1 : -> sh_emit_p1 | 0 ]
+        -> sh_compile_fn_body
+        "]\n" | -> sh_emit_str
+        0
+    }
+}
+fn sh_emit_p0() -> i64 {
+    axil {
+        "  > " | -> sh_emit_str
+        sh_p0l > _fn_a1
+        sh_p0p | -> sh_emit_slice
+        10 | -> sh_emit_byte
+    }
+}
+fn sh_emit_p1() -> i64 {
+    axil {
+        "  _fn_a1 > " | -> sh_emit_str
+        sh_p1l > _fn_a1
+        sh_p1p | -> sh_emit_slice
+        10 | -> sh_emit_byte
+    }
+}
+
+fn sh_compile_all() -> i64 {
+    axil {
+        "# Compiled by lesilc.lesil (Self-Hosted Lesil Compiler, Zero Python!)\n0x580000 | ]8 0x57FFF8\n0 > _tbl_len\n0 > _fn_a1\n0 > sh_pos\n0 > sh_len\n0 > sh_out\n0 > sh_k\n0 > sh_sl\n0 > sh_sp\n0 > sh_ok\n0 > sh_go\n0 > sh_ch\n0 > sh_lc\n0 > sh_id_p\n0 > sh_id_s\n0 > sh_id_l\n0 > sh_ig\n0 > sh_eq\n0 > sh_c1\n0 > sh_c2\n0 > sh_d\n0 > sh_ab_p\n0 > sh_ab_s\n0 > sh_ab_l\n0 > sh_ug\n0 > sh_bg\n0 > sh_vp\n0 > sh_vl\n0 > sh_ss\n0 > sh_fnp\n0 > sh_fnl\n0 > sh_is_main\n0 > sh_pcnt\n0 > sh_pg\n0 > sh_p0p\n0 > sh_p0l\n0 > sh_p1p\n0 > sh_p1l\n0 > sh_top\n0 > sh_fd\n" | -> sh_emit_str
+        0 > sh_pos
+        1 > sh_top
+        sh_top | @ [ == 1 :
+            -> sh_skip_ws
+            sh_pos | ? [ >= sh_len : 0 > sh_top | -> sh_top_step ]
+            sh_top
+        ]
+        0
+    }
+}
+
+fn sh_top_step() -> i64 {
+    axil {
+        -> sh_read_ident
+        "fn" | -> sh_id_eq | ? [ == 1 : -> sh_compile_fn_item | -> sh_top_skip_struct ]
+    }
+}
+
+fn sh_top_skip_struct() -> i64 {
+    axil {
+        "struct" | -> sh_id_eq | ? [ == 1 : -> sh_skip_struct_def | -> sh_top_skip_axil ]
+    }
+}
+
+fn sh_top_skip_axil() -> i64 {
+    axil {
+        "axil" | -> sh_id_eq | ? [ == 1 : -> sh_skip_struct_def | -> sh_skip_stmt ]
+    }
+}
+
+fn sh_skip_struct_def() -> i64 {
+    axil {
+        -> sh_skip_until_lbrace
+        -> sh_skip_braces
+        0
+    }
+}
+
+fn main() {
+    axil {
+        0 > sh_pos
+        0 > sh_len
+        0x540000 > sh_out
+        0 > sh_k
+        0 > sh_sl
+        0 > sh_sp
+        0 > sh_ok
+        0 > sh_go
+        0 > sh_ch
+        0 > sh_lc
+        0 > sh_id_p
+        0 > sh_id_s
+        0 > sh_id_l
+        0 > sh_ig
+        0 > sh_eq
+        0 > sh_c1
+        0 > sh_c2
+        0 > sh_d
+        0 > sh_ab_p
+        0 > sh_ab_s
+        0 > sh_ab_l
+        0 > sh_ug
+        0 > sh_bg
+        0 > sh_vp
+        0 > sh_vl
+        0 > sh_ss
+        0 > sh_fnp
+        0 > sh_fnl
+        0 > sh_is_main
+        0 > sh_pcnt
+        0 > sh_pg
+        0 > sh_p0p
+        0 > sh_p0l
+        0 > sh_p1p
+        0 > sh_p1l
+        0 > sh_top
+        0 > sh_fd
+        argc | ? [ < 2 : "Usage: lesilc_self <input.lesil> -o <out.axil>\n" | !$ | 0 ]
+        257 | $$ (-100, arg1, 0, 0) > sh_fd
+        sh_fd | ? [ < 0 : "Error: cannot open input .lesil\n" | !$ | 0 ]
+        0 | $$ (sh_fd, 0x500000, 262144, 0) > sh_len
+        3 | $$ (sh_fd, 0, 0, 0)
+        -> sh_compile_all
+        257 | $$ (-100, arg3, 577, 420) > sh_fd
+        sh_fd | ? [ < 0 : "Error: cannot open output .axil\n" | !$ | 0 ]
+        sh_out | - 0x540000 > sh_k
+        1 | $$ (sh_fd, 0x540000, sh_k, 0)
+        3 | $$ (sh_fd, 0, 0, 0)
+    }
+}

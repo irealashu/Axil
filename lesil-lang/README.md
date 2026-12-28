@@ -1,31 +1,39 @@
-# Lesil (`lesil-lang`) — 100% Pure-Axil Compiler (Zero Python!)
+# Lesil (`lesil-lang`) — 100% Zero-Python & Self-Hosted Compiler
 
 > **Zero-Python, Zero-GC, Data-Oriented Application Language Powered by Axil v4.0**
-> Written directly in Axil (`compiler/lesilc.axil` → `bin/lesilc.exe`, `14.3 KB` & `lsp/lesil_lsp.axil` → `bin/lesil_lsp.exe`, `1.5 KB`) — compiles `.lesil` → `.axil` → standalone **Windows `.exe`/`.dll`**, **Linux W^X ELF64**, and **Android 14–16 `arm64-v8a`/`x86_64` `.so`** with **ZERO Python at runtime**.
+> Written directly in Axil (`compiler/lesilc.axil` → `bin/lesilc.exe`, `26.6 KB`, `lsp/lesil_lsp.axil` → `bin/lesil_lsp.exe`, `1.5 KB`) **AND self-hosted in Lesil itself** (`compiler/lesilc.lesil`, `7.1 KB` native binary with verified bit-for-bit `stage2 == stage3` SHA-256 fixed point). Compiles `.lesil` directly into standalone **Windows `.exe`/`.dll`**, **Linux W^X ELF64**, and **Android 14–16 `arm64-v8a`/`x86_64` `.so`** with **ZERO Python at runtime**.
 
 ## Zero-Python Quick Start
 
 ```bash
-# 1. Compile .lesil -> .axil (100% pure-Axil lesilc.exe, 14.3 KB, zero Python!)
-./lesil-lang/bin/lesilc.exe app.lesil -o app.axil
-
-# 2. Compile .axil -> standalone native Windows .exe (zero Python!)
-./axil-lang/bin/axilc.exe app.axil -o app.exe
+# 1. Single-command build: .lesil -> standalone native Windows .exe (zero Python!)
+./lesil-lang/bin/lesilc.exe build app.lesil -o app.exe
 ./app.exe
 
-# 3. Or compile directly to Android 14-16 Bionic arm64-v8a .so with JNI exports (zero Python!)
+# 2. Emit Axil IR (.axil) directly
+./lesil-lang/bin/lesilc.exe app.lesil -o app.axil
+
+# 3. Compile directly to Android 14-16 Bionic arm64-v8a .so with JNI exports (zero Python!)
 ./axil-lang/bin/axilc.exe app.axil --target android-arm64-so --android-pkg com.lesil.Engine -o libeng.so
 ```
+
+## Language Features (100% Native in `lesilc.exe`)
+
+- **Structure-of-Arrays (`table<T>`) + Zero-Allocation Stream Fusion (`|>`)**: Columnar 32-byte-aligned buffers with `.push(...)` and fused `|> where(...) |> map(...) |> sum()/count()`.
+- **Lexical Memory Regions (`region name { ... }`)**: 1-cycle bump-pointer allocation and compile-time escape checking (`RegionEscapeError`).
+- **Algebraic Types & Safety**: `struct`, `enum`, exhaustive `match` (`ExhaustivenessError`), and `T ! E` error propagation (`fail`).
+- **Control Flow & Metaprogramming**: `if`/`else`, `while`, `for i in start..end`, `comptime (a op b)` constant folding, monomorphized generics `<T>`, compile-time `@target("linux"|"windows"|"android"|"wasm")` branching, and inline `axil { ... }` blocks.
 
 ## Directory Layout (Zero `.py` in `compiler/`, `lsp/`, `std/`, `examples/`)
 
 ```text
 lesil-lang/
-├── compiler/lesilc.axil    # 100% pure-Axil Lesil lexer, parser, region escape checker & Axil emitter
+├── compiler/lesilc.axil    # 100% pure-Axil full Lesil compiler (26.6 KB native lesilc.exe)
+├── compiler/lesilc.lesil   # Self-hosted Lesil compiler (7.1 KB, verified stage2 == stage3 SHA-256)
 ├── lsp/lesil_lsp.axil      # 100% pure-Axil native LSP binary source
-├── bin/lesilc.exe          # 14.3 KB standalone native zero-Python Lesil compiler
+├── bin/lesilc.exe          # 26.6 KB standalone native zero-Python Lesil compiler
 ├── bin/lesil_lsp.exe       # 1.5 KB standalone native zero-Python Lesil LSP
-├── std/                    # Zero-cost Platform Abstraction Layer (pal.lesil, core.lesil, ui/android.lesil)
+├── std/                    # 10-module stdlib: core, io, mem, table, net (io_uring/IOCP), json, pal, ui/{android,desktop,wasm}
 ├── examples/               # Sample .lesil applications
-└── tests/                  # Automated verification suite
+└── tests/                  # 10 automated verification tests (including stage2 == stage3 bootstrap)
 ```

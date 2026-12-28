@@ -1,0 +1,27 @@
+// Lesil Standard Library — std.ui.wasm (Zero-Glue Browser DOM & WebGL2 Bindings)
+// Lowers to WebAssembly WASI / host imports when targeting wasm32.
+
+struct WasmCanvas {
+    id: i64
+    width: i64
+    height: i64
+}
+
+fn wasm_canvas_clear(color_rgba: i64) -> i64 {
+    @target("wasm") {
+        axil {
+            color_rgba | ]8 0x560000
+        }
+    }
+    return color_rgba
+}
+
+fn wasm_draw_rect(x: i64, y: i64) -> i64 {
+    @target("wasm") {
+        axil {
+            x | ]8 0x560008
+            y | ]8 0x560010
+        }
+    }
+    return 0
+}

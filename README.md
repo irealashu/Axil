@@ -2,7 +2,7 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v4.0.0](https://img.shields.io/badge/Version-v4.0.0%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Version: v4.3.0](https://img.shields.io/badge/Version-v4.3.0%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
 [![Targets: Linux | Windows | Android | WASM](https://img.shields.io/badge/Targets-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
 [![Syscalls: Direct 0F 05](https://img.shields.io/badge/Syscalls-Direct%200F%2005-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
@@ -135,7 +135,7 @@ bash axil-lang/bootstrap_test.sh
 Axil/
 ├── studio/       # Web IDE, documentation, and interactive Studio (Vite + React + TS)
 ├── axil-lang/    # Self-hosting Axil v4.0.0 compiler, stdlib, tools, and 95-test suite
-└── lesil-lang/   # 100% pure-Axil Lesil compiler (lesilc.axil -> 14.3 KB lesilc.exe, zero Python!)
+└── lesil-lang/   # Self-hosted Lesil compiler (lesilc.lesil stage2==stage3 + 26 KB lesilc.exe, 10 stdlib modules, zero Python!)
 ```
 
 ## Studio Web App Development & Build

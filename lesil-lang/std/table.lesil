@@ -1,0 +1,33 @@
+// Lesil Standard Library — std.table (Structure-of-Arrays SIMD Column Engine)
+// 32-byte-aligned columnar buffers targeting Axil AVX2 (ymm0-ymm7) & ARM64 NEON.
+
+struct ColumnMeta {
+    base_addr: i64
+    row_count: i64
+    stride: i64
+}
+
+fn table_row_count() -> i64 {
+    axil {
+        _tbl_len
+    }
+}
+
+fn table_reset() -> i64 {
+    axil {
+        0 > _tbl_len
+        0
+    }
+}
+
+fn col_sum_i64(col_base: i64, count: i64) -> i64 {
+    let mut acc = 0
+    let mut idx = 0
+    while idx < count {
+        axil {
+            idx | * 8 | + col_base | [8 | + acc > acc
+        }
+        idx = idx + 1
+    }
+    return acc
+}

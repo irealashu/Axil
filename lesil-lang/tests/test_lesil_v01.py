@@ -128,6 +128,172 @@ class TestLesilZeroPythonNative(unittest.TestCase):
         self.assertEqual(data['result']['serverInfo']['name'], 'lesil-lsp')
         self.assertEqual(data['result']['serverInfo']['runtime'], 'pure-axil')
 
+    @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(LESILC_EXE), "Requires native Windows lesilc.exe")
+    def test_6_single_command_build_if_for_comptime_generics_struct_target(self):
+        src = (
+            "struct Point { x: i64, y: i64 }\n"
+            "fn add_t<T>(a: T, b: T) -> T {\n"
+            "    return a + b\n"
+            "}\n"
+            "fn main() {\n"
+            "    let k = comptime (2 ** 10)\n"
+            "    let mut acc = 0\n"
+            "    for i in 0..5 {\n"
+            "        acc = acc + i\n"
+            "    }\n"
+            "    if acc == 10 {\n"
+            "        acc = add_t(acc, k)\n"
+            "    } else {\n"
+            "        acc = 0\n"
+            "    }\n"
+            "    @target(\"windows\") {\n"
+            "        acc = acc + 7\n"
+            "    }\n"
+            "    @target(\"linux\") {\n"
+            "        acc = acc + 999\n"
+            "    }\n"
+            "    print(acc)\n"
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            lesil_p = os.path.join(td, 'core.lesil')
+            exe_p = os.path.join(td, 'core.exe')
+            with open(lesil_p, 'w', encoding='utf-8') as f:
+                f.write(src)
+            r1 = subprocess.run(
+                [LESILC_EXE, 'build', lesil_p, '-o', exe_p],
+                cwd=REPO_ROOT, capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+            r2 = subprocess.run([exe_p], capture_output=True, text=True, timeout=15)
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertEqual(r2.stdout.strip(), "1041")
+
+    @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(LESILC_EXE), "Requires native Windows lesilc.exe")
+    def test_7_enum_exhaustive_match_and_error_rejection(self):
+        good_src = (
+            "enum Mode { Fast, Safe }\n"
+            "fn check_mode(m: Mode) -> i64 {\n"
+            "    match m {\n"
+            "        Fast => 100,\n"
+            "        Safe => 200,\n"
+            "    }\n"
+            "}\n"
+            "fn main() {\n"
+            "    let r = check_mode(Safe)\n"
+            "    print(r)\n"
+            "}\n"
+        )
+        bad_src = (
+            "enum Mode { Fast, Safe }\n"
+            "fn main() {\n"
+            "    let m = Fast\n"
+            "    match m {\n"
+            "        Fast => 100,\n"
+            "    }\n"
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            gp = os.path.join(td, 'good.lesil')
+            ge = os.path.join(td, 'good.exe')
+            bp = os.path.join(td, 'bad.lesil')
+            ba = os.path.join(td, 'bad.axil')
+            with open(gp, 'w', encoding='utf-8') as f:
+                f.write(good_src)
+            with open(bp, 'w', encoding='utf-8') as f:
+                f.write(bad_src)
+            r1 = subprocess.run(
+                [LESILC_EXE, 'build', gp, '-o', ge],
+                cwd=REPO_ROOT, capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+            r2 = subprocess.run([ge], capture_output=True, text=True, timeout=15)
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertEqual(r2.stdout.strip(), "200")
+
+            rb = subprocess.run([LESILC_EXE, bp, '-o', ba], capture_output=True, text=True, timeout=15)
+            self.assertEqual(rb.returncode, 1)
+            self.assertIn('ExhaustivenessError', rb.stderr)
+
+    @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(LESILC_EXE), "Requires native Windows lesilc.exe")
+    def test_8_soa_table_and_fused_stream_pipeline(self):
+        src = (
+            "table Tx {\n"
+            "    amount: i64\n"
+            "    settled: i64\n"
+            "}\n"
+            "fn main() {\n"
+            "    Tx.push(10, 1)\n"
+            "    Tx.push(25, 0)\n"
+            "    Tx.push(40, 1)\n"
+            "    Tx.push(50, 1)\n"
+            "    let total = Tx |> where(t => t.settled == 1) |> map(t => t.amount * 2) |> sum()\n"
+            "    let cnt = Tx |> where(t => t.settled == 1) |> count()\n"
+            "    print(total)\n"
+            "    print(cnt)\n"
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            lp = os.path.join(td, 'tbl.lesil')
+            ep = os.path.join(td, 'tbl.exe')
+            with open(lp, 'w', encoding='utf-8') as f:
+                f.write(src)
+            r1 = subprocess.run(
+                [LESILC_EXE, 'build', lp, '-o', ep],
+                cwd=REPO_ROOT, capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+            r2 = subprocess.run([ep], capture_output=True, text=True, timeout=15)
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertEqual(r2.stdout.replace('\r\n', '\n'), "200\n3\n")
+
+    @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(LESILC_EXE), "Requires native Windows lesilc.exe")
+    def test_9_all_lesil_stdlib_modules_compile(self):
+        std_dir = os.path.join(LESIL_ROOT, 'std')
+        std_files = []
+        for root, _dirs, files in os.walk(std_dir):
+            for fn in files:
+                if fn.endswith('.lesil'):
+                    std_files.append(os.path.join(root, fn))
+        self.assertGreaterEqual(len(std_files), 10)
+        with tempfile.TemporaryDirectory() as td:
+            for sf in std_files:
+                out_axil = os.path.join(td, os.path.basename(sf) + '.axil')
+                r = subprocess.run([LESILC_EXE, sf, '-o', out_axil], capture_output=True, text=True, timeout=15)
+                self.assertEqual(r.returncode, 0, f"Failed to compile {sf}: {r.stderr}")
+
+    @unittest.skipUnless(sys.platform == 'win32' and os.path.exists(LESILC_EXE), "Requires native Windows lesilc.exe")
+    def test_10_self_hosted_lesilc_lesil_stage2_equals_stage3_fixed_point(self):
+        import hashlib
+        lesilc_src = os.path.join(LESIL_ROOT, 'compiler', 'lesilc.lesil')
+        axilc_py = os.path.join(REPO_ROOT, 'axil-lang', 'bootstrap', 'axilc.py')
+        with tempfile.TemporaryDirectory() as td:
+            s1_a = os.path.join(td, 's1.axil')
+            s1_e = os.path.join(td, 's1.exe')
+            s2_a = os.path.join(td, 's2.axil')
+            s2_e = os.path.join(td, 's2.exe')
+            s3_a = os.path.join(td, 's3.axil')
+            s3_e = os.path.join(td, 's3.exe')
+
+            # Stage 1: pure-Axil lesilc.exe compiles lesilc.lesil
+            self.assertEqual(subprocess.run([LESILC_EXE, lesilc_src, '-o', s1_a], timeout=15).returncode, 0)
+            self.assertEqual(subprocess.run([sys.executable, axilc_py, s1_a, '--target', 'windows-x86_64-native', '-o', s1_e], timeout=15).returncode, 0)
+            # Stage 2: self-hosted stage1.exe compiles lesilc.lesil
+            self.assertEqual(subprocess.run([s1_e, lesilc_src, '-o', s2_a], timeout=15).returncode, 0)
+            self.assertEqual(subprocess.run([sys.executable, axilc_py, s2_a, '--target', 'windows-x86_64-native', '-o', s2_e], timeout=15).returncode, 0)
+            # Stage 3: self-hosted stage2.exe compiles lesilc.lesil
+            self.assertEqual(subprocess.run([s2_e, lesilc_src, '-o', s3_a], timeout=15).returncode, 0)
+            self.assertEqual(subprocess.run([sys.executable, axilc_py, s3_a, '--target', 'windows-x86_64-native', '-o', s3_e], timeout=15).returncode, 0)
+
+            def _sha(path):
+                with open(path, 'rb') as f:
+                    return hashlib.sha256(f.read()).hexdigest()
+
+            h2a, h3a = _sha(s2_a), _sha(s3_a)
+            h2e, h3e = _sha(s2_e), _sha(s3_e)
+            self.assertEqual(h2a, h3a, "stage2.axil != stage3.axil")
+            self.assertEqual(h2e, h3e, "stage2.exe != stage3.exe")
+
 
 if __name__ == '__main__':
     unittest.main()

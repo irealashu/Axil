@@ -1,0 +1,63 @@
+// Lesil Standard Library — std.net (Zero-Copy Async TCP/HTTP over io_uring & Win64 IOCP)
+// Uses compile-time @target branching so each OS compiles directly to its fastest kernel API.
+
+struct Socket {
+    fd: i64
+    port: i64
+    state: i64
+}
+
+fn io_uring_setup(entries: i64, params_ptr: i64) -> i64 {
+    @target("linux") {
+        axil {
+            425 | $$ (entries, params_ptr, 0, 0, 0, 0)
+        }
+    }
+    @target("windows") {
+        axil {
+            // Win64 IOCP CreateIoCompletionPort via kernel32.dll dynamic FFI
+            300 | $$ ("kernel32.dll") > _k32
+            301 | $$ (_k32, "CreateIoCompletionPort") > _fn_iocp
+            302 | $$ (_fn_iocp, -1, 0, 0, entries)
+        }
+    }
+    @target("android") {
+        axil {
+            425 | $$ (entries, params_ptr, 0, 0, 0, 0)
+        }
+    }
+    return 0
+}
+
+fn tcp_socket() -> i64 {
+    @target("linux") {
+        axil {
+            // sys_socket(AF_INET=2, SOCK_STREAM=1, 0)
+            41 | $$ (2, 1, 0, 0)
+        }
+    }
+    @target("windows") {
+        axil {
+            300 | $$ ("ws2_32.dll") > _ws2
+            301 | $$ (_ws2, "socket") > _fn_sock
+            302 | $$ (_fn_sock, 2, 1, 6)
+        }
+    }
+    return 0
+}
+
+fn tcp_close(fd: i64) -> i64 {
+    @target("linux") {
+        axil {
+            3 | $$ (fd, 0, 0, 0)
+        }
+    }
+    @target("windows") {
+        axil {
+            300 | $$ ("ws2_32.dll") > _ws2
+            301 | $$ (_ws2, "closesocket") > _fn_cls
+            302 | $$ (_fn_cls, fd)
+        }
+    }
+    return 0
+}

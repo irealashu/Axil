@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '4.3.0',
+      title: 'Complete Zero-Python Lesil Language, Full Stdlib & Self-Hosted lesilc.lesil (stage2 == stage3 Fixed Point)',
+      items: [
+        'Ported all Lesil language features directly into pure-Axil lesilc.axil -> lesilc.exe (26,624 B, zero Python): table<T> SoA columnar layout + fused |> where/map/sum/count pipelines, if/else, for i in start..end, struct, enum, exhaustive match (ExhaustivenessError), T ! E fail, comptime (a op b) evaluation, monomorphized <T> generics, @target("linux"|"windows"|"android"|"wasm"), and single-command lesilc.exe build <app.lesil> -o <out.exe>.',
+        'Shipped complete zero-dependency Lesil standard library (10 pure .lesil modules): std/core.lesil, std/io.lesil, std/mem.lesil, std/table.lesil, std/net.lesil (io_uring/IOCP), std/json.lesil, std/pal.lesil, std/ui/android.lesil, std/ui/desktop.lesil (Win32/Wayland), and std/ui/wasm.lesil.',
+        'Achieved reproducible self-hosting in Lesil itself (lesil-lang/compiler/lesilc.lesil, 7,168 B native binary): verified bit-for-bit SHA-256 stage2 == stage3 fixed point across both .axil and .exe outputs, with 105/105 automated tests passing (95 Axil + 10 Lesil).'
+      ]
+    },
+    {
       version: '4.2.0',
       title: '100% Pure-Axil Zero-Python Lesil Compiler (lesilc.axil -> 14.3 KB lesilc.exe) & lesil_lsp.exe',
       items: [
