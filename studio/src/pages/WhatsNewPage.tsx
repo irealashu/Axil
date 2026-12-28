@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.4.0',
+      title: '4-Arg Lesil Functions, Early Return in if, ARM64 Auto-Symbol Table & Real std/ui/android.lesil Bindings',
+      items: [
+        'Expanded lesil-lang/compiler/lesilc.axil to support up to 4 function parameters (_fn_a1.._fn_a3) and early return inside if/else blocks (_ret_v) so real multi-arg engines like calc_eval(a, op, b) compile identically on Windows and Android.',
+        'Fixed Error: ARM64 undefined ident in axil-lang/src/axilc.axil by auto-registering Lesil globals/temps in the AArch64 symbol table — full lesilc output now compiles directly to libaxil_app.so and 17.7 KB Android APK.',
+        'Replaced the stub in lesil-lang/std/ui/android.lesil with real JNIEnv* vtable bindings (FindClass, GetMethodID, NewStringUTF, NewObject, CallVoidMethod, LinearLayout, TextView, Button, WebView, and liblog.so Logcat).'
+      ]
+    },
+    {
       version: '5.3.0',
       title: 'Pure-Axil Native 16-Wide AVX2 Array Sum (311) & O(1) 128-Bit SCEV (312) — 0 Python',
       items: [

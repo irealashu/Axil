@@ -216,7 +216,7 @@ export function DeveloperStudioPage({
       <div className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-4">
           <h1 className="text-xl font-bold tracking-tight text-[#16202e]">Axil &amp; Lesil Studio</h1>
-          <span className="text-xs font-mono text-[#52637a]">axilc + lesilc 5.3.0</span>
+          <span className="text-xs font-mono text-[#52637a]">axilc + lesilc 5.4.0</span>
         </div>
 
         <div className="flex items-center flex-wrap gap-2">
@@ -499,7 +499,7 @@ export function DeveloperStudioPage({
                   <div><span className="text-[#0369a1] font-semibold">--android-pkg</span> — automatic Java_* JNI trampolines</div>
                   <div><span className="text-[#0369a1] font-semibold">--safe / --strict</span> — zero-cost bounds + borrow/UAF/div0</div>
                   <div><span className="text-[#0369a1] font-semibold">--pgo-gen / --pgo-use</span> — profile-guided branch layout</div>
-                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version (5.3.0)</div>
+                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version (5.4.0)</div>
                 </div>
               </div>
             )}

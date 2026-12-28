@@ -1,11 +1,76 @@
-// std/ui/android.lesil — Pure-Lesil Android Activity & WebView bindings (zero Java/Kotlin)
-// Lowers directly to Axil's 3-class Dalvik DEX + lib/android_ui.axil over JNIEnv*.
+// Lesil Standard Library — std.ui.android (Native Android UI Bindings)
+// Mirrors axil-lang/lib/android_ui.axil (LinearLayout, TextView, EditText, Button, WebView, Logcat).
+// Zero Java, zero Kotlin, zero Gradle — compiles via lesilc.exe + axilc.exe to ARM64 .so & APK.
 
-@target("android") {
-    fn nativeOnCreate(env: i64, cls: i64, activity: i64, savedBundle: i64) -> i64 {
-        axil {
-            0
-        }
-        return 0
+struct AndroidView {
+    env: i64
+    obj: i64
+    kind: i64
+}
+
+fn android_ui_find_class(env: i64, name_ptr: i64) -> i64 {
+    axil {
+        env | [8 | + 48 | [8 > _jfn
+        302 | $$ (_jfn, env, name_ptr)
+    }
+}
+
+fn android_ui_get_method(env: i64, cls: i64, name_ptr: i64, sig_ptr: i64) -> i64 {
+    axil {
+        env | [8 | + 264 | [8 > _jfn
+        302 | $$ (_jfn, env, cls, name_ptr, sig_ptr)
+    }
+}
+
+fn android_ui_new_string(env: i64, utf8_ptr: i64) -> i64 {
+    axil {
+        env | [8 | + 1336 | [8 > _jfn
+        302 | $$ (_jfn, env, utf8_ptr)
+    }
+}
+
+fn android_ui_new_object(env: i64, cls: i64, ctor: i64, ctx: i64) -> i64 {
+    axil {
+        env | [8 | + 224 | [8 > _jfn
+        302 | $$ (_jfn, env, cls, ctor, ctx)
+    }
+}
+
+fn android_ui_call_void(env: i64, obj: i64, mid: i64, arg: i64) -> i64 {
+    axil {
+        env | [8 | + 488 | [8 > _jfn
+        302 | $$ (_jfn, env, obj, mid, arg)
+    }
+}
+
+fn android_ui_create_layout(env: i64, activity: i64, name_ptr: i64, sig_ptr: i64) -> i64 {
+    let cls = android_ui_find_class(env, name_ptr)
+    let ctor = android_ui_get_method(env, cls, name_ptr, sig_ptr)
+    return android_ui_new_object(env, cls, ctor, activity)
+}
+
+fn android_ui_create_text(env: i64, activity: i64, name_ptr: i64, sig_ptr: i64) -> i64 {
+    let cls = android_ui_find_class(env, name_ptr)
+    let ctor = android_ui_get_method(env, cls, name_ptr, sig_ptr)
+    return android_ui_new_object(env, cls, ctor, activity)
+}
+
+fn android_ui_create_button(env: i64, activity: i64, name_ptr: i64, sig_ptr: i64) -> i64 {
+    let cls = android_ui_find_class(env, name_ptr)
+    let ctor = android_ui_get_method(env, cls, name_ptr, sig_ptr)
+    return android_ui_new_object(env, cls, ctor, activity)
+}
+
+fn android_ui_create_webview(env: i64, activity: i64, name_ptr: i64, sig_ptr: i64) -> i64 {
+    let cls = android_ui_find_class(env, name_ptr)
+    let ctor = android_ui_get_method(env, cls, name_ptr, sig_ptr)
+    return android_ui_new_object(env, cls, ctor, activity)
+}
+
+fn android_ui_log(prio: i64, tag_ptr: i64, msg_ptr: i64) -> i64 {
+    axil {
+        300 | $$ ("liblog.so") > _ll
+        301 | $$ (_ll, "__android_log_write") > _lw
+        302 | $$ (_lw, prio, tag_ptr, msg_ptr)
     }
 }

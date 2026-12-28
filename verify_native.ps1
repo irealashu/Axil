@@ -162,6 +162,40 @@ fn main() {
     if ((& $aExe | Out-String).Trim() -ne '210') { throw '311 AVX2 sum mismatch' }
     Pass 'axilc.exe native 16-wide AVX2 array sum (311) -> 210'
 
+    # 12. 3-arg Lesil calc_eval(a, op, b) with early return inside if -> BOTH Win64 .exe AND Android ARM64 APK
+    $cSrc = Join-Path $Tmp 'calc_engine.lesil'; $cExe = Join-Path $Tmp 'calc_engine.exe'; $cApk = Join-Path $Tmp 'calc_engine.apk'
+    @'
+fn calc_eval(a: i64, op: i64, b: i64) -> i64 {
+    if op == 1 {
+        return a + b
+    }
+    if op == 2 {
+        return a - b
+    }
+    if op == 3 {
+        return a * b
+    }
+    return 0
+}
+fn main() {
+    let r1 = calc_eval(15, 1, 27)
+    let r2 = calc_eval(10, 3, 9)
+    print(r1)
+    print(r2)
+}
+'@ | Set-Content $cSrc -Encoding ASCII
+    Push-Location $Repo
+    & $Lesilc build $cSrc -o $cExe
+    $cBuildRc = $LASTEXITCODE
+    & $Lesilc apk $cSrc -o $cApk
+    $cApkRc = $LASTEXITCODE
+    Pop-Location
+    if ($cBuildRc -ne 0) { throw 'calc_engine Win64 build failed' }
+    if ($cApkRc -ne 0 -or -not (Test-Path $cApk)) { throw 'calc_engine Android APK build failed' }
+    $cOut = ((& $cExe | Out-String) -replace '\r\n', "`n").Trim()
+    if ($cOut -ne "42`n90") { throw "calc_engine expected 42/90, got '$cOut'" }
+    Pass "3-arg calc_eval(a,op,b) + early return: Win64 -> 42/90, Android ARM64 APK -> $((Get-Item $cApk).Length) B"
+
     Write-Host "`nALL $Passed NATIVE ZERO-PYTHON CHECKS PASSED!" -ForegroundColor Cyan
 } finally {
     Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue

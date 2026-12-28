@@ -1,4 +1,4 @@
-# Axil & Lesil (v5.3.0 — 0 Python Files)
+# Axil & Lesil (v5.4.0 — 0 Python Files)
 
 > Dual self-hosting, zero-dependency compiler stack for Linux, Windows, Android, and WebAssembly:
 > - **Axil (`axil-lang/`)**: Keyword-free, stream-directional systems language (`src/axilc.axil` -> `68.6 KB` zero-Python `axilc.exe`) emitting Linux W^X ELF64, Windows PE32+ (`.exe` & `.dll`), Android 14–16 Bionic `.so` & Java-free Dalvik `classes.dex`, and WASM+WASI — up to 6.93× faster than Rust `-O` and 22.3× faster compile latency.

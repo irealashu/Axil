@@ -566,7 +566,7 @@
 ::emit_header [
   "# Compiled by lesilc.exe v4.3.2 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
-  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _fn_a1\n" > p_a
+  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _fn_a1\n0 > _fn_a2\n0 > _fn_a3\n0 > _ret_v\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
   "::_lesil_region_alloc [\n  + 7 | & -8 > _ra_sz\n  0x57FFF8 | [8 > _ra_p\n  _ra_p | + _ra_sz | ]8 0x57FFF8\n  _ra_p\n]\n" > p_a
   -> emit_str
@@ -820,12 +820,16 @@
   a_cnt | ? [
     0 : -> fn_rec_p0
     1 : -> fn_rec_p1
+    2 : -> fn_rec_p2
+    3 : -> fn_rec_p3
     _ : 0
   ]
   a_cnt | + 1 > a_cnt
 ]
 ::fn_rec_p0  [ t_ptr > v_ptr | t_len > v_len ]
 ::fn_rec_p1  [ t_ptr | ]8 0x628010 | t_len | ]8 0x628018 ]
+::fn_rec_p2  [ t_ptr | ]8 0x628050 | t_len | ]8 0x628058 ]
+::fn_rec_p3  [ t_ptr | ]8 0x628060 | t_len | ]8 0x628068 ]
 ::fn_skip_ptype [ -> next_tok | -> next_tok ]
 ::fn_skip_ret   [ -> next_tok | -> next_tok ]
 ::fn_skip_err   [ -> next_tok | -> next_tok ]
@@ -833,6 +837,8 @@
 ::compile_main_body [ -> next_tok | -> compile_block_stmts | -> next_tok ]
 
 ::compile_sub_body [
+  0 | ]8 0x628070
+  0 | ]8 0x628078
   "::" > p_a
   -> emit_str
   fn_ptr > p_a
@@ -842,17 +848,37 @@
   -> emit_str
   a_cnt | ? [ > 0 : -> emit_sub_p0 | 0 ]
   a_cnt | ? [ > 1 : -> emit_sub_p1 | 0 ]
+  a_cnt | ? [ > 2 : -> emit_sub_p2 | 0 ]
+  a_cnt | ? [ > 3 : -> emit_sub_p3 | 0 ]
   -> next_tok
   -> compile_block_stmts
   -> next_tok
+  0x628078 | [8 | ? [ == 1 : -> emit_sub_retv | 0 ]
   "]\n" > p_a
   -> emit_str
 ]
+::emit_sub_retv [ "_ret_v\n" > p_a | -> emit_str ]
 ::emit_sub_p1 [
   "  _fn_a1 > " > p_a
   -> emit_str
   0x628010 | [8 > p_a
   0x628018 | [8 > tmp2
+  -> emit_slice
+  -> emit_nl
+]
+::emit_sub_p2 [
+  "  _fn_a2 > " > p_a
+  -> emit_str
+  0x628050 | [8 > p_a
+  0x628058 | [8 > tmp2
+  -> emit_slice
+  -> emit_nl
+]
+::emit_sub_p3 [
+  "  _fn_a3 > " > p_a
+  -> emit_str
+  0x628060 | [8 > p_a
+  0x628068 | [8 > tmp2
   -> emit_slice
   -> emit_nl
 ]
@@ -983,9 +1009,15 @@
   -> peek_tok
   reg_depth | ? [ > 0 : -> chk_ret_escape | 0 ]
   -> compile_expr
+  0x628070 | [8 | ? [ > 0 : -> emit_early_ret_store | 0 ]
   -> emit_nl
   -> peek_tok
   t_kind | ? [ == 12 : -> next_tok | 0 ]
+]
+::emit_early_ret_store [
+  " > _ret_v" > p_a
+  -> emit_str
+  1 | ]8 0x628078
 ]
 ::chk_ret_escape [
   -> reg_is_rptr
@@ -1051,9 +1083,11 @@
   -> emit_slice
   " : 1 > _if_t | 0 ]\n_if_t | ? [ == 1 : 0 > _if_e | 0 ]\n_if_t | @ [ == 1 :\n" > p_a
   -> emit_str
+  0x628070 | [8 | + 1 | ]8 0x628070
   -> next_tok
   -> compile_block_stmts
   -> next_tok
+  0x628070 | [8 | - 1 | ]8 0x628070
   "0 > _if_t\n]\n" > p_a
   -> emit_str
   -> peek_tok
@@ -1065,9 +1099,11 @@
   -> next_tok
   "_if_e | @ [ == 1 :\n" > p_a
   -> emit_str
+  0x628070 | [8 | + 1 | ]8 0x628070
   -> next_tok
   -> compile_block_stmts
   -> next_tok
+  0x628070 | [8 | - 1 | ]8 0x628070
   "0 > _if_e\n]\n" > p_a
   -> emit_str
 ]
@@ -1463,7 +1499,7 @@
 ]
 
 ::compile_direct_call [
-  # fn(a) or fn(a, b) -> [b > _fn_a1\n] a | -> fn
+  # fn(a [, b [, c [, d]]]) -> [b > _fn_a1\n][c > _fn_a2\n][d > _fn_a3\n]a | -> fn
   fn_ptr | ]8 0x628028
   fn_len | ]8 0x628030
   -> next_tok
@@ -1472,6 +1508,10 @@
   t_len | ]8 0x628040
   -> peek_tok
   t_kind | ? [ == 9 : -> call_emit_arg2 | 0 ]
+  -> peek_tok
+  t_kind | ? [ == 9 : -> call_emit_arg3 | 0 ]
+  -> peek_tok
+  t_kind | ? [ == 9 : -> call_emit_arg4 | 0 ]
   -> next_tok
   0x628038 | [8 > t_ptr
   0x628040 | [8 > t_len
@@ -1487,6 +1527,20 @@
   -> next_tok
   -> emit_tok_val
   " > _fn_a1\n" > p_a
+  -> emit_str
+]
+::call_emit_arg3 [
+  -> next_tok
+  -> next_tok
+  -> emit_tok_val
+  " > _fn_a2\n" > p_a
+  -> emit_str
+]
+::call_emit_arg4 [
+  -> next_tok
+  -> next_tok
+  -> emit_tok_val
+  " > _fn_a3\n" > p_a
   -> emit_str
 ]
 

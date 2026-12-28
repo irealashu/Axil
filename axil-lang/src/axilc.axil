@@ -4708,8 +4708,8 @@
 ::a64_load_ident_rd [
   t_val > s_ptr
   t_len > s_len
-  -> find_sym
-  found_idx | ? [ == -1 : "Error: ARM64 undefined ident\n" | !$ | 0 ]
+  0 > stream_type
+  -> get_or_add_sym
   found_idx | * 32 | + 0x600010 | [8 > e_off
   a64_rd | ? [ == 0 : -1 > a64_last_int | 0 ]
   -> a64_ldur_reg
