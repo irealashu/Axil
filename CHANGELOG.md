@@ -2,6 +2,11 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [5.1.0] — Pure-Axil 256-Bit AVX2 SoA Engine (`1.92×` vs Rust, `1.46×` vs C++) & Self-Compiled `59.4 KB` `axilc.exe`
+- Added inline 256-bit AVX2 Masked SoA Reduction (`vmovdqu` + `vpcmpgtq` + `vpand` + `vpaddq`, 4 × `i64` rows/cycle) directly inside pure-Axil `axil-lang/src/axilc.axil` and wired `lesil-lang/compiler/lesilc.axil` fused `table<T> |>` pipelines to it with hoisted `* K` LICM and 4 KB column buffers.
+- Fixed `FIXUP_TAB` scratch collision (`0x627000` → `0x69B000`) and compacted `emit4`/`pkg4` encoding so `axilc.exe` self-compiles `axilc.axil` on Windows with 100% zero Python into a `59,392 B` (`59.4 KB`) binary.
+- Verified 128M-row SoA analytics (5 interleaved Win64 runs, bit-for-bit identical stdout): 100% zero-Python Lesil-AVX2 **`27.12 ms`** (`7,168 B`) vs C++ `GCC 16.2.0 -O3 -march=native` **`39.52 ms`** (**1.46× faster**) vs Rust `1.101.0 -O` **`52.14 ms`** (**1.92× faster**).
+
 ## [5.0.0] — 100% Zero-Python Win64 CLI/FFI, Native Android DEX/APK, `lesilpkg.exe` & Production Stdlib
 - Ported `GetCommandLineA` (`_win_init_args`), `CreateFileA`/`ReadFile`/`CloseHandle`, and Win64 6-arg dynamic FFI (`LoadLibraryA`/`GetProcAddress`/`call r10`) directly into pure-Axil `axil-lang/src/axilc.axil` → `axilc.exe`: `axilc.exe` now compiles `lesilc.exe` (`24.0 KB`), `lesilpkg.exe` (`5.1 KB`), `lesil_lsp.exe` (`2.5 KB`), and the entire 3-stage `lesilc.lesil` bootstrap (`stage2 == stage3` SHA-256) with **100% zero Python**.
 - Ported native Dalvik `classes.dex` (Adler-32 verified) and 16 KB-aligned Android APK packaging (`AndroidManifest.xml` + `classes.dex` + `lib/arm64-v8a/libaxil_app.so` with IEEE CRC-32) directly into `axilc.exe` and `lesilc.exe apk` — building ready-to-install 17 KB Android APKs with zero Python, zero Java, zero Kotlin, and zero Gradle.

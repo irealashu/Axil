@@ -96,6 +96,11 @@
   out_ptr | + 1 > out_ptr
 ]
 
+::emit2 [
+  ]4 out_ptr
+  out_ptr | + 2 > out_ptr
+]
+
 ::emit4 [
   ]4 out_ptr
   out_ptr | + 4 > out_ptr
@@ -3533,6 +3538,37 @@
 
 ::emit_win_syscall [
   out_ptr | - 0x5400C0 > win_sys_off
+  # Ultra-fast inline 256-bit AVX2 Masked SoA Reduction fast-path (rax == 310):
+  # cmp rax, 310 (48 3D 36 01 00 00); jne _win_sys_slow (0F 85 rel32)
+  0x01363D48 | -> emit4 ; 0x0000 | -> emit2
+  0x850F | -> emit2
+  out_ptr | ]8 0x69B070
+  0 | -> emit4
+  # push rdi,rsi,rdx (57 56 52) + vpxor ymm2,ymm2,ymm2 (C5 ED EF D2) + vpxor ymm3,ymm3,ymm3 (C5 E5 EF DB)
+  0x57 | -> emit1 ; 0x56 | -> emit1 ; 0x52 | -> emit1
+  0xD2EFEDC5 | -> emit4 ; 0xDBEFE5C5 | -> emit4
+  # cmp rdx, 4 (48 83 FA 04); jl +39 (7C 27)
+  0x04FA8348 | -> emit4 ; 0x277C | -> emit2
+  # _avx_loop (39B: 4 x i64 rows/cycle): vmovdqu ymm0,[rdi]; vmovdqu ymm1,[rsi]; vpcmpgtq ymm0,ymm0,ymm3; vpand ymm1,ymm1,ymm0; vpaddq ymm2,ymm2,ymm1; add rdi,32; add rsi,32; sub rdx,4; cmp rdx,4; jge -39
+  0x076FFEC5 | -> emit4 ; 0x0E6FFEC5 | -> emit4
+  0x377DE2C4 | -> emit4 ; 0xC3 | -> emit1
+  0xC8DBF5C5 | -> emit4 ; 0xD1D4EDC5 | -> emit4
+  0x20C78348 | -> emit4 ; 0x20C68348 | -> emit4 ; 0x04EA8348 | -> emit4 ; 0x04FA8348 | -> emit4 ; 0xD97D | -> emit2
+  # _avx_hsum: vextracti128 xmm0,ymm2,1; vpaddq xmm2,xmm2,xmm0; vpshufd xmm0,xmm2,0x4E; vpaddq xmm2,xmm2,xmm0; vmovq rax,xmm2; vzeroupper
+  0x397DE3C4 | -> emit4 ; 0x01D0 | -> emit2 ; 0xD0D4E9C5 | -> emit4
+  0xC270F9C5 | -> emit4 ; 0x4E | -> emit1 ; 0xD0D4E9C5 | -> emit4
+  0x7EF9E1C4 | -> emit4 ; 0xD0 | -> emit1 ; 0xF8C5 | -> emit2 ; 0x77 | -> emit1
+  # Scalar tail: test rdx,rdx; jle +22; cmp qword [rdi],0; jle +3; add rax,[rsi]; add rdi,8; add rsi,8; dec rdx; jnz -22
+  0x8548 | -> emit2 ; 0xD2 | -> emit1 ; 0x167E | -> emit2
+  0x003F8348 | -> emit4 ; 0x037E | -> emit2 ; 0x060348 | -> emit2 ; 0x06 | -> emit1
+  0x08C78348 | -> emit4 ; 0x08C68348 | -> emit4 ; 0xCAFF48 | -> emit2 ; 0xCA | -> emit1 ; 0xEA75 | -> emit2
+  # pop rdx,rsi,rdi; ret (5A 5E 5F C3)
+  0xC35F5E5A | -> emit4
+
+  # _win_sys_slow: patch jne target
+  out_ptr > tmp2
+  0x69B070 | [8 > tmp
+  -> patch_rel32
   # Full Win64 syscall & FFI dispatcher (0=read, 1=write, 3=close, 60=exit, 257=openat, 300=LoadLibraryA, 301=GetProcAddress, 302=FFI call)
   # push rbx,rbp,rsi,rdi,rdx,r8,r9,r10
   0x53 | -> emit1
@@ -3624,7 +3660,7 @@
   3 | -> emit1
   0x0F | -> emit1
   0x84 | -> emit1
-  out_ptr | ]8 0x627000
+  out_ptr | ]8 0x69B000
   0 | -> emit4
   # cmp rax, 257; je _open
   0x48 | -> emit1
@@ -3632,7 +3668,7 @@
   257 | -> emit4
   0x0F | -> emit1
   0x84 | -> emit1
-  out_ptr | ]8 0x627008
+  out_ptr | ]8 0x69B008
   0 | -> emit4
   # cmp rax, 300; je _loadlib
   0x48 | -> emit1
@@ -3640,7 +3676,7 @@
   300 | -> emit4
   0x0F | -> emit1
   0x84 | -> emit1
-  out_ptr | ]8 0x627010
+  out_ptr | ]8 0x69B010
   0 | -> emit4
   # cmp rax, 301; je _getproc
   0x48 | -> emit1
@@ -3648,7 +3684,7 @@
   301 | -> emit4
   0x0F | -> emit1
   0x84 | -> emit1
-  out_ptr | ]8 0x627018
+  out_ptr | ]8 0x69B018
   0 | -> emit4
   # cmp rax, 302; je _fficall
   0x48 | -> emit1
@@ -3656,13 +3692,13 @@
   302 | -> emit4
   0x0F | -> emit1
   0x84 | -> emit1
-  out_ptr | ]8 0x627020
+  out_ptr | ]8 0x69B020
   0 | -> emit4
   # default: xor eax, eax; jmp _ret
   0x31 | -> emit1
   0xC0 | -> emit1
   0xE9 | -> emit1
-  out_ptr | ]8 0x627028
+  out_ptr | ]8 0x69B028
   0 | -> emit4
 
   # _write:
@@ -3729,7 +3765,7 @@
   0x24 | -> emit1
   0x30 | -> emit1
   0xE9 | -> emit1
-  out_ptr | ]8 0x627030
+  out_ptr | ]8 0x69B030
   0 | -> emit4
 
   # _read:
@@ -3786,12 +3822,12 @@
   0x24 | -> emit1
   0x30 | -> emit1
   0xE9 | -> emit1
-  out_ptr | ]8 0x627038
+  out_ptr | ]8 0x69B038
   0 | -> emit4
 
   # _close:
   out_ptr > tmp2
-  0x627000 | [8 > tmp
+  0x69B000 | [8 > tmp
   -> patch_rel32
   0x48 | -> emit1
   0x8B | -> emit1
@@ -3802,12 +3838,12 @@
   0x31 | -> emit1
   0xC0 | -> emit1
   0xE9 | -> emit1
-  out_ptr | ]8 0x627040
+  out_ptr | ]8 0x69B040
   0 | -> emit4
 
   # _open (257): CreateFileA(a2, access, 3, 0, disp, 0x80, 0) (0x20098)
   out_ptr > tmp2
-  0x627008 | [8 > tmp
+  0x69B008 | [8 > tmp
   -> patch_rel32
   # mov rcx, [rsp+0x40] (path)
   0x48 | -> emit1
@@ -3861,12 +3897,12 @@
   0 | -> emit4
   0x20098 | -> emit_call_iat
   0xE9 | -> emit1
-  out_ptr | ]8 0x627048
+  out_ptr | ]8 0x69B048
   0 | -> emit4
 
   # _loadlib (300): LoadLibraryA([rsp+0x38]) (0x200B0)
   out_ptr > tmp2
-  0x627010 | [8 > tmp
+  0x69B010 | [8 > tmp
   -> patch_rel32
   0x48 | -> emit1
   0x8B | -> emit1
@@ -3875,12 +3911,12 @@
   0x38 | -> emit1
   0x200B0 | -> emit_call_iat
   0xE9 | -> emit1
-  out_ptr | ]8 0x627050
+  out_ptr | ]8 0x69B050
   0 | -> emit4
 
   # _getproc (301): GetProcAddress([rsp+0x38], [rsp+0x40]) (0x200B8)
   out_ptr > tmp2
-  0x627018 | [8 > tmp
+  0x69B018 | [8 > tmp
   -> patch_rel32
   0x48 | -> emit1
   0x8B | -> emit1
@@ -3894,12 +3930,12 @@
   0x40 | -> emit1
   0x200B8 | -> emit_call_iat
   0xE9 | -> emit1
-  out_ptr | ]8 0x627058
+  out_ptr | ]8 0x69B058
   0 | -> emit4
 
   # _fficall (302): r10=[rsp+0x38], rcx=[rsp+0x40], rdx=[rsp+0x48], r8=[rsp+0x50], r9=[rsp+0x58], [rsp+0x20]=[rsp+0x60]; call r10
   out_ptr > tmp2
-  0x627020 | [8 > tmp
+  0x69B020 | [8 > tmp
   -> patch_rel32
   0x4C | -> emit1
   0x8B | -> emit1
@@ -3940,7 +3976,7 @@
   0xFF | -> emit1
   0xD2 | -> emit1
   0xE9 | -> emit1
-  out_ptr | ]8 0x627060
+  out_ptr | ]8 0x69B060
   0 | -> emit4
 
   # _exit (60): ExitProcess([rsp+0x38]) (0x20088)
@@ -3956,14 +3992,14 @@
 
   # _ret: patch all jumps to _ret
   out_ptr > tmp2
-  0x627028 | [8 > tmp | -> patch_rel32
-  0x627030 | [8 > tmp | -> patch_rel32
-  0x627038 | [8 > tmp | -> patch_rel32
-  0x627040 | [8 > tmp | -> patch_rel32
-  0x627048 | [8 > tmp | -> patch_rel32
-  0x627050 | [8 > tmp | -> patch_rel32
-  0x627058 | [8 > tmp | -> patch_rel32
-  0x627060 | [8 > tmp | -> patch_rel32
+  0x69B028 | [8 > tmp | -> patch_rel32
+  0x69B030 | [8 > tmp | -> patch_rel32
+  0x69B038 | [8 > tmp | -> patch_rel32
+  0x69B040 | [8 > tmp | -> patch_rel32
+  0x69B048 | [8 > tmp | -> patch_rel32
+  0x69B050 | [8 > tmp | -> patch_rel32
+  0x69B058 | [8 > tmp | -> patch_rel32
+  0x69B060 | [8 > tmp | -> patch_rel32
   # mov rsp, rbp; pop r10,r9,r8,rdx,rdi,rsi,rbp,rbx; ret
   0x48 | -> emit1
   0x89 | -> emit1
@@ -5610,21 +5646,11 @@
   0 | -> pkg4
   # +160: string_data[0]: len=22, "Landroid/app/Activity;\0" (24B + 2B pad = 26B -> 186)
   22 | -> pkg1
-  0x6E614C | -> pkg2
-  0x646E61 | -> pkg1
-  # Write exact ASCII bytes for "Landroid/app/Activity;\0" cleanly
-  0x6B80A0 > pkg_ptr
-  22 | -> pkg1
-  76 | -> pkg1 | 97 | -> pkg1 | 110 | -> pkg1 | 100 | -> pkg1 | 114 | -> pkg1 | 111 | -> pkg1 | 105 | -> pkg1 | 100 | -> pkg1
-  47 | -> pkg1 | 97 | -> pkg1 | 112 | -> pkg1 | 112 | -> pkg1 | 47 | -> pkg1
-  65 | -> pkg1 | 99 | -> pkg1 | 116 | -> pkg1 | 105 | -> pkg1 | 118 | -> pkg1 | 105 | -> pkg1 | 116 | -> pkg1 | 121 | -> pkg1 | 59 | -> pkg1 | 0 | -> pkg1
+  0x646E614C | -> pkg4 ; 0x64696F72 | -> pkg4 ; 0x7070612F | -> pkg4 ; 0x7463412F | -> pkg4 ; 0x74697669 | -> pkg4 ; 0x003B79 | -> pkg2 ; 0 | -> pkg1
   0 | -> pkg2
   # +186: string_data[1]: len=23, "Lcom/axil/MainActivity;\0"
   23 | -> pkg1
-  76 | -> pkg1 | 99 | -> pkg1 | 111 | -> pkg1 | 109 | -> pkg1 | 47 | -> pkg1
-  97 | -> pkg1 | 120 | -> pkg1 | 105 | -> pkg1 | 108 | -> pkg1 | 47 | -> pkg1
-  77 | -> pkg1 | 97 | -> pkg1 | 105 | -> pkg1 | 110 | -> pkg1
-  65 | -> pkg1 | 99 | -> pkg1 | 116 | -> pkg1 | 105 | -> pkg1 | 118 | -> pkg1 | 105 | -> pkg1 | 116 | -> pkg1 | 121 | -> pkg1 | 59 | -> pkg1 | 0 | -> pkg1
+  0x6D6F634C | -> pkg4 ; 0x6978612F | -> pkg4 ; 0x614D2F6C | -> pkg4 ; 0x63416E69 | -> pkg4 ; 0x69766974 | -> pkg4 ; 0x003B7974 | -> pkg4
   # Pad to +244 (map_list: count=6, 6 * 12B = 72B -> 320B total)
   0x6B80F4 | -> pkg_zero_to
   6 | -> pkg4
@@ -5644,7 +5670,7 @@
   320 > tmp3
   -> dex_adler32
   tmp | ]4 0x6B8008
-  320 | ]8 0x627100
+  320 | ]8 0x69B100
 ]
 
 ::zip_crc32 [
@@ -5666,46 +5692,46 @@
 ::crc_shr_only [ tmp | >> 1 | & 0x7FFFFFFF > tmp ]
 
 ::write_zip_entry [
-  # Inputs: 0x627110=name_ptr, 0x627118=name_len, 0x627120=data_ptr, 0x627128=data_len, 0x627130=rec_slot
+  # Inputs: 0x69B110=name_ptr, 0x69B118=name_len, 0x69B120=data_ptr, 0x69B128=data_len, 0x69B130=rec_slot
   # Computes CRC-32, writes Local File Header + payload at pkg_ptr, records {lho, crc, dlen, nptr, nlen} in rec_slot
-  0x627120 | [8 > p_a
-  0x627128 | [8 > tmp2
+  0x69B120 | [8 > p_a
+  0x69B128 | [8 > tmp2
   -> zip_crc32
-  tmp | ]8 0x627138
+  tmp | ]8 0x69B138
   pkg_ptr | - 0x6C0000 > tmp3
-  0x627130 | [8 > e_addr
+  0x69B130 | [8 > e_addr
   tmp3 | ]8 e_addr
   e_addr | + 8 > e_addr
-  0x627138 | [8 | ]8 e_addr
+  0x69B138 | [8 | ]8 e_addr
   e_addr | + 8 > e_addr
-  0x627128 | [8 | ]8 e_addr
+  0x69B128 | [8 | ]8 e_addr
   e_addr | + 8 > e_addr
-  0x627110 | [8 | ]8 e_addr
+  0x69B110 | [8 | ]8 e_addr
   e_addr | + 8 > e_addr
-  0x627118 | [8 | ]8 e_addr
+  0x69B118 | [8 | ]8 e_addr
   # Local File Header (30B): PK\x03\x04, ver=20, flags=0, method=0(STORE), time/date=0, crc, sz, sz, nlen, xlen=0
   0x04034B50 | -> pkg4
   20 | -> pkg2
   0 | -> pkg2
   0 | -> pkg2
   0 | -> pkg4
-  0x627138 | [8 | -> pkg4
-  0x627128 | [8 | -> pkg4
-  0x627128 | [8 | -> pkg4
-  0x627118 | [8 | -> pkg2
+  0x69B138 | [8 | -> pkg4
+  0x69B128 | [8 | -> pkg4
+  0x69B128 | [8 | -> pkg4
+  0x69B118 | [8 | -> pkg2
   0 | -> pkg2
   # Name bytes
   0 > k
-  0x627110 | [8 > p_a
-  0x627118 | [8 > tmp2
+  0x69B110 | [8 > p_a
+  0x69B118 | [8 > tmp2
   k | @ [ < tmp2 :
     p_a | + k | [1 | -> pkg1
     k | + 1 > k
   ]
   # Payload bytes
   0 > k
-  0x627120 | [8 > p_a
-  0x627128 | [8 > tmp2
+  0x69B120 | [8 > p_a
+  0x69B128 | [8 > tmp2
   k | @ [ < tmp2 :
     p_a | + k | [1 | -> pkg1
     k | + 1 > k
@@ -5741,10 +5767,10 @@
 
 ::write_android_apk [
   # Pure-Axil Android APK packer (zero Python, zero Java, zero Gradle!):
-  # 1) Build ARM64 16KB-aligned .so at 0x6A0000 (len saved to 0x627108)
+  # 1) Build ARM64 16KB-aligned .so at 0x6A0000 (len saved to 0x69B108)
   -> write_android_so
-  pkg_len | ]8 0x627108
-  # 2) Build Dalvik classes.dex at 0x6B8000 (len=320 at 0x627100)
+  pkg_len | ]8 0x69B108
+  # 2) Build Dalvik classes.dex at 0x6B8000 (len=320 at 0x69B100)
   -> write_android_dex
   # 3) Build minimal binary AndroidManifest.xml (AXML header, 16B) at 0x6B7800
   0x6B7800 > pkg_ptr
@@ -5756,33 +5782,33 @@
   0x6C0000 > pkg_ptr
   # Entry 0: AndroidManifest.xml
   "AndroidManifest.xml" > p_a
-  p_a | + 8 | ]8 0x627110
-  p_a | [8 | ]8 0x627118
-  0x6B7800 | ]8 0x627120
-  16 | ]8 0x627128
-  0x627200 | ]8 0x627130
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x6B7800 | ]8 0x69B120
+  16 | ]8 0x69B128
+  0x69B200 | ]8 0x69B130
   -> write_zip_entry
   # Entry 1: classes.dex
   "classes.dex" > p_a
-  p_a | + 8 | ]8 0x627110
-  p_a | [8 | ]8 0x627118
-  0x6B8000 | ]8 0x627120
-  0x627100 | [8 | ]8 0x627128
-  0x627240 | ]8 0x627130
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x6B8000 | ]8 0x69B120
+  0x69B100 | [8 | ]8 0x69B128
+  0x69B240 | ]8 0x69B130
   -> write_zip_entry
   # Entry 2: lib/arm64-v8a/libaxil_app.so
   "lib/arm64-v8a/libaxil_app.so" > p_a
-  p_a | + 8 | ]8 0x627110
-  p_a | [8 | ]8 0x627118
-  0x6A0000 | ]8 0x627120
-  0x627108 | [8 | ]8 0x627128
-  0x627280 | ]8 0x627130
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x6A0000 | ]8 0x69B120
+  0x69B108 | [8 | ]8 0x69B128
+  0x69B280 | ]8 0x69B130
   -> write_zip_entry
   # Central Directory
-  pkg_ptr | - 0x6C0000 | ]8 0x627140
-  0x627200 > e_addr | -> write_zip_cd
-  0x627240 > e_addr | -> write_zip_cd
-  0x627280 > e_addr | -> write_zip_cd
+  pkg_ptr | - 0x6C0000 | ]8 0x69B140
+  0x69B200 > e_addr | -> write_zip_cd
+  0x69B240 > e_addr | -> write_zip_cd
+  0x69B280 > e_addr | -> write_zip_cd
   # End of Central Directory (22B): PK\x05\x06
   0x06054B50 | -> pkg4
   0 | -> pkg4
@@ -5790,10 +5816,10 @@
   3 | -> pkg2
   pkg_ptr | - 0x6C0000 > tmp3
   tmp3 | - 12 | -> pkg4
-  0x627140 | [8 | -> pkg4
+  0x69B140 | [8 | -> pkg4
   0 | -> pkg2
   # Fix exact CD size in EOCD
-  0x627140 | [8 > tmp2
+  0x69B140 | [8 > tmp2
   pkg_ptr | - 0x6C0000 | - 22 | - tmp2 > tmp3
   pkg_ptr | - 10 > e_addr
   tmp3 | ]4 e_addr

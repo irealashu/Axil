@@ -4065,6 +4065,62 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                         consume()
                     return
 
+                # 4x count-up loop unrolling for register-pinned loops (`i | @ [ < N : ... | i | + 1 > i ]`)
+                if (cmp_op == '<' and rhs_tok.type == 'INT' and rhs_tok.val >= 4
+                        and rhs_tok.val <= 0x7FFFFFFB
+                        and not any(t.type in ('@', '?', '->', '::', '$$', '$', '!$', '!!') for t in body_raw)
+                        and len(body_raw) <= 128 and prev_expr_ident is not None
+                        and prev_expr_ident in pinned_map):
+                    k_name = prev_expr_ident
+                    # Trim trailing NEWLINEs from body_raw to match trailing `k | + 1 > k`
+                    b_trim = list(body_raw)
+                    while b_trim and b_trim[-1].type == 'NEWLINE':
+                        b_trim.pop()
+                    inner_up = None
+                    if (len(b_trim) >= 6 and b_trim[-6].type == 'IDENT' and b_trim[-6].val == k_name
+                            and b_trim[-5].type == '|' and b_trim[-4].type == '+'
+                            and b_trim[-3].type == 'INT' and b_trim[-3].val == 1
+                            and b_trim[-2].type == '>' and b_trim[-1].type == 'IDENT'
+                            and b_trim[-1].val == k_name):
+                        inner_up = b_trim[:-6]
+                        if inner_up and inner_up[-1].type != 'NEWLINE':
+                            inner_up = inner_up + [Token('NEWLINE', '\n', 0, 0)]
+                    if inner_up and not any(t.type == 'IDENT' and t.val == k_name for t in inner_up):
+                        limit_n = rhs_tok.val
+                        krname, krnum = pinned_map[k_name]
+                        krex = 0x49 if krnum >= 8 else 0x48
+                        lbl_cu_top = gen_label('u4up_top')
+                        lbl_cu_tail = gen_label('u4up_tail')
+                        lbl_cu_tcond = gen_label('u4up_tcond')
+                        # Guard: if k >= N - 3 jump to tail check
+                        asm.emit(bytes([krex, 0x81, 0xF8 | (krnum & 7)]) + struct.pack('<i', limit_n - 3),
+                                 f'cmp {krname}, {limit_n - 3}')
+                        asm.j_cond(0x8D, lbl_cu_tcond, 'jge')
+                        asm.align(32)
+                        asm.label(lbl_cu_top)
+                        reset_bb_state()
+                        emit_inline_sequence(inner_up * 4)
+                        asm.emit(bytes([krex, 0x83, 0xC0 | (krnum & 7), 4]), f'add {krname}, 4 ; unroll4x')
+                        asm.emit(bytes([krex, 0x81, 0xF8 | (krnum & 7)]) + struct.pack('<i', limit_n - 3),
+                                 f'cmp {krname}, {limit_n - 3}')
+                        asm.j_cond(0x8C, lbl_cu_top, 'jl')
+                        asm.jmp(lbl_cu_tcond)
+                        asm.label(lbl_cu_tail)
+                        reset_bb_state()
+                        emit_inline_sequence(inner_up)
+                        asm.emit(bytes([krex, 0xFF, 0xC0 | (krnum & 7)]), f'inc {krname}')
+                        asm.label(lbl_cu_tcond)
+                        reset_bb_state()
+                        asm.emit(bytes([krex, 0x81, 0xF8 | (krnum & 7)]) + struct.pack('<i', limit_n),
+                                 f'cmp {krname}, {limit_n}')
+                        asm.j_cond(0x8C, lbl_cu_tail, 'jl')
+                        emit_mov_from_pinned('rax', krnum, f'; {k_name}')
+                        reset_bb_state()
+                        opt_stats['unroll_4x'] += 1
+                        while pos < pos_end:
+                            consume()
+                        return
+
         # Outer-Loop LICM for RBX magic constant + Macro-Fused `dec r_v; jg` Countdown Footer!
         # Scan matching ']' of this loop to check RBX invariance and trailing `v - 1 > v`.
         scan_l = pos

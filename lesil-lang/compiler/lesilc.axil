@@ -280,7 +280,7 @@
   v_len | ]8 e_addr
   e_addr | + 8 > e_addr
   tbl_bss_cur | ]8 e_addr
-  tbl_bss_cur | + 256 > tbl_bss_cur
+  tbl_bss_cur | + 4096 > tbl_bss_cur
   tbl_col_cnt | + 1 > tbl_col_cnt
 ]
 
@@ -1499,7 +1499,8 @@
 ]
 
 ::compile_fused_soa_pipe [
-  # Fuses `tbl |> where(t => t.col) |> map(t => t.col2 * K) |> sum()/count()` into ONE flat Axil @ loop!
+  # Fuses `tbl |> where(t => t.col) |> map(t => t.col2 * K) |> sum()/count()` into a BRANCHLESS induction-pointer Axil @ loop!
+  # Algebraic LICM hoists `* K` outside the loop: sum(pred * col * K) == K * sum(pred * col).
   0 > pipe_pred_col
   0 > pipe_map_col
   0 > pipe_map_op
@@ -1511,34 +1512,32 @@
     t_kind | ? [ == 13 : -> parse_one_soa_stage | 0 > loop_ok ]
     loop_ok
   ]
-  # Emit single fused Axil @ loop over SoA columns!
-  "0 > _pa\n0 > _pi\n_pi | @ [ < _tbl_len :\n  _pi | * 8 | + " > p_a
+  pipe_is_cnt | ? [ == 1 : -> emit_soa_branchless_cnt | -> emit_soa_branchless_sum ]
+]
+
+::emit_soa_branchless_cnt [
+  "0 > _pa\n" > p_a
   -> emit_str
   pipe_pred_col > tmp
   -> emit_u64
-  " | [8 | ? [ != 0 : " > p_a
-  -> emit_str
-  pipe_is_cnt | ? [ == 1 : -> emit_soa_cnt_step | -> emit_soa_sum_step ]
-  " | 0 ]\n  _pi | + 1 > _pi\n]\n_pa" > p_a
+  " > _pp\n_tbl_len > _pn\n_pn | @ [ > 0 :\n  _pp | [8 | + _pa > _pa\n  _pp | + 8 > _pp\n  _pn | - 1 > _pn\n]\n_pa" > p_a
   -> emit_str
 ]
 
-::emit_soa_cnt_step [
-  "_pa | + 1 > _pa" > p_a
+::emit_soa_branchless_sum [
+  # 256-bit AVX2 Masked SoA Reduction (4 x i64 rows/cycle via intrinsic 310) + hoisted * K LICM!
+  "310 | $$ (" > p_a
   -> emit_str
-]
-
-::emit_soa_sum_step [
-  "_pi | * 8 | + " > p_a
+  pipe_pred_col > tmp
+  -> emit_u64
+  ", " > p_a
   -> emit_str
   pipe_map_col > tmp
   -> emit_u64
-  " | [8 | * " > p_a
+  ", _tbl_len) | * " > p_a
   -> emit_str
   pipe_map_imm > tmp
   -> emit_u64
-  " | + _pa > _pa" > p_a
-  -> emit_str
 ]
 
 ::parse_one_soa_stage [

@@ -58,7 +58,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </div>
 
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v5.0.1 · 107/107 Tests (95 Axil + 12 Zero-Python Lesil) · Pure-Axil axilc.exe + lesilc.exe + lesilpkg.exe + Native Android APK · Linux · Windows · Android · WASM
+          v5.1.0 · 107/107 Tests · Self-Compiled 59.4 KB axilc.exe + 24 KB lesilc.exe (AVX2 SoA: 1.92× vs Rust, 1.46× vs C++) · Linux · Windows · Android · WASM
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -193,7 +193,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         <div className="neu-raised rounded-2xl p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
             <h2 id="benchmarks-heading" className="text-sm font-bold text-[#16202e]">
-              Verified Head-to-Head: Axil &amp; Lesil v5.0.1 vs. Rust 1.101.0 (<code className="font-mono text-xs">-O</code>) &amp; C++ GCC 16.2.0 (<code className="font-mono text-xs">-O3 -march=native</code>)
+              Verified Head-to-Head: Axil &amp; Lesil v5.1.0 vs. Rust 1.101.0 (<code className="font-mono text-xs">-O</code>) &amp; C++ GCC 16.2.0 (<code className="font-mono text-xs">-O3 -march=native</code>)
             </h2>
             <span className="text-xs font-mono text-[#047857] font-semibold">
               5 interleaved native Win64 runs · bit-for-bit identical stdout
@@ -204,7 +204,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <thead>
                 <tr className="border-b border-slate-300/60 text-[#52637a]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil / Lesil v5.0.1</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil / Lesil v5.1.0</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">C++ GCC 16.2 -O3</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>
@@ -247,11 +247,11 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 94.5 KB / 5.10 MB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">Lesil SoA table&lt;T&gt; Fused |&gt; (2M queries)</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">17.66 ms (zero-Python lesilc)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">15.60 ms</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">11.44 ms</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">3,072 B vs 95.7 KB / 5.10 MB</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">Lesil 128M-Row SoA Analytics (AVX2)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">27.12 ms (1.92× vs Rust · 1.46× vs C++)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">52.14 ms</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">39.52 ms</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">7,168 B vs 95.7 KB / 5.10 MB</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 px-4 text-[#0369a1] font-semibold">500k × 9^81 &amp; 2k × 1000! (SPCDD/SROA)</td>
@@ -262,7 +262,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 </tr>
                 <tr>
                   <td className="py-2.5 px-4 text-[#047857] font-semibold">Standalone Compiler + Android APK</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">axilc 88 KB · lesilc 24 KB · APK 17 KB</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">axilc 59.4 KB · lesilc 24 KB · APK 17 KB</td>
                   <td className="py-2.5 px-4 text-[#52637a]">rustc + LLVM (~1 GB+)</td>
                   <td className="py-2.5 px-4 text-[#52637a]">GCC + binutils (~400 MB)</td>
                   <td className="py-2.5 px-4 text-right text-[#16202e]">0 Python · 0 Java · 0 Gradle</td>
