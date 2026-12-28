@@ -129,13 +129,23 @@ bash axil-lang/bootstrap_test.sh
 
 ---
 
-## Web App Development & Build
+## Repository Structure
+
+```
+Axil/
+├── studio/       # Web IDE, documentation, and interactive Studio (Vite + React + TS)
+├── axil-lang/    # Self-hosting Axil v4.0.0 compiler, stdlib, tools, and 95-test suite
+└── lesil-lang/   # Reserved workspace for the Lesil language toolchain
+```
+
+## Studio Web App Development & Build
 
 ```bash
+cd studio
 npm install
 npm run dev      # http://localhost:3000
 npm run lint     # TypeScript type check
-npm run build    # Static bundle in ./dist/
+npm run build    # Static bundle in ./studio/dist/
 ```
 
 ---

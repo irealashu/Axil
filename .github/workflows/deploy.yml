@@ -28,14 +28,18 @@ jobs:
         with:
           node-version: 20
           cache: 'npm'
+          cache-dependency-path: studio/package-lock.json
 
       - name: Install Dependencies
+        working-directory: studio
         run: npm ci || npm install
 
       - name: Typecheck & Lint
+        working-directory: studio
         run: npm run lint
 
       - name: Build Web Application
+        working-directory: studio
         run: npm run build
 
       - name: Verify Axil Native Compiler Harness
@@ -48,7 +52,7 @@ jobs:
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './dist'
+          path: './studio/dist'
 
   deploy:
     name: Deploy to GitHub Pages

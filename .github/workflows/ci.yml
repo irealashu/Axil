@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Run full Axil compiler test suite (Stages 1-5)
+      - name: Run full Axil compiler test suite (v4.0.0)
         run: python3 -m unittest discover -s axil-lang/tests -v
 
       - name: Lint Axil examples
@@ -31,5 +31,6 @@ jobs:
       - name: Run reproducible benchmark smoke check
         run: python3 axil-lang/benchmarks/run_benchmarks.py
 
-      - name: Build website
+      - name: Build Studio website
+        working-directory: studio
         run: npm ci && npx tsc --noEmit && npm run build
