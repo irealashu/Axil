@@ -3,7 +3,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![Trademark Policy](https://img.shields.io/badge/Trademark-Policy-047857.svg)](TRADEMARK.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v5.2.0](https://img.shields.io/badge/Version-v5.2.0%20Zero%20Python-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Version: v5.3.0](https://img.shields.io/badge/Version-v5.3.0%20Zero%20Python-0369a1.svg)](https://github.com/irealashu/Axil)
 [![Targets: Linux | Windows | Android | WASM](https://img.shields.io/badge/Targets-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
 [![Tests: 107/107 Passing](https://img.shields.io/badge/Tests-107%2F107%20Passing-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20libc)-purple.svg)](https://github.com/irealashu/Axil)

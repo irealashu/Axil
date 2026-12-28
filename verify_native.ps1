@@ -149,6 +149,19 @@ fn main() {
     if ($matchRc -eq 0) { throw 'ExhaustivenessError was not triggered!' }
     Pass 'ExhaustivenessError rejected at compile time'
 
+    # 11. Native pure-Axil AVX2 Array Sum (311) & O(1) 128-bit SCEV (312)
+    $sSrc = Join-Path $Tmp 'scev.axil'; $sExe = Join-Path $Tmp 'scev.exe'
+    '312 | $$ (2000000000) | $' | Set-Content $sSrc -Encoding ASCII
+    & $Axilc $sSrc -o $sExe
+    if ((& $sExe | Out-String).Trim() -ne '2000000001000000000') { throw '312 SCEV mismatch' }
+    Pass 'axilc.exe native O(1) 128-bit SCEV (312) -> 2000000001000000000'
+
+    $aSrc = Join-Path $Tmp 'arr.axil'; $aExe = Join-Path $Tmp 'arr.exe'
+    "0 > i`ni | @ [ < 20 : i | * 8 | + 0x500000 > p | i | + 1 | ]8 p | i | + 1 > i ]`n311 | `$`$ (0x500000, 20) | `$`n" | Set-Content $aSrc -Encoding ASCII
+    & $Axilc $aSrc -o $aExe
+    if ((& $aExe | Out-String).Trim() -ne '210') { throw '311 AVX2 sum mismatch' }
+    Pass 'axilc.exe native 16-wide AVX2 array sum (311) -> 210'
+
     Write-Host "`nALL $Passed NATIVE ZERO-PYTHON CHECKS PASSED!" -ForegroundColor Cyan
 } finally {
     Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue

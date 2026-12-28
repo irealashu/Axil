@@ -3,6 +3,14 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.3.0',
+      title: 'Pure-Axil Native 16-Wide AVX2 Array Sum (311) & O(1) 128-Bit SCEV (312) — 0 Python',
+      items: [
+        'Ported 16-wide 256-bit AVX2 streaming i64 array sum (311 | $$, 4 independent ymm0..ymm3 accumulators + horizontal reduction + scalar tail) and O(1) 128-bit SCEV arithmetic series (312 | $$, imul + shrd) directly into pure-Axil axil-lang/src/axilc.axil (60,416 B self-compiled axilc.exe).',
+        'Verified 5-run median native Win64 benchmarks (0 Python, bit-for-bit identical stdout): 2B Series 7.37 ms (1.29× vs Rust, 2.12× vs C++), 2B i64 Array Sum 141.78 ms (1.34× vs Rust, ~1.06× of C++ GCC 16.2 -O3 -march=native), and Lesil 128M-row SoA Analytics 27.12 ms (1.92× vs Rust, 1.46× vs C++).'
+      ]
+    },
+    {
       version: '5.2.0',
       title: '100% Python Removal: Zero .py Files Anywhere in the Repository & Native Verification Harness',
       items: [

@@ -10,35 +10,35 @@ export interface PageSeoMeta {
 
 export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
   home: {
-    title: 'Axil & Lesil v5.2.0 — Zero-Dependency Self-Hosting Systems & Application Compilers',
+    title: 'Axil & Lesil v5.3.0 — Zero-Dependency Self-Hosting Systems & Application Compilers',
     description:
       'Axil (bare-metal stream compiler, 68.6 KB) and Lesil (zero-GC application language, 26.6 KB lesilc.exe + 7.1 KB self-hosted lesilc.lesil) compile directly to Linux W^X ELF64, Windows PE32+, Android 14–16 .so & Java-free Dalvik DEX, and WASM.',
     breadcrumbName: 'Home',
     hashPath: ''
   },
   studio: {
-    title: 'Axil & Lesil Studio — Online Stream Compiler & ELF64 Inspector (v5.2.0)',
+    title: 'Axil & Lesil Studio — Online Stream Compiler & ELF64 Inspector (v5.3.0)',
     description:
       'Run Axil and Lesil-lowered stream pipelines in your browser with live stdout, strace, x86-64 disassembly, register inspection, ELF64 hex dumps, and shareable links.',
     breadcrumbName: 'Studio',
     hashPath: '#/studio'
   },
   docs: {
-    title: 'Axil & Lesil Documentation — v5.2.0 Specification, Examples & Operators',
+    title: 'Axil & Lesil Documentation — v5.3.0 Specification, Examples & Operators',
     description:
       'Complete v4.3.0 documentation for Axil and Lesil: worked examples, formal 13-chapter specification (streams, W^X ELF64, 19-reg optimizer, Lesil region arenas, SoA table<T>, exhaustive match), and operator reference.',
     breadcrumbName: 'Documentation',
     hashPath: '#/docs'
   },
   toolkit: {
-    title: 'Axil & Lesil Toolkit — v5.2.0 Zero-Python Compilers, Native APK & 107 Tests',
+    title: 'Axil & Lesil Toolkit — v5.3.0 Zero-Python Compilers, Native APK & 107 Tests',
     description:
       'Download zero-Python axilc.exe (68.6 KB), lesilc.exe (26.6 KB), lesil_lsp.exe, axilfmt.exe, axillint.exe, and self-hosted lesilc.lesil (stage2 == stage3) with 105/105 automated tests.',
     breadcrumbName: 'Toolkit',
     hashPath: '#/toolkit'
   },
   'whats-new': {
-    title: 'Axil & Lesil Changelog — v5.2.0 through v1.0',
+    title: 'Axil & Lesil Changelog — v5.3.0 through v1.0',
     description:
       'Complete release history for Axil and Lesil including v4.3.0 (full zero-Python Lesil, 10-module stdlib, self-hosted lesilc.lesil stage2 == stage3, 105/105 tests), v4.2.0, v4.1.0, and v4.0.0.',
     breadcrumbName: 'Changelog',

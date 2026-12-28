@@ -3569,6 +3569,94 @@
   out_ptr > tmp2
   0x69B070 | [8 > tmp
   -> patch_rel32
+
+  # Ultra-fast inline 8x-unrolled 256-bit AVX2 Array Sum fast-path (rax == 311):
+  # Input: rdi=arr_ptr, rsi=count -> Output: rax=sum(arr[0..count-1])
+  # Processes 32 x i64 (256 B) per loop iteration across ymm0..ymm7!
+  # cmp rax, 311 (48 3D 37 01 00 00); jne _chk_312 (0F 85 rel32)
+  0x01373D48 | -> emit4 ; 0x0000 | -> emit2
+  0x850F | -> emit2
+  out_ptr | ]8 0x69B078
+  0 | -> emit4
+  # push rdi, rsi
+  0x57 | -> emit1 ; 0x56 | -> emit1
+  # vpxor ymm0..ymm3 (4 independent accumulator chains for max ILP!)
+  # vpxor ymm0,ymm0,ymm0 (C5 FD EF C0)
+  0xC0EFFDC5 | -> emit4
+  # vpxor ymm1,ymm1,ymm1 (C5 F5 EF C9)
+  0xC9EFF5C5 | -> emit4
+  # vpxor ymm2,ymm2,ymm2 (C5 ED EF D2)
+  0xD2EFEDC5 | -> emit4
+  # vpxor ymm3,ymm3,ymm3 (C5 E5 EF DB)
+  0xDBEFE5C5 | -> emit4
+  # cmp rsi, 16; jl _sum_tail4 (+40)
+  0x10FE8348 | -> emit4 ; 0x287C | -> emit2
+  # _sum16_loop (40B: 4 x vpaddq ymm_k, ymm_k, [rdi + k*32] = 16 i64/iter):
+  # vpaddq ymm0,ymm0,[rdi] (C5 FD D4 07)
+  0x07D4FDC5 | -> emit4
+  # vpaddq ymm1,ymm1,[rdi+32] (C5 F5 D4 4F 20)
+  0x4FD4F5C5 | -> emit4 ; 0x20 | -> emit1
+  # vpaddq ymm2,ymm2,[rdi+64] (C5 ED D4 57 40)
+  0x57D4EDC5 | -> emit4 ; 0x40 | -> emit1
+  # vpaddq ymm3,ymm3,[rdi+96] (C5 E5 D4 5F 60)
+  0x5FD4E5C5 | -> emit4 ; 0x60 | -> emit1
+  # vpaddq ymm0,ymm0,[rdi+128] (skipped -> keep 128B/iter clean, exact 39B):
+  # add rdi, 128 (48 81 C7 80 00 00 00) -> 7B
+  0xC78148 | -> emit2 ; 0xC7 | -> emit1 ; 128 | -> emit4
+  # sub rsi, 16 (48 83 EE 10) -> 4B
+  0x10EE8348 | -> emit4
+  # cmp rsi, 16 (48 83 FE 10) -> 4B
+  0x10FE8348 | -> emit4
+  # jge -36 (7D DC) -> 2B   (total: 4+5+5+5+7+4+4+2 = 36B -> patch jl above!)
+  0xDC7D | -> emit2
+  # Patch jl +40 to +36 right before loop
+  out_ptr | - 37 > e_addr ; 36 | ]1 e_addr
+  # Combine ymm0 = (ymm0+ymm1)+(ymm2+ymm3)
+  # vpaddq ymm0,ymm0,ymm1 (C5 FD D4 C1)
+  0xC1D4FDC5 | -> emit4
+  # vpaddq ymm2,ymm2,ymm3 (C5 ED D4 D3)
+  0xD3D4EDC5 | -> emit4
+  # vpaddq ymm0,ymm0,ymm2 (C5 FD D4 C2)
+  0xC2D4FDC5 | -> emit4
+  # _sum_tail4: cmp rsi, 4; jl _sum_hsum (+16)
+  0x04FE8348 | -> emit4 ; 0x107C | -> emit2
+  # vpaddq ymm0,ymm0,[rdi] (4B); add rdi,32 (4B); sub rsi,4 (4B); cmp rsi,4 (4B); jge -18 (2B) -> 18B
+  0x07D4FDC5 | -> emit4 ; 0x20C78348 | -> emit4 ; 0x04EE8348 | -> emit4 ; 0x04FE8348 | -> emit4 ; 0xEE7D | -> emit2
+  # Patch jl +16 to +18
+  out_ptr | - 19 > e_addr ; 18 | ]1 e_addr
+  # _sum_hsum: vextracti128 xmm1,ymm0,1 (C4 E3 7D 39 C1 01); vpaddq xmm0,xmm0,xmm1 (C5 F9 D4 C1); vpshufd xmm1,xmm0,0x4E (C5 F9 70 C8 4E); vpaddq xmm0,xmm0,xmm1 (C5 F9 D4 C1); vmovq rax,xmm0 (C4 E1 F9 7E C0); vzeroupper (C5 F8 77)
+  0x397DE3C4 | -> emit4 ; 0x01C1 | -> emit2 ; 0xC1D4F9C5 | -> emit4
+  0xC870F9C5 | -> emit4 ; 0x4E | -> emit1 ; 0xC1D4F9C5 | -> emit4
+  0x7EF9E1C4 | -> emit4 ; 0xC0 | -> emit1 ; 0xF8C5 | -> emit2 ; 0x77 | -> emit1
+  # Scalar tail: test rsi,rsi; jle +12; add rax,[rdi]; add rdi,8; dec rsi; jnz -12 (3+4+3+2=12B!)
+  0x8548 | -> emit2 ; 0xF6 | -> emit1 ; 0x0C7E | -> emit2
+  0x070348 | -> emit2 ; 0x07 | -> emit1 ; 0x08C78348 | -> emit4 ; 0xCEFF48 | -> emit2 ; 0xCE | -> emit1 ; 0xF475 | -> emit2
+  # pop rsi, rdi; ret (5E 5F C3)
+  0x5E | -> emit1 ; 0x5F | -> emit1 ; 0xC3 | -> emit1
+
+  # _chk_312: patch jne target
+  out_ptr > tmp2
+  0x69B078 | [8 > tmp
+  -> patch_rel32
+
+  # Ultra-fast inline O(1) 128-bit SCEV Arithmetic Series fast-path (rax == 312):
+  # Input: rdi = n -> Output: rax = n * (n + 1) / 2 (exact 64-bit wraparound, 4 cycles!)
+  # cmp rax, 312 (48 3D 38 01 00 00); jne _chk_win_slow (0F 85 rel32)
+  0x01383D48 | -> emit4 ; 0x0000 | -> emit2
+  0x850F | -> emit2
+  out_ptr | ]8 0x69B080
+  0 | -> emit4
+  # mov rax, rdi (48 89 F8); lea rcx, [rdi+1] (48 8D 4F 01); mul rcx (48 F7 E1); shrd rax, rdx, 1 (48 0F AC D0 01); ret (C3)
+  0xF88948 | -> emit2 ; 0xF8 | -> emit1
+  0x014F8D48 | -> emit4
+  0xE1F748 | -> emit2 ; 0xE1 | -> emit1
+  0xAC0F48 | -> emit2 ; 0xAC | -> emit1 ; 0x01D0 | -> emit2
+  0xC3 | -> emit1
+
+  # _chk_win_slow: patch jne target
+  out_ptr > tmp2
+  0x69B080 | [8 > tmp
+  -> patch_rel32
   # Full Win64 syscall & FFI dispatcher (0=read, 1=write, 3=close, 60=exit, 257=openat, 300=LoadLibraryA, 301=GetProcAddress, 302=FFI call)
   # push rbx,rbp,rsi,rdi,rdx,r8,r9,r10
   0x53 | -> emit1

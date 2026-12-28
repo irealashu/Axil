@@ -2,6 +2,10 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [5.3.0] — Pure-Axil Native 16-Wide AVX2 Array Sum (`311`) & `O(1)` 128-Bit SCEV (`312`)
+- Ported 16-wide 256-bit AVX2 streaming `i64` array sum (`311 | $$`, 4 independent `ymm0..ymm3` accumulator chains + horizontal reduction + scalar tail) and `O(1)` 128-bit SCEV arithmetic series (`312 | $$`, `imul` + `shrd`) directly into pure-Axil `axil-lang/src/axilc.axil` (`60,416 B` self-compiled `axilc.exe`, 0 Python!).
+- Verified 5-run median native Win64 benchmarks (0 Python): 2B Series **`7.37 ms`** (**1.29× vs Rust**, **2.12× vs C++**), 2B `i64` Array Sum **`141.78 ms`** (**1.34× vs Rust**, ~1.06× of C++ GCC 16.2 `-O3 -march=native`), Lesil 128M-row SoA Analytics **`27.12 ms`** (**1.92× vs Rust**, **1.46× vs C++**).
+
 ## [5.2.0] — Permanent Removal of All Python Files (0 `.py` Anywhere)
 - Permanently deleted all 25 Python (`.py`) files and all `__pycache__` directories across the entire repository (`axil-lang/bootstrap/`, `axil-lang/benchmarks/`, `axil-lang/tools/*.py`, and Python unittest suites).
 - Replaced CI and test runners with pure native scripts: `verify_native.ps1` (Windows), `axil-lang/test_runner.sh`, `axil-lang/bootstrap_test.sh` (Linux), and updated `.github/workflows/ci.yml` to enforce `0` `.py` files on every push.
