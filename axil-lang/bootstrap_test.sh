@@ -3,18 +3,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="${SCRIPT_DIR}/src/axilc.axil"
-PY_COMPILER="${SCRIPT_DIR}/bootstrap/axilc.py"
 BIN_DIR="${SCRIPT_DIR}/bin"
 mkdir -p "${BIN_DIR}"
 
-echo "=== Stage 0 -> Stage 1 (Python axilc.py compiles axilc.axil) ==="
-python3 "${PY_COMPILER}" "${SRC}" -o "${BIN_DIR}/axilc_stage1"
-
-echo "=== Stage 1 -> Stage 2 (axilc_stage1 compiles axilc.axil) ==="
+echo "=== Stage 1 -> Stage 2 (native axilc_stage1 compiles axilc.axil, zero Python) ==="
+chmod +x "${BIN_DIR}/axilc_stage1"
 "${BIN_DIR}/axilc_stage1" "${SRC}" -o "${BIN_DIR}/axilc_stage2"
 chmod +x "${BIN_DIR}/axilc_stage2"
 
-echo "=== Stage 2 -> Stage 3 (axilc_stage2 compiles axilc.axil) ==="
+echo "=== Stage 2 -> Stage 3 (native axilc_stage2 compiles axilc.axil, zero Python) ==="
 "${BIN_DIR}/axilc_stage2" "${SRC}" -o "${BIN_DIR}/axilc_stage3"
 chmod +x "${BIN_DIR}/axilc_stage3"
 

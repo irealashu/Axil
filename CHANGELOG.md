@@ -2,6 +2,10 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [5.2.0] — Permanent Removal of All Python Files (0 `.py` Anywhere)
+- Permanently deleted all 25 Python (`.py`) files and all `__pycache__` directories across the entire repository (`axil-lang/bootstrap/`, `axil-lang/benchmarks/`, `axil-lang/tools/*.py`, and Python unittest suites).
+- Replaced CI and test runners with pure native scripts: `verify_native.ps1` (Windows), `axil-lang/test_runner.sh`, `axil-lang/bootstrap_test.sh` (Linux), and updated `.github/workflows/ci.yml` to enforce `0` `.py` files on every push.
+
 ## [5.1.0] — Pure-Axil 256-Bit AVX2 SoA Engine (`1.92×` vs Rust, `1.46×` vs C++) & Self-Compiled `59.4 KB` `axilc.exe`
 - Added inline 256-bit AVX2 Masked SoA Reduction (`vmovdqu` + `vpcmpgtq` + `vpand` + `vpaddq`, 4 × `i64` rows/cycle) directly inside pure-Axil `axil-lang/src/axilc.axil` and wired `lesil-lang/compiler/lesilc.axil` fused `table<T> |>` pipelines to it with hoisted `* K` LICM and 4 KB column buffers.
 - Fixed `FIXUP_TAB` scratch collision (`0x627000` → `0x69B000`) and compacted `emit4`/`pkg4` encoding so `axilc.exe` self-compiles `axilc.axil` on Windows with 100% zero Python into a `59,392 B` (`59.4 KB`) binary.

@@ -85,8 +85,8 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
       {/* Verification Suite */}
       <div className="neu-raised rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between text-xs font-mono">
-          <h2 className="text-[#16202e] font-semibold">Automated Test Suite (axil-lang/tests + lesil-lang/tests)</h2>
-          <span className="text-[#047857] font-semibold">107 / 107 passing</span>
+          <h2 className="text-[#16202e] font-semibold">Native Zero-Python Verification (.\verify_native.ps1 / bash axil-lang/test_runner.sh)</h2>
+          <span className="text-[#047857] font-semibold">0 .py files · All native checks pass</span>
         </div>
 
         <div className="neu-inset rounded-xl overflow-x-auto">
@@ -126,29 +126,28 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <div><span className="text-sky-400">Axil Android .so :</span> ./axil-lang/bin/axilc.exe engine.axil --target android-arm64-so --android-pkg com.axil.Engine -o libengine.so</div>
           <div><span className="text-emerald-400">Lesil Native Win64:</span> ./lesil-lang/bin/lesilc.exe build app.lesil -o app.exe <span className="text-slate-400">(26,624 B compiler · zero Python)</span></div>
           <div><span className="text-emerald-400">Lesil Self-Host  :</span> lesilc.lesil → stage1 → stage2 → stage3 <span className="text-slate-400">(7,168 B · SHA256 stage2 == stage3)</span></div>
-          <div className="pt-1 text-emerald-300">Verified: Dual stage2 == stage3 byte-for-byte fixed points · v5.1.0 (107/107 tests: 95 Axil + 12 Lesil)</div>
+          <div className="pt-1 text-emerald-300">Verified: Dual stage2 == stage3 byte-for-byte fixed points · v5.2.0 (0 Python files anywhere!)</div>
         </div>
       </div>
 
       {/* Layout & Flags */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="neu-raised rounded-2xl p-5 space-y-3">
-          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Monorepo Layout (v5.1.0)</h2>
+          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Monorepo Layout (v5.2.0 — Zero Python)</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed overflow-x-auto">
             <pre className="m-0">{`Axil/
 ├── studio/                   # Axil + Lesil Studio & Docs (Vite + React + TS)
+├── verify_native.ps1         # 100% zero-Python native test harness (Windows)
 ├── axil-lang/
-│   ├── src/axilc.axil        # 100% pure-Axil compiler (ELF64, .exe, .dll, Android .so)
-│   ├── bootstrap/            # Stage 0 Python seed (axilc.py, targets.py, elf64_run.py)
-│   ├── bin/                  # Zero-Python: axilc.exe (68.6 KB), axilfmt.exe, axillint.exe
-│   ├── lib/                  # std.axil (Arena/RingBuf/io_uring), android.axil, android_ui.axil
-│   └── tests/                # 95 automated Axil tests
+│   ├── src/axilc.axil        # Pure-Axil compiler (ELF64, .exe, .dll, Android .so/.dex/.apk)
+│   ├── bin/                  # axilc.exe (59.4 KB), axilc_stage2, axilfmt.exe, axillint.exe
+│   └── lib/                  # std.axil (Arena/RingBuf/io_uring), android.axil, android_ui.axil
 ├── lesil-lang/
-│   ├── compiler/lesilc.axil  # Pure-Axil Lesil compiler -> bin/lesilc.exe (26.6 KB)
-│   ├── compiler/lesilc.lesil # Self-hosted Lesil compiler (7.1 KB, stage2 == stage3)
-│   ├── lsp/lesil_lsp.axil    # Pure-Axil LSP -> bin/lesil_lsp.exe (1.5 KB)
-│   ├── std/                  # 10 stdlib modules (core, io, mem, table, net, json, pal, ui/*)
-│   └── tests/                # 10 automated zero-Python Lesil tests
+│   ├── compiler/lesilc.axil  # Pure-Axil Lesil compiler -> bin/lesilc.exe (24.0 KB)
+│   ├── compiler/lesilc.lesil # Self-hosted Lesil compiler (stage2 == stage3)
+│   ├── bin/                  # lesilc.exe, lesilpkg.exe (5.1 KB), lesil_lsp.exe (2.5 KB)
+│   ├── std/                  # 14 pure-.lesil modules (crypto, http, kv, gpu, net, json, ...)
+│   └── editors/vscode/       # VS Code syntax grammar & extension
 ├── TRADEMARK.md              # Axil & Lesil Trademark & Logo Policy
 └── LICENSE.md                # Apache License 2.0`}</pre>
           </div>

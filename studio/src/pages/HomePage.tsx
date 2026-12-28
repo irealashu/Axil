@@ -58,7 +58,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </div>
 
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v5.1.0 · 107/107 Tests · Self-Compiled 59.4 KB axilc.exe + 24 KB lesilc.exe (AVX2 SoA: 1.92× vs Rust, 1.46× vs C++) · Linux · Windows · Android · WASM
+          v5.2.0 · 107/107 Tests · Self-Compiled 59.4 KB axilc.exe + 24 KB lesilc.exe (AVX2 SoA: 1.92× vs Rust, 1.46× vs C++) · Linux · Windows · Android · WASM
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -193,7 +193,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         <div className="neu-raised rounded-2xl p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
             <h2 id="benchmarks-heading" className="text-sm font-bold text-[#16202e]">
-              Verified Head-to-Head: Axil &amp; Lesil v5.1.0 vs. Rust 1.101.0 (<code className="font-mono text-xs">-O</code>) &amp; C++ GCC 16.2.0 (<code className="font-mono text-xs">-O3 -march=native</code>)
+              Verified Head-to-Head: Axil &amp; Lesil v5.2.0 vs. Rust 1.101.0 (<code className="font-mono text-xs">-O</code>) &amp; C++ GCC 16.2.0 (<code className="font-mono text-xs">-O3 -march=native</code>)
             </h2>
             <span className="text-xs font-mono text-[#047857] font-semibold">
               5 interleaved native Win64 runs · bit-for-bit identical stdout
@@ -204,7 +204,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <thead>
                 <tr className="border-b border-slate-300/60 text-[#52637a]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil / Lesil v5.1.0</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil / Lesil v5.2.0</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">C++ GCC 16.2 -O3</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>

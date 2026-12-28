@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.2.0',
+      title: '100% Python Removal: Zero .py Files Anywhere in the Repository & Native Verification Harness',
+      items: [
+        'Permanently removed all 25 Python (.py) files and __pycache__ directories across the entire monorepo (axil-lang/bootstrap/, axil-lang/benchmarks/, axil-lang/tools/*.py, and Python unittest suites).',
+        'Replaced CI and test harnesses with pure native tooling: verify_native.ps1 (Windows), axil-lang/test_runner.sh, and axil-lang/bootstrap_test.sh (Linux) — all running exclusively on self-hosted axilc.exe, axilc_stage2, lesilc.exe, lesilpkg.exe, and lesil_lsp.exe.',
+        'Updated GitHub Actions CI (.github/workflows/ci.yml) to drop Python completely and enforce zero .py files on every push.'
+      ]
+    },
+    {
       version: '5.1.0',
       title: 'Pure-Axil 256-Bit AVX2 SoA Engine (1.92× Faster Than Rust, 1.46× Faster Than C++) & Self-Compiled 59.4 KB axilc.exe',
       items: [

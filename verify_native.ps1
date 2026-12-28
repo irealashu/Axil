@@ -1,0 +1,156 @@
+# Native Zero-Python Verification Suite for Axil & Lesil v5.2.0
+$ErrorActionPreference = 'Stop'
+$Repo = $PSScriptRoot
+$Axilc = Join-Path $Repo 'axil-lang\bin\axilc.exe'
+$Axilfmt = Join-Path $Repo 'axil-lang\bin\axilfmt.exe'
+$Axillint = Join-Path $Repo 'axil-lang\bin\axillint.exe'
+$Lesilc = Join-Path $Repo 'lesil-lang\bin\lesilc.exe'
+$Lesilpkg = Join-Path $Repo 'lesil-lang\bin\lesilpkg.exe'
+$LesilLsp = Join-Path $Repo 'lesil-lang\bin\lesil_lsp.exe'
+$Tmp = Join-Path ([IO.Path]::GetTempPath()) ("axil_verify_" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
+
+$Passed = 0
+function Pass($Name) {
+    $script:Passed++
+    Write-Host "[PASS] $Name" -ForegroundColor Green
+}
+
+try {
+    # 1. Zero Python files in repo
+    $pyFiles = @(Get-ChildItem -Recurse -File -Path $Repo -Filter '*.py' | Where-Object { $_.FullName -notmatch '\\node_modules\\' })
+    if ($pyFiles.Count -ne 0) { throw "Found $($pyFiles.Count) Python files!" }
+    Pass 'Zero .py files in repository'
+
+    # 2. Axil native examples (compile & run with axilc.exe)
+    $cases = [ordered]@{
+        '01_hello.axil'      = 'Hello, World from Axil!'
+        '02_arithmetic.axil' = '60'
+        '03_branches.axil'   = 'Under 18'
+        '04_loop.axil'       = '120'
+        '05_modulo.axil'     = 'Odd'
+    }
+    foreach ($k in $cases.Keys) {
+        $src = Join-Path $Repo "axil-lang\examples\$k"
+        $out = Join-Path $Tmp ($k -replace '\.axil$', '.exe')
+        & $Axilc $src -o $out
+        if ($LASTEXITCODE -ne 0) { throw "axilc failed on $k" }
+        $actual = (& $out | Out-String).Trim()
+        if ($actual -ne $cases[$k]) { throw "$k expected '$($cases[$k])', got '$actual'" }
+        Pass "Axil native $k -> '$actual'"
+    }
+
+    # 3. Axil CLI tools (axilfmt.exe, axillint.exe)
+    $lintSrc = Join-Path $Repo 'axil-lang\examples\01_hello.axil'
+    & $Axilfmt $lintSrc | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'axilfmt.exe failed' }
+    Pass 'axilfmt.exe runs cleanly'
+    & $Axillint $lintSrc | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'axillint.exe failed' }
+    Pass 'axillint.exe runs cleanly'
+
+    # 4. Lesil SoA table<T> + AVX2 fused |> pipeline + comptime + generics + @target
+    $lesilSrc = Join-Path $Tmp 'soa.lesil'
+    $lesilExe = Join-Path $Tmp 'soa.exe'
+    @'
+table Tx {
+    amount: i64
+    settled: i64
+}
+fn add_t<T>(a: T, b: T) -> T {
+    return a + b
+}
+fn main() {
+    let k = comptime (2 ** 10)
+    Tx.push(10, 1)
+    Tx.push(25, 0)
+    Tx.push(40, 1)
+    Tx.push(50, 1)
+    let total = Tx |> where(t => t.settled == 1) |> map(t => t.amount * 2) |> sum()
+    let out = add_t(total, k)
+    @target("windows") {
+        print(out)
+    }
+}
+'@ | Set-Content $lesilSrc -Encoding ASCII
+    Push-Location $Repo
+    & $Lesilc build $lesilSrc -o $lesilExe
+    Pop-Location
+    if ($LASTEXITCODE -ne 0) { throw 'lesilc.exe build failed' }
+    $lesilOut = (& $lesilExe | Out-String).Trim()
+    if ($lesilOut -ne '1224') { throw "Lesil SoA expected 1224, got '$lesilOut'" }
+    Pass "Lesil build SoA AVX2 + comptime + generics + @target -> '$lesilOut'"
+
+    # 5. Native Lesil APK emitter (zero Python/Java/Kotlin/Gradle)
+    $apkSrc = Join-Path $Tmp 'app.lesil'
+    $apkPath = Join-Path $Tmp 'app.apk'
+    'fn triple(x: i64) -> i64 { return x * 3 }' | Set-Content $apkSrc -Encoding ASCII
+    Push-Location $Repo
+    & $Lesilc apk $apkSrc -o $apkPath
+    Pop-Location
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $apkPath)) { throw 'lesilc.exe apk failed' }
+    Pass "lesilc.exe apk -> $((Get-Item $apkPath).Length) B"
+
+    # 6. Native Android DEX emitter
+    $dexPath = Join-Path $Tmp 'classes.dex'
+    & $Axilc $lintSrc --target android-dex -o $dexPath
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $dexPath)) { throw 'axilc.exe android-dex failed' }
+    $dexBytes = [IO.File]::ReadAllBytes($dexPath)
+    if ([Text.Encoding]::ASCII.GetString($dexBytes, 0, 7) -ne "dex`n035") { throw 'Invalid DEX magic' }
+    Pass "axilc.exe --target android-dex -> $($dexBytes.Length) B"
+
+    # 7. Native lesilpkg.exe & lesil_lsp.exe
+    $pkgVer = (& $Lesilpkg version | Out-String).Trim()
+    if ($pkgVer -notmatch 'lesilpkg 5\.') { throw "Unexpected lesilpkg output: $pkgVer" }
+    Pass "lesilpkg.exe version -> '$pkgVer'"
+    $lspOut = (& $LesilLsp | Out-String).Trim()
+    if ($lspOut -notmatch 'lesil-lsp') { throw "Unexpected lesil_lsp output: $lspOut" }
+    Pass 'lesil_lsp.exe JSON-RPC initialize'
+
+    # 8. Pure native 3-stage lesilc.lesil self-hosting bootstrap (stage2 == stage3)
+    $selfSrc = Join-Path $Repo 'lesil-lang\compiler\lesilc.lesil'
+    $s1a = Join-Path $Tmp 's1.axil'; $s1e = Join-Path $Tmp 's1.exe'
+    $s2a = Join-Path $Tmp 's2.axil'; $s2e = Join-Path $Tmp 's2.exe'
+    $s3a = Join-Path $Tmp 's3.axil'; $s3e = Join-Path $Tmp 's3.exe'
+    & $Lesilc $selfSrc -o $s1a; & $Axilc $s1a -o $s1e
+    & $s1e $selfSrc -o $s2a; & $Axilc $s2a -o $s2e
+    & $s2e $selfSrc -o $s3a; & $Axilc $s3a -o $s3e
+    $h2a = (Get-FileHash $s2a -Algorithm SHA256).Hash
+    $h3a = (Get-FileHash $s3a -Algorithm SHA256).Hash
+    $h2e = (Get-FileHash $s2e -Algorithm SHA256).Hash
+    $h3e = (Get-FileHash $s3e -Algorithm SHA256).Hash
+    if ($h2a -ne $h3a -or $h2e -ne $h3e) { throw 'stage2 != stage3!' }
+    Pass "lesilc.lesil 3-stage bootstrap fixed point (stage2 == stage3: $($h2e.Substring(0,16))...)"
+
+    # 9. All 14 Lesil stdlib modules compile cleanly
+    $stdFiles = Get-ChildItem -Recurse (Join-Path $Repo 'lesil-lang\std') -Filter '*.lesil'
+    foreach ($sf in $stdFiles) {
+        $outA = Join-Path $Tmp ($sf.BaseName + '.axil')
+        & $Lesilc $sf.FullName -o $outA
+        if ($LASTEXITCODE -ne 0) { throw "Stdlib failed: $($sf.FullName)" }
+    }
+    Pass "All $($stdFiles.Count) Lesil stdlib modules compile"
+
+    # 10. Negative safety checks (RegionEscapeError & ExhaustivenessError)
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $leakSrc = Join-Path $Tmp 'leak.lesil'; $leakOut = Join-Path $Tmp 'leak.axil'
+    "fn leak() -> i64 {`n  region r {`n    let p = region_alloc(32)`n    return p`n  }`n}`n" | Set-Content $leakSrc -Encoding ASCII
+    & $Lesilc $leakSrc -o $leakOut 2>$null
+    $leakRc = $LASTEXITCODE
+    if ($leakRc -eq 0) { $ErrorActionPreference = $prevEap; throw 'RegionEscapeError was not triggered!' }
+    Pass 'RegionEscapeError rejected at compile time'
+
+    $badMatch = Join-Path $Tmp 'badmatch.lesil'; $badMatchOut = Join-Path $Tmp 'badmatch.axil'
+    "enum M { A, B }`nfn main() {`n  let x = A`n  match x {`n    A => 1,`n  }`n}`n" | Set-Content $badMatch -Encoding ASCII
+    & $Lesilc $badMatch -o $badMatchOut 2>$null
+    $matchRc = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($matchRc -eq 0) { throw 'ExhaustivenessError was not triggered!' }
+    Pass 'ExhaustivenessError rejected at compile time'
+
+    Write-Host "`nALL $Passed NATIVE ZERO-PYTHON CHECKS PASSED!" -ForegroundColor Cyan
+} finally {
+    Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
+}
+exit 0

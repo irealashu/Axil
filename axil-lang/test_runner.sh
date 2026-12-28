@@ -1,21 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BOLD='\033[1m'
-GREEN='\033[0;32m'
-RED='\033[0;31m'
-BLUE='\033[0;34m'
-CYAN='\033[0;36m'
-NC='\033[0m'
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-COMPILER="${SCRIPT_DIR}/bootstrap/axilc.py"
+COMPILER="${SCRIPT_DIR}/bin/axilc_stage2"
 BIN_DIR="${SCRIPT_DIR}/bin"
 mkdir -p "${BIN_DIR}"
-
-echo -e "${BOLD}${BLUE}================================================================${NC}"
-echo -e "${BOLD}${CYAN}            AXIL ZERO-DEPENDENCY TEST HARNESS v1.1             ${NC}"
-echo -e "${BOLD}${BLUE}================================================================${NC}"
+chmod +x "${COMPILER}"
 
 declare -A EXPECTED_OUTPUTS
 EXPECTED_OUTPUTS["01_hello.axil"]="Hello, World from Axil!"
@@ -31,42 +21,26 @@ for test_file in "${SCRIPT_DIR}/examples"/*.axil; do
     test_name="$(basename "${test_file}")"
     bin_name="${BIN_DIR}/$(basename "${test_file}" .axil)"
 
-    echo -e "\n${BOLD}--> Testing [${test_name}]${NC}"
-    
-    # 1. Compilation
-    if python3 "${COMPILER}" "${test_file}" -o "${bin_name}"; then
-        bin_size=$(wc -c < "${bin_name}")
-        echo -e "    Compilation: ${GREEN}OK${NC} (${bin_size} bytes)"
+    echo "--> Testing [${test_name}] (native axilc_stage2, zero Python)"
+    if "${COMPILER}" "${test_file}" -o "${bin_name}"; then
+        chmod +x "${bin_name}"
+        echo "    Compilation: OK ($(wc -c < "${bin_name}") bytes)"
     else
-        echo -e "    Compilation: ${RED}FAILED${NC}"
+        echo "    Compilation: FAILED"
         FAILED=$((FAILED + 1))
         continue
     fi
 
-    # 2. Native Execution
-    ACTUAL_OUTPUT="$("${bin_name}")"
-    EXPECTED="${EXPECTED_OUTPUTS[${test_name}]:-}"
-
-    TRIMMED_ACTUAL="$(echo -n "${ACTUAL_OUTPUT}" | tr -d '\r')"
-    TRIMMED_EXPECTED="$(echo -n "${EXPECTED}" | tr -d '\r')"
-
-    echo -e "    Program Output: ${CYAN}${ACTUAL_OUTPUT}${NC}"
-
-    if [ "${TRIMMED_ACTUAL}" = "${TRIMMED_EXPECTED}" ]; then
-        echo -e "    Verification:   ${GREEN}PASSED${NC}"
+    ACTUAL_OUTPUT="$("${bin_name}" | tr -d '\r')"
+    EXPECTED="$(echo -n "${EXPECTED_OUTPUTS[${test_name}]:-}" | tr -d '\r')"
+    if [ "${ACTUAL_OUTPUT}" = "${EXPECTED}" ]; then
+        echo "    Verification: PASSED (${ACTUAL_OUTPUT})"
         PASSED=$((PASSED + 1))
     else
-        echo -e "    Verification:   ${RED}FAILED${NC}"
-        echo -e "      Expected: '${TRIMMED_EXPECTED}'"
-        echo -e "      Received: '${TRIMMED_ACTUAL}'"
+        echo "    Verification: FAILED (expected '${EXPECTED}', got '${ACTUAL_OUTPUT}')"
         FAILED=$((FAILED + 1))
     fi
 done
 
-echo -e "\n${BOLD}${BLUE}================================================================${NC}"
-echo -e "${BOLD}Results: ${GREEN}${PASSED} passed${NC}, ${RED}${FAILED} failed${NC}"
-echo -e "${BOLD}${BLUE}================================================================${NC}"
-
-if [ "${FAILED}" -ne 0 ]; then
-    exit 1
-fi
+echo "Results: ${PASSED} passed, ${FAILED} failed"
+test "${FAILED}" -eq 0

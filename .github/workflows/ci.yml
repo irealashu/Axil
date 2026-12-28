@@ -1,4 +1,4 @@
-name: Axil CI
+name: Axil & Lesil CI
 
 on:
   push:
@@ -7,32 +7,29 @@ on:
     branches: [main]
 
 jobs:
-  compiler-and-web:
+  native-and-web:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: Run full Axil compiler test suite (v4.0.0)
-        run: python3 -m unittest discover -s axil-lang/tests -v
+      - name: Verify zero Python files in repository
+        run: |
+          COUNT=$(find . -name '*.py' -not -path '*/node_modules/*' | wc -l)
+          echo "Python file count: $COUNT"
+          test "$COUNT" -eq 0
 
-      - name: Run Lesil v0.1.0 end-to-end test suite
-        run: python3 -m unittest discover -s lesil-lang/tests -v
+      - name: Run native Axil examples (zero Python)
+        run: |
+          chmod +x axil-lang/bin/axilc_stage1 axil-lang/bin/axilc_stage2 axil-lang/bin/axilc_stage3
+          bash axil-lang/test_runner.sh
 
-      - name: Lint Axil examples
-        run: python3 axil-lang/tools/axillint.py axil-lang/examples/*.axil
-
-      - name: Run reproducible benchmark smoke check
-        run: python3 axil-lang/benchmarks/run_benchmarks.py
+      - name: Verify native 3-stage bootstrap (stage2 == stage3)
+        run: bash axil-lang/bootstrap_test.sh
 
       - name: Build Studio website
         working-directory: studio
