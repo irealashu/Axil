@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v0.2.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v4.3.2 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -564,7 +564,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v0.2.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v4.3.2 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _fn_a1\n" > p_a
   -> emit_str

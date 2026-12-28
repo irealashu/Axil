@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { AxilEditor } from '../components/AxilEditor';
 import { Play, Trash2, Download, Copy, Check, Share2 } from 'lucide-react';
 import { executeAxil, ExecutionResult } from '../utils/axilInterpreter';
+import { isLesilSource, transpileLesilToAxil } from '../utils/lesilTranspiler';
 import { buildStudioShareUrl } from '../utils/seo';
 
 export interface PlaygroundPreset {
@@ -70,17 +71,18 @@ export const PLAYGROUND_PRESETS: PlaygroundPreset[] = [
     description: 'Unary increment, string interpolation, and sys_exit(42).'
   },
   {
-    id: 'lesil_lowered',
-    name: '09_lesil_lowered.axil',
-    filename: '09_lesil_lowered.axil',
-    code: `# Lowered from Lesil: comptime (2 ** 10) + fused for loop\n1024 > k\n0 > acc\n0 > i\ni | @ [ < 5 : acc | + i > acc | i | + 1 > i ]\nacc | + k | + 7 > total\n"Lesil lowered result = {total}\\n" | $`,
-    description: 'Exact Axil pipeline emitted by lesilc.exe for comptime + for loop.'
+    id: 'lesil_app',
+    name: '09_app.lesil',
+    filename: '09_app.lesil',
+    code: `// Live Lesil in Browser Studio -> lowered to Axil -> x86-64 ELF64\ntable Tx {\n    amount: i64\n    settled: i64\n}\nfn main() {\n    let k = comptime (2 ** 10)\n    Tx.push(40, 1)\n    Tx.push(25, 0)\n    Tx.push(50, 1)\n    let total = Tx |> where(t => t.settled == 1) |> map(t => t.amount * 2) |> sum()\n    print(total + k)\n}`,
+    description: 'Live Lesil SoA table<T> + fused |> pipeline + comptime compiled to Axil in browser.'
   }
 ];
 
 function runSafely(source: string, filename: string): ExecutionResult {
   try {
-    return executeAxil(source, filename);
+    const axilSource = isLesilSource(source) ? transpileLesilToAxil(source) : source;
+    return executeAxil(axilSource, filename);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     return {
@@ -121,8 +123,9 @@ export function DeveloperStudioPage({
   initialStudioCode?: string;
   initialStudioTitle?: string;
 }) {
+  const initialExt = initialStudioCode && isLesilSource(initialStudioCode) ? '.lesil' : '.axil';
   const initialFilename = initialStudioTitle
-    ? `${initialStudioTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.axil`
+    ? `${initialStudioTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_')}${initialExt}`
     : PLAYGROUND_PRESETS[0].filename;
 
   const [selectedPresetId, setSelectedPresetId] = useState<string>(initialStudioCode ? 'custom' : 'hello');
@@ -140,9 +143,10 @@ export function DeveloperStudioPage({
 
   useEffect(() => {
     if (initialStudioCode) {
+      const ext = isLesilSource(initialStudioCode) ? '.lesil' : '.axil';
       const fname = initialStudioTitle
-        ? `${initialStudioTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.axil`
-        : 'example.axil';
+        ? `${initialStudioTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_')}${ext}`
+        : `example${ext}`;
       setSelectedPresetId('custom');
       setActiveFilename(fname);
       setCode(initialStudioCode);
@@ -211,8 +215,8 @@ export function DeveloperStudioPage({
       {/* Header & Presets */}
       <div className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-4">
-          <h1 className="text-xl font-bold tracking-tight text-[#16202e]">Studio</h1>
-          <span className="text-xs font-mono text-[#52637a]">axilc 3.0</span>
+          <h1 className="text-xl font-bold tracking-tight text-[#16202e]">Axil &amp; Lesil Studio</h1>
+          <span className="text-xs font-mono text-[#52637a]">axilc + lesilc 4.3.2</span>
         </div>
 
         <div className="flex items-center flex-wrap gap-2">
@@ -478,7 +482,7 @@ export function DeveloperStudioPage({
                 </div>
                 <div className="neu-inset-sm rounded-xl p-3.5 space-y-1">
                   <div className="text-[#16202e] font-semibold pb-1">Elf64_Phdr (56 B)</div>
-                  <div className="flex justify-between"><span className="text-[#52637a]">p_type / flags</span><span>PT_LOAD · RWX</span></div>
+                  <div className="flex justify-between"><span className="text-[#52637a]">p_type / flags</span><span>PT_LOAD · W^X (R-X / RW-)</span></div>
                   <div className="flex justify-between"><span className="text-[#52637a]">p_filesz</span><span>{result.elf.fileSize} B (.text {result.elf.codeBytes} B)</span></div>
                   <div className="flex justify-between"><span className="text-[#52637a]">p_memsz</span><span>0x{result.elf.memSize.toString(16)}</span></div>
                 </div>
@@ -487,15 +491,15 @@ export function DeveloperStudioPage({
 
             {activeDockTab === 'cli' && (
               <div className="neu-inset-sm rounded-xl p-3.5 space-y-2 text-[#334155]">
-                <div className="text-[#16202e] font-semibold">./axil-lang/bin/axilc.exe &lt;source.axil&gt; -o &lt;out.exe|.dll|.so&gt; <span className="text-[#52637a] font-normal">(zero Python)</span></div>
-                <div className="text-[11px] text-[#52637a]">Stage 0 multi-target CLI: <span className="text-[#16202e]">python3 axil-lang/bootstrap/axilc.py &lt;source.axil&gt; [options]</span></div>
+                <div className="text-[#047857] font-semibold">./lesil-lang/bin/lesilc.exe build &lt;app.lesil&gt; -o &lt;app.exe&gt; <span className="text-[#52637a] font-normal">(26.6 KB · zero Python)</span></div>
+                <div className="text-[#16202e] font-semibold">./axil-lang/bin/axilc.exe &lt;source.axil&gt; -o &lt;out.exe|.dll|.so&gt; <span className="text-[#52637a] font-normal">(68.6 KB · zero Python)</span></div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
                   <div><span className="text-[#0369a1] font-semibold">-o &lt;binary&gt;</span> — output executable / .dll / .so / .dex</div>
                   <div><span className="text-[#0369a1] font-semibold">--target &lt;t&gt;</span> — Linux ELF64, Win64, Android .so/.dex, WASM</div>
-                  <div><span className="text-[#0369a1] font-semibold">--safe / --strict</span> — ud2 traps + borrow/UAF/div0 checks</div>
-                  <div><span className="text-[#0369a1] font-semibold">--readelf / --dump-asm</span> — decode headers &amp; x86-64 assembly</div>
-                  <div><span className="text-[#0369a1] font-semibold">--dump-hex / --dump-tokens</span> — binary hex &amp; lexical tokens</div>
-                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version (4.0.0)</div>
+                  <div><span className="text-[#0369a1] font-semibold">--android-pkg</span> — automatic Java_* JNI trampolines</div>
+                  <div><span className="text-[#0369a1] font-semibold">--safe / --strict</span> — zero-cost bounds + borrow/UAF/div0</div>
+                  <div><span className="text-[#0369a1] font-semibold">--pgo-gen / --pgo-use</span> — profile-guided branch layout</div>
+                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version (4.3.2)</div>
                 </div>
               </div>
             )}

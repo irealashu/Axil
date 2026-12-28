@@ -3,4 +3,4 @@
 # Usage: lesil_lsp [--info]
 # ============================================================================
 
-"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true},\"serverInfo\":{\"name\":\"lesil-lsp\",\"version\":\"0.1.0\",\"runtime\":\"pure-axil\"}}}\n" | $
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true},\"serverInfo\":{\"name\":\"lesil-lsp\",\"version\":\"4.3.2\",\"runtime\":\"pure-axil\"}}}\n" | $

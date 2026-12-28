@@ -1,6 +1,6 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v1.3
-# Compiles Axil v1.3 source code directly into Linux x86-64 ELF64 executables.
+# Axil Self-Hosting Native Compiler (axilc.axil) v4.3.2
+# Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so.
 # ============================================================================
 #
 # Memory Arena Layout (0x500000 - 0x6FFFFF, 2 MB zero-initialized .bss):
