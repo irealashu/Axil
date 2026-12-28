@@ -27,7 +27,8 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
     { stage: 'v3.0 (Android Native)', suite: 'test_stage9_android.py', scope: 'NDK-free Android arm64-v8a & x86_64 16 KB-aligned ET_DYN .so + automatic JNI trampolines, arm64 PIE CLI, lib/android.axil, axilpkg Gradle+Kotlin scaffolder', count: '6 / 6', status: 'Pass' },
     { stage: 'v3.0 (Android 14–16 Pro)', suite: 'test_stage10_android_pro.py', scope: 'Bionic ELF64 section headers (e_shentsize=64), ARM64 x19–x25 regalloc + local scopes, f64 + NEON SIMD ([16/]16/+v/+vf), raw JNIEnv*/DirectBuffer FFI (blr x9), Gradle compileAxilNative + Kotlin codegen', count: '5 / 5', status: 'Pass' },
     { stage: 'v3.4.0 (Java-Free Android DEX)', suite: 'test_stage12_android_dex_and_minimal.py', scope: '3-class Dalvik DEX (MainActivity extends Activity + AxilWebViewClient + AxilWebChromeClient), lib/android_ui.axil, android-pure-axil template (0 .java/.kt files), direct 16 KB-aligned pack-apk, full JNIEnv*, f64 C/JNI ABI', count: '6 / 6', status: 'Pass' },
-    { stage: 'v3.3.0 (Zero-Python Native)', suite: 'test_stage11_native_multitarget.py', scope: 'Pure-Axil axilc.exe directly emits working Windows .exe & .dll (live ctypes), Android 14–16 arm64-v8a & x86_64 .so with --android-pkg JNI mangling & blr x16 IP0 FFI, and W^X ELF64; zero-Python axilfmt.exe & axillint.exe; 100% pure-Axil src/', count: '8 / 8', status: 'Pass' }
+    { stage: 'v3.3.0 (Zero-Python Native)', suite: 'test_stage11_native_multitarget.py', scope: 'Pure-Axil axilc.exe directly emits working Windows .exe & .dll (live ctypes), Android 14–16 arm64-v8a & x86_64 .so with --android-pkg JNI mangling & blr x16 IP0 FFI, and W^X ELF64; zero-Python axilfmt.exe & axillint.exe; 100% pure-Axil src/', count: '8 / 8', status: 'Pass' },
+    { stage: 'v4.0.0 (Optimizer & Runtime)', suite: 'test_v4_optimizations.py', scope: 'XMM8–XMM15 1-cycle spilling (19 zero-mem vars), comptime & dead-branch folding, single-pass GVN/CSE, zero-cost --safe bounds elision, 64-token leaf inlining, AVX2 prefetcht0, Bump-Pointer Arena, Lock-Free RingBuf, io_uring & PGO CLI', count: '6 / 6', status: 'Pass' }
   ];
 
   return (
@@ -84,7 +85,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
       <div className="neu-raised rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between text-xs font-mono">
           <h2 className="text-[#16202e] font-semibold">Automated Test Suite (python -m unittest discover -s axil-lang/tests -v)</h2>
-          <span className="text-[#047857] font-semibold">89 / 89 passing</span>
+          <span className="text-[#047857] font-semibold">95 / 95 passing</span>
         </div>
 
         <div className="neu-inset rounded-xl overflow-x-auto">
@@ -124,14 +125,14 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <div><span className="text-sky-400">Stage 0 → ELF64:</span> python axil-lang/bootstrap/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1 <span className="text-slate-400">(66,050 B, W^X)</span></div>
           <div><span className="text-sky-400">Zero-Python Win:</span> ./axil-lang/bin/axilc.exe app.axil -o app.exe <span className="text-slate-400">(or -o lib.dll for native PE32+ DLL)</span></div>
           <div><span className="text-sky-400">Zero-Python And:</span> ./axil-lang/bin/axilc.exe engine.axil --target android-arm64-so --android-pkg com.axil.Engine -o libengine.so <span className="text-slate-400">(arm64-v8a + JNI)</span></div>
-          <div className="pt-1 text-emerald-300">Verified: stage2 == stage3 byte-for-byte fixed point · v3.5.0 (89/89 tests)</div>
+          <div className="pt-1 text-emerald-300">Verified: stage2 == stage3 byte-for-byte fixed point · v4.0.0 (95/95 tests)</div>
         </div>
       </div>
 
       {/* Layout & Flags */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="neu-raised rounded-2xl p-5 space-y-3">
-          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Directory Layout (v3.5.0)</h2>
+          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Directory Layout (v4.0.0)</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed overflow-x-auto">
             <pre className="m-0">{`axil-lang/
 ├── src/axilc.axil     # 100% pure-Axil compiler (ELF64, .exe, .dll, arm64-v8a & x86_64 .so)
@@ -140,7 +141,7 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
 ├── lib/std.axil       # Reclaiming heap, Vec, HashMap, Mutex, UTF-8, Winsock
 ├── lib/android.axil   # Android ARM64 syscalls, 28 JNIEnv* offsets, Logcat & FNV-1a
 ├── lib/android_ui.axil# Pure-Axil Android UI & WebView framework (zero Java/Kotlin)
-├── tests/             # 89 automated tests (v3.5.0)
+├── tests/             # 95 automated tests (v4.0.0)
 ├── tools/             # axilfmt.axil, axillint.axil, axilpkg.py, axil_lsp.py
 ├── editors/vscode/    # VS Code TextMate syntax grammar
 ├── benchmarks/        # Reproducible benchmark harness

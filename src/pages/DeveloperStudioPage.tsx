@@ -488,7 +488,7 @@ export function DeveloperStudioPage({
                   <div><span className="text-[#0369a1] font-semibold">--safe / --strict</span> — ud2 traps + borrow/UAF/div0 checks</div>
                   <div><span className="text-[#0369a1] font-semibold">--readelf / --dump-asm</span> — decode headers &amp; x86-64 assembly</div>
                   <div><span className="text-[#0369a1] font-semibold">--dump-hex / --dump-tokens</span> — binary hex &amp; lexical tokens</div>
-                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version (3.5.0)</div>
+                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version (4.0.0)</div>
                 </div>
               </div>
             )}

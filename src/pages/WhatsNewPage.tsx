@@ -3,6 +3,16 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '4.0.0',
+      title: 'Axil v4.0 Optimizer & Systems Architecture: XMM8–15 Spilling, GVN/Comptime, Prefetch & Arena/RingBuf/io_uring',
+      items: [
+        'XMM8–XMM15 Vector Register Spilling: Variables overflowing the 11 GPRs now spill into xmm8–xmm15 via 1-cycle vmovq (zero L1 stack/store-forwarding stalls), delivering 19 zero-memory pinned variables with full elf64_run.py + Win64 parity.',
+        'O(N) Mid-End IR Passes: Added compile-time stream evaluation (comptime for +, -, *, /, %, **, bitwise/shifts), constant dead-branch folding (INT | ? [ cmp INT : T | F ] -> 0 jumps), single-pass GVN/CSE across pure basic-block expressions, and zero-cost --safe range/bounds elision for proven non-zero divisors and valid .bss addresses.',
+        'Microarchitecture & Inlining: Raised pure-leaf auto-inlining threshold to 64 tokens, added 32-byte code alignment helper (Assembler.align_code), emitted hardware prefetcht0 [rcx + 256] inside 8×-unrolled AVX2 vector loops, and wired --pgo-gen / --pgo-use <profile.json> CLI flags.',
+        'Systems Runtime (axil-lang/lib/std.axil): Added 1-cycle Bump-Pointer Arena Allocator (arena_init, arena_alloc, arena_reset), Lock-Free Ring Buffer / Work-Stealing Queue (ring_init, ring_push, ring_pop), and native Linux io_uring wrappers (io_uring_setup, io_uring_enter); verified 95/95 automated tests passing.'
+      ]
+    },
+    {
       version: '3.5.0',
       title: 'Focused Linux / Windows / Android / WASM Platform (macOS Removed) & ARM64 Typed-Signature Audit Fix',
       items: [

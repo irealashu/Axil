@@ -670,6 +670,9 @@ class ELF64CPU:
                     self.handle_syscall()
                 elif op2 == 0x0B:  # ud2 (hardware trap for --safe mode)
                     raise RuntimeError(f"Hardware trap (ud2) at RIP=0x{ip:x}")
+                elif op2 == 0x18:  # prefetcht0/t1/t2/nta (hardware cache prefetch hint -> NOP)
+                    modrm = mem[self.rip - base]; self.rip += 1
+                    self.decode_modrm_ea(modrm, rex_b, rex_x)
                 elif 0x40 <= op2 <= 0x4F:  # cmovcc r64, r/m64
                     modrm = mem[self.rip - base]; self.rip += 1
                     reg = ((modrm >> 3) & 7) | (8 if rex_r else 0)

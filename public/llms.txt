@@ -1,16 +1,16 @@
-# Axil (v3.5.0)
+# Axil (v4.0.0)
 
 > Self-hosting, keyword-free, stream-directional systems & mobile programming language for Linux, Windows, Android, and WebAssembly with a 100% pure-Axil compiler (`axil-lang/src/axilc.axil` -> `68.6 KB` zero-Python `axilc.exe`) emitting standalone Linux W^X ELF64, Windows PE32+ (`.exe` & `.dll`), Android 14–16 Bionic `.so` & Java-free Dalvik `classes.dex`, and WASM+WASI binaries — up to 6.93× faster than Rust `-O` and 22.3× faster compile latency.
 
 ## Key Facts
-- **Version**: 3.5.0
+- **Version**: 4.0.0
 - **Author**: Ashutosh Singh (@irealashu)
 - **License**: Apache 2.0
 - **Source Repository**: https://github.com/irealashu/Axil
 - **9 Targets**: `linux-x86_64`, `windows-x86_64-native`, `windows-x86_64-dll`, `windows-x86_64`, `android-arm64-so`, `android-x86_64-so`, `android-arm64`, `android-dex`, `wasm32`
 - **Zero-Python Native Binaries (`axil-lang/bin/`)**: `axilc.exe` (`68,608 B` — ELF64, Win64 `.exe`/`.dll`, Android `arm64-v8a`/`x86_64` `.so` + `--android-pkg`), `axilfmt.exe` (`3,072 B`), `axillint.exe` (`3,584 B`)
 - **Pure-Axil Source (`axil-lang/src/`)**: `axilc.axil` only (Stage 0 Python seed isolated in `axil-lang/bootstrap/`)
-- **Verification**: 89/89 automated tests passing + reproducible `stage2 == stage3` 3-stage bootstrap fixed point + 100% Java-free Android Activity/WebViewClient/WebChromeClient DEX & APK
+- **Verification**: 95/95 automated tests passing + reproducible `stage2 == stage3` 3-stage bootstrap fixed point + XMM8–15 spilling + 100% Java-free Android Activity/WebViewClient/WebChromeClient DEX & APK
 
 ## Verified Benchmarks vs. Rust 1.101.0 (`rustc -O`)
 - **500,000 × 9^81 (78 digits)**: 36.2 ms vs 250.7 ms (**6.93× faster**, 3,072 B vs 5.08 MB)

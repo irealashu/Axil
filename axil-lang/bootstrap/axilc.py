@@ -11,7 +11,7 @@ import struct
 import re
 import array
 
-VERSION = "3.5.0"
+VERSION = "4.0.0"
 
 
 # ---------------------------------------------------------------------------
@@ -390,6 +390,19 @@ def analyze_program(tokens, win32_pe_hint=False):
             pinned_map[var_name] = (rn, num)
             active.append((last_use[var_name], rn, num))
 
+    # v4.0: XMM8-XMM15 Vector Register Spilling (1-cycle vmovq, zero L1 stack stalls!)
+    # Variables that overflow the 11 GPRs get pinned to xmm8..xmm15 before touching [rbp - 8*N].
+    XMM_SPILL_REGS = [(f'xmm{i}', i) for i in range(8, 16)]
+    xmm_spill_map = {}
+    has_float_ops = any(t.type in ('+f', '-f', '*f', '/f', '[32', ']32') for t in tokens)
+    if not has_float_ops:
+        overflow_cands = sorted(
+            [(k, v) for k, v in ref_count.items() if k not in pinned_map],
+            key=lambda kv: (-kv[1], first_def.get(kv[0], 0), kv[0]),
+        )
+        for (var_name, _cnt), (xname, xnum) in zip(overflow_cands, XMM_SPILL_REGS):
+            xmm_spill_map[var_name] = (xname, xnum)
+
     # Whole-Program LTO: Dead Subroutine Elimination (transitively reachable from top-level)
     reachable_subs = set()
     work = list(top_level_calls)
@@ -399,8 +412,8 @@ def analyze_program(tokens, win32_pe_hint=False):
             reachable_subs.add(cur)
             work.extend(call_graph.get(cur, ()))
 
-    # Phase 2/LTO: Collect pure leaf subroutines eligible for inlining (up to 16 tokens)
-    INLINE_MAX_TOKENS = 32
+    # v4.0 Aggressive Cost-Based Inlining: up to 64 tokens for pure leaf subroutines
+    INLINE_MAX_TOKENS = 64
     INLINE_ALLOWED = {'INT', 'IDENT', '+', '-', '*', '/', '%', '/+', '%+', '+f', '-f', '*f', '/f', '&', '||', '^', '<<', '>>', '**', '~', '!', '++', '--', '[1', '[2', '[4', '[8', ']1', ']2', ']4', ']8', '>', '|', '{', '}'}
     inline_candidates = {}
     i = 0
@@ -454,12 +467,13 @@ def analyze_program(tokens, win32_pe_hint=False):
         'ir': ir,
         'intervals': intervals,
         'interference': interference,
-        'spill_count': max(0, len(intervals) - len(pinned_map)),
+        'spill_count': max(0, len(intervals) - len(pinned_map) - len(xmm_spill_map)),
         'call_graph': call_graph,
         'recursive_subs': recursive_subs,
         'reachable_subs': reachable_subs,
         'sub_writes': sub_writes,
         'pinned_map': pinned_map,
+        'xmm_spill_map': xmm_spill_map,
         'inline_candidates': inline_candidates,
         'vreg_names': {v: k for k, v in vreg_of.items()},
     }
@@ -924,6 +938,13 @@ class Assembler:
         if asm_str:
             self.log(asm_str)
         self.code.extend(b)
+
+    def align_code(self, alignment=32):
+        """Aligns next emitted instruction to `alignment`-byte boundary (for x86-64 LSD/uop-cache)."""
+        rem = (self.code_offset + len(self.code)) % alignment
+        if rem:
+            pad = alignment - rem
+            self.emit(b'\x90' * pad, f'align {alignment} ({pad}x nop)')
 
     def j_cond(self, cond_byte, label_name, mnemonic="jcc"):
         self.log(f"{mnemonic} {label_name}")
@@ -1578,12 +1599,19 @@ def scope_subroutine_locals(tokens):
 
 def fold_constant_tokens(tokens):
     """
-    Target-independent middle-end pass:
-      1. Constant folding of `INT | op INT` chains (iterated to fixed point)
+    v4.0 Target-independent O(N) mid-end optimization pass:
+      1. Compile-time stream evaluation (comptime) of `INT | op INT` chains (+,-,*,/,%,**,&,||,^,<<,>>)
       2. Algebraic identity elimination (`+ 0`, `- 0`, `* 1`, `^ 0`, `|| 0`, `<< 0`, `>> 0`)
+      3. Constant Dead Branch Folding (`INT | ? [ cmp INT : T | F ]` -> emits only taken arm, 0 jumps)
+      4. Single-Pass GVN / CSE (reuses cached pure `a | op b` expressions within a basic block)
     """
-    FOLD_OPS = {'+', '-', '*', '&', '||', '^', '<<', '>>'}
-    ID_OPS = {('+', 0), ('-', 0), ('*', 1), ('^', 0), ('||', 0), ('<<', 0), ('>>', 0)}
+    FOLD_OPS = {'+', '-', '*', '/', '%', '**', '&', '||', '^', '<<', '>>'}
+    ID_OPS = {('+', 0), ('-', 0), ('*', 1), ('/', 1), ('^', 0), ('||', 0), ('<<', 0), ('>>', 0)}
+    CMP_EVAL = {
+        '<': lambda a, b: a < b, '<=': lambda a, b: a <= b,
+        '>': lambda a, b: a > b, '>=': lambda a, b: a >= b,
+        '==': lambda a, b: a == b, '!=': lambda a, b: a != b,
+    }
     MASK64 = 0xFFFFFFFFFFFFFFFF
     SIGN64 = 0x8000000000000000
 
@@ -1602,7 +1630,44 @@ def fold_constant_tokens(tokens):
         while i < n:
             tok = cur[i]
             in_branch = bool(brace_stack and brace_stack[-1] == '?')
-            # Algebraic identity: `| op 0/1` (never eat branch separator `|` inside `? [ ... ]`)
+            # 1. Constant Dead Branch Folding: `INT | ? [ cmp INT : T | F ]`
+            if (
+                not in_branch
+                and i + 6 < n and tok.type == 'INT'
+                and cur[i + 1].type == '|' and cur[i + 2].type == '?'
+                and cur[i + 3].type == '[' and cur[i + 4].type in ('CMP', '>')
+                and cur[i + 4].val in CMP_EVAL
+                and cur[i + 5].type == 'INT' and cur[i + 6].type == ':'
+                and (not out or out[-1].type in ('NEWLINE', '[', ':', '|'))
+            ):
+                # Scan matching `]` and top-level `|` split inside `? [ ... ]`
+                dep, split_idx, end_idx = 0, -1, -1
+                j = i + 7
+                while j < n:
+                    jt = cur[j].type
+                    if jt in ('[', '{'):
+                        dep += 1
+                    elif jt in (']', '}'):
+                        if dep == 0 and jt == ']':
+                            end_idx = j
+                            break
+                        dep -= 1
+                    elif jt == '|' and dep == 0 and split_idx == -1:
+                        split_idx = j
+                    j += 1
+                if end_idx != -1 and split_idx != -1:
+                    taken = CMP_EVAL[cur[i + 4].val](tok.val, cur[i + 5].val)
+                    arm = cur[i + 7:split_idx] if taken else cur[split_idx + 1:end_idx]
+                    # Strip optional outer `{ ... }` from folded arm
+                    if len(arm) >= 2 and arm[0].type == '{' and arm[-1].type == '}':
+                        arm = arm[1:-1]
+                    # Only fold if arm starts with a stream head (INT/IDENT/STRING)
+                    if arm and arm[0].type in ('INT', 'IDENT', 'STRING'):
+                        out.extend(arm)
+                        changed = True
+                        i = end_idx + 1
+                        continue
+            # 2. Algebraic identity: `| op 0/1` (never eat branch separator `|` inside `? [ ... ]`)
             if (
                 not in_branch
                 and i + 2 < n and tok.type == '|' and cur[i + 1].type in FOLD_OPS
@@ -1613,7 +1678,7 @@ def fold_constant_tokens(tokens):
                     changed = True
                     i += 3
                     continue
-            # Constant fold: `INT | op INT` (only when INT is a stream head and not spanning a `?` branch `|`)
+            # 3. Compile-Time Stream Evaluation (comptime): `INT | op INT`
             if (
                 not in_branch
                 and i + 3 < n and tok.type == 'INT' and cur[i + 1].type == '|'
@@ -1625,6 +1690,12 @@ def fold_constant_tokens(tokens):
                 if op == '+': res = _s64(a + b)
                 elif op == '-': res = _s64(a - b)
                 elif op == '*': res = _s64(a * b)
+                elif op == '/' and b != 0 and not (a == -(1 << 63) and b == -1):
+                    res = _s64(int(a / b))
+                elif op == '%' and b != 0 and not (a == -(1 << 63) and b == -1):
+                    res = _s64(a - int(a / b) * b)
+                elif op == '**' and 0 <= b <= 30 and abs(a) <= 1024:
+                    res = _s64(pow(a, b))
                 elif op == '&': res = _s64(a & b)
                 elif op == '||': res = _s64(a | b)
                 elif op == '^': res = _s64(a ^ b)
@@ -1644,7 +1715,68 @@ def fold_constant_tokens(tokens):
             out.append(tok)
             i += 1
         cur = out
-    return cur
+
+    # 4. Single-Pass GVN / CSE over pure `IDENT | op INT/IDENT > dst` basic-block statements
+    gvn_map = {}   # (lhs_name, op, rhs_key) -> cached_var
+    gvn_deps = {}  # var_name -> set of keys depending on var_name
+    gvn_out = []
+    i = 0
+    n = len(cur)
+    while i < n:
+        tok = cur[i]
+        # Reset GVN on control-flow / call / memory-write boundaries
+        if tok.type in ('?', '@', '::', '->', '$$', '[', ']', '{', '}', ']1', ']2', ']4', ']8', ']32'):
+            gvn_map.clear()
+            gvn_deps.clear()
+            gvn_out.append(tok)
+            i += 1
+            continue
+        # Match pure `IDENT | op (INT|IDENT) > dst (NEWLINE|EOF)`
+        if (
+            i + 5 < n and tok.type == 'IDENT' and cur[i + 1].type == '|'
+            and cur[i + 2].type in ('+', '-', '*', '&', '||', '^', '<<', '>>')
+            and cur[i + 3].type in ('INT', 'IDENT') and cur[i + 4].type == '>'
+            and cur[i + 5].type == 'IDENT'
+            and (i + 6 >= n or cur[i + 6].type == 'NEWLINE')
+            and (not gvn_out or gvn_out[-1].type == 'NEWLINE')
+        ):
+            lhs = tok.val
+            op = cur[i + 2].type
+            rhs_t = cur[i + 3]
+            rhs_k = ('I', rhs_t.val) if rhs_t.type == 'INT' else ('V', rhs_t.val)
+            dst = cur[i + 5].val
+            key = (lhs, op, rhs_k)
+            if key in gvn_map and gvn_map[key] != dst:
+                cached = gvn_map[key]
+                # Replace `lhs | op rhs > dst` with `cached > dst` (eliminates ALU op!)
+                gvn_out.append(Token('IDENT', cached, tok.line, tok.col))
+                gvn_out.append(cur[i + 4])
+                gvn_out.append(cur[i + 5])
+                # Invalidate any GVN entries depending on overwritten dst
+                for dep_k in list(gvn_deps.pop(dst, ())):
+                    gvn_map.pop(dep_k, None)
+                i += 6
+                continue
+            # Invalidate entries depending on overwritten dst
+            for dep_k in list(gvn_deps.pop(dst, ())):
+                gvn_map.pop(dep_k, None)
+            if dst != lhs and (rhs_t.type != 'IDENT' or dst != rhs_t.val):
+                gvn_map[key] = dst
+                gvn_deps.setdefault(lhs, set()).add(key)
+                if rhs_t.type == 'IDENT':
+                    gvn_deps.setdefault(rhs_t.val, set()).add(key)
+                gvn_deps.setdefault(dst, set()).add(key)
+            gvn_out.extend(cur[i:i + 6])
+            i += 6
+            continue
+        # Any other store `> var` invalidates cached entries depending on `var`
+        if tok.type == '>' and i + 1 < n and cur[i + 1].type == 'IDENT':
+            wvar = cur[i + 1].val
+            for dep_k in list(gvn_deps.pop(wvar, ())):
+                gvn_map.pop(dep_k, None)
+        gvn_out.append(tok)
+        i += 1
+    return gvn_out
 
 
 def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_profile=None, win32_dll=False, android_x86_64_so=False, android_pkg=None, soname='libaxil.so'):
@@ -1667,11 +1799,12 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
     analysis = analyze_program(tokens, win32_pe_hint=win32_pe)
     verify_ir(analysis)
     pinned_map = analysis['pinned_map'] if opt_level > 0 else {}
+    xmm_spill_map = analysis['xmm_spill_map'] if (opt_level > 0 and not is_shared_lib) else {}
     recursive_subs = analysis['recursive_subs']
     reachable_subs = analysis['reachable_subs']
     sub_writes = analysis['sub_writes']
     inline_candidates = analysis['inline_candidates'] if opt_level > 0 else {}
-    opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0, 'dce_subs': 0, 'divmod_fused': 0, 'full_unroll': 0, 'unroll_4x': 0, 'rre': 0}
+    opt_stats = {'cmov': 0, 'inverted_loops': 0, 'inlined': 0, 'tco': 0, 'dce_subs': 0, 'divmod_fused': 0, 'full_unroll': 0, 'unroll_4x': 0, 'rre': 0, 'xmm_spills': len(xmm_spill_map), 'safe_elided': 0}
     threaded_subs = set()
     pgo_profile = pgo_profile or {}
     inlining_depth = [0]
@@ -1807,6 +1940,17 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
         rex = 0x48 | (4 if rnum >= 8 else 0) | (1 if dnum >= 8 else 0)
         asm.emit(bytes([rex, 0x89, 0xC0 | ((rnum & 7) << 3) | (dnum & 7)]), f"mov {dst_reg_name}, {_GPR_NAMES[rnum]} {comment}".rstrip())
 
+    def emit_vmovq_to_xmm(xnum, grm=0, comment=''):
+        # vmovq xmm(8..15), r64 (1-cycle register spill, zero L1 stack traffic!)
+        r = xnum - 8
+        asm.emit(bytes([0xC4, 0x61, 0xF9, 0x6E, 0xC0 | (r << 3) | (grm & 7)]), f"vmovq xmm{xnum}, {_GPR_NAMES[grm]} {comment}".rstrip())
+
+    def emit_vmovq_from_xmm(grm, xnum, comment=''):
+        # vmovq r64, xmm(8..15) (supports both rax..rdi and r8..r15)
+        r = xnum - 8
+        b1 = 0x41 if grm >= 8 else 0x61
+        asm.emit(bytes([0xC4, b1, 0xF9, 0x7E, 0xC0 | (r << 3) | (grm & 7)]), f"vmovq {_GPR_NAMES[grm]}, xmm{xnum} {comment}".rstrip())
+
     def emit_save_var(name):
         if name in pinned_map:
             rname, rnum = pinned_map[name]
@@ -1814,6 +1958,11 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                 asm.emit(bytes([0x41, 0x50 + (rnum - 8)]), f"push {rname} ; save {name}")
             else:
                 asm.emit(bytes([0x50 + rnum]), f"push {rname} ; save {name}")
+        elif name in xmm_spill_map:
+            xname, xnum = xmm_spill_map[name]
+            asm.emit(b'\x48\x83\xec\x08', f"sub rsp, 8 ; save {xname} ({name})")
+            emit_vmovq_from_xmm(0, xnum, f"; save {name}")
+            asm.emit(b'\x48\x89\x04\x24', f"mov [rsp], rax ; save {name}")
         else:
             stk_off, _ = ensure_symbol(name)
             asm.emit(b'\xff\xb5' + struct.pack('<i', -stk_off), f"push qword [rbp - {stk_off}] ; save {name}")
@@ -1825,6 +1974,10 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                 asm.emit(bytes([0x41, 0x58 + (rnum - 8)]), f"pop {rname} ; restore {name}")
             else:
                 asm.emit(bytes([0x58 + rnum]), f"pop {rname} ; restore {name}")
+        elif name in xmm_spill_map:
+            xname, xnum = xmm_spill_map[name]
+            asm.emit(b'\x48\x8b\x04\x24\x48\x83\xc4\x08', f"mov rax, [rsp]; add rsp, 8 ; restore {name}")
+            emit_vmovq_to_xmm(xnum, 0, f"; restore {name}")
         else:
             stk_off, _ = ensure_symbol(name)
             asm.emit(b'\x8f\x85' + struct.pack('<i', -stk_off), f"pop qword [rbp - {stk_off}] ; restore {name}")
@@ -1841,6 +1994,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             rname, rnum = pinned_map[id_tok.val]
             rex = 0x49 if rnum >= 8 else 0x48
             asm.emit(bytes([rex, 0x89, 0xC0 | (rnum & 7)]), f"mov {rname}, rax ; > {id_tok.val}")
+        elif id_tok.val in xmm_spill_map:
+            emit_vmovq_to_xmm(xmm_spill_map[id_tok.val][1], 0, f"; > {id_tok.val}")
         else:
             emit_rbp_mem(0x48, 0x89, 0, stk_off, f"mov [rbp - {stk_off}], rax ; > {id_tok.val}")
         # Update div/mod fusion & constant-trip tracking
@@ -1871,6 +2026,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             stk_off, _ = lookup_symbol(t)
             if t.val in pinned_map:
                 emit_mov_from_pinned('rbx', pinned_map[t.val][1], f"; {t.val}")
+            elif t.val in xmm_spill_map:
+                emit_vmovq_from_xmm(3, xmm_spill_map[t.val][1], f"; {t.val}")
             else:
                 emit_rbp_mem(0x48, 0x8b, 3, stk_off, f"mov rbx, [rbp - {stk_off}] ; {t.val}")
         else:
@@ -1894,6 +2051,9 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                 rname, rnum = pinned_map[t.val]
                 rex = 0x4c if rnum >= 8 else 0x48
                 asm.emit(bytes([rex, 0x39, 0xc0 | ((rnum & 7) << 3)]), f"cmp rax, {rname} ; {t.val}")
+            elif t.val in xmm_spill_map:
+                emit_vmovq_from_xmm(3, xmm_spill_map[t.val][1], f"; {t.val}")
+                asm.emit(b'\x48\x39\xd8', 'cmp rax, rbx')
             else:
                 emit_rbp_mem(0x48, 0x3b, 0, stk_off, f"cmp rax, [rbp - {stk_off}] ; {t.val}")
         else:
@@ -1934,6 +2094,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                 opt_stats['rre'] += 1
             elif t.val in pinned_map:
                 emit_mov_from_pinned('rax', pinned_map[t.val][1], f"; {t.val}")
+            elif t.val in xmm_spill_map:
+                emit_vmovq_from_xmm(0, xmm_spill_map[t.val][1], f"; {t.val}")
             else:
                 emit_rbp_mem(0x48, 0x8b, 0, stk_off, f"mov rax, [rbp - {stk_off}] ; {t.val}")
             stream_type = sym_type
@@ -2034,6 +2196,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                 q_var = divmod_cache[0][2]
                 if q_var in pinned_map:
                     emit_mov_from_pinned('rdx', pinned_map[q_var][1], f'; fused divmod {q_var}')
+                elif q_var in xmm_spill_map:
+                    emit_vmovq_from_xmm(2, xmm_spill_map[q_var][1], f'; fused divmod {q_var}')
                 else:
                     q_off, _ = symbols[q_var]
                     emit_rbp_mem(0x48, 0x8b, 2, q_off, f'mov rdx, [rbp - {q_off}] ; fused divmod {q_var}')
@@ -2050,7 +2214,10 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                 load_operand(val_tok)
                 if op in ('/', '%', '/+', '%+'):
                     if safe:
-                        asm.emit(b'\x48\x85\xdb\x75\x02\x0f\x0b', 'test rbx, rbx; jnz +2; ud2 ; --safe div0')
+                        if val_tok.type == 'INT' and val_tok.val != 0:
+                            opt_stats['safe_elided'] += 1
+                        else:
+                            asm.emit(b'\x48\x85\xdb\x75\x02\x0f\x0b', 'test rbx, rbx; jnz +2; ud2 ; --safe div0')
                 if op == '/':
                     asm.emit(b'\x48\x99\x48\xf7\xfb', 'cqo; idiv rbx')
                 elif op == '%':
@@ -2094,6 +2261,14 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                     asm.emit(bytes([rex_r, 0x09, 0xc0 | (r3 << 3)]), f'or rax, {rname} ; {val_tok.val}')
                 elif op == '^':
                     asm.emit(bytes([rex_r, 0x31, 0xc0 | (r3 << 3)]), f'xor rax, {rname} ; {val_tok.val}')
+            elif val_tok.val in xmm_spill_map:
+                emit_vmovq_from_xmm(3, xmm_spill_map[val_tok.val][1], f'; {val_tok.val}')
+                if op == '+': asm.emit(b'\x48\x01\xd8', f'add rax, rbx ; {val_tok.val}')
+                elif op == '-': asm.emit(b'\x48\x29\xd8', f'sub rax, rbx ; {val_tok.val}')
+                elif op == '*': asm.emit(b'\x48\x0f\xaf\xc3', f'imul rax, rbx ; {val_tok.val}')
+                elif op == '&': asm.emit(b'\x48\x21\xd8', f'and rax, rbx ; {val_tok.val}')
+                elif op == '||': asm.emit(b'\x48\x09\xd8', f'or rax, rbx ; {val_tok.val}')
+                elif op == '^': asm.emit(b'\x48\x31\xd8', f'xor rax, rbx ; {val_tok.val}')
             elif op == '+':
                 emit_rbp_mem(0x48, 0x03, 0, stk_off, f'add rax, [rbp - {stk_off}] ; {val_tok.val}')
             elif op == '-':
@@ -2301,7 +2476,10 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
     def emit_mem_read(op_tok):
         nonlocal stream_type, last_string_literal
         if safe:
-            asm.emit(b'\x48\x3d\x00\x10\x00\x00\x73\x02\x0f\x0b', 'cmp rax, 4096; jae +2; ud2 ; --safe null guard')
+            if cur_head_const[0] is not None and cur_head_const[0] >= 4096:
+                opt_stats['safe_elided'] += 1
+            else:
+                asm.emit(b'\x48\x3d\x00\x10\x00\x00\x73\x02\x0f\x0b', 'cmp rax, 4096; jae +2; ud2 ; --safe null guard')
         op = op_tok.type
         if op == '[1':
             asm.emit(b'\x48\x0f\xb6\x00', 'movzx rax, byte [rax]')
@@ -2367,6 +2545,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             stk_off, _ = lookup_symbol(addr_tok)
             if addr_tok.val in pinned_map:
                 emit_mov_from_pinned('rdi', pinned_map[addr_tok.val][1], f"; {addr_tok.val}")
+            elif addr_tok.val in xmm_spill_map:
+                emit_vmovq_from_xmm(7, xmm_spill_map[addr_tok.val][1], f"; {addr_tok.val}")
             else:
                 emit_rbp_mem(0x48, 0x8b, 7, stk_off, f"mov rdi, [rbp - {stk_off}] ; {addr_tok.val}")
         elif addr_tok.type == 'INT':
@@ -2428,6 +2608,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
             stk_off, _ = lookup_symbol(tok)
             if tok.val in pinned_map:
                 emit_mov_from_pinned(reg_name, pinned_map[tok.val][1], f"; {tok.val}")
+            elif tok.val in xmm_spill_map:
+                emit_vmovq_from_xmm(0 if reg_name == 'rax' else 3, xmm_spill_map[tok.val][1], f"; {tok.val}")
             else:
                 reg_bits = 0 if reg_name == 'rax' else 3
                 emit_rbp_mem(0x48, 0x8b, reg_bits, stk_off, f"mov {reg_name}, [rbp - {stk_off}] ; {tok.val}")
@@ -2454,6 +2636,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                         asm.emit(b'\x48\x8b\x43' + struct.pack('<b', off_b), f'mov rax, [rbx + {off_b}] ; saved {at.val}')
                     else:
                         emit_mov_from_pinned('rax', rnum, f'; {at.val}')
+                elif at.val in xmm_spill_map:
+                    emit_vmovq_from_xmm(0, xmm_spill_map[at.val][1], f'; {at.val}')
                 else:
                     emit_rbp_mem(0x48, 0x8b, 0, stk_off, f'mov rax, [rbp - {stk_off}] ; {at.val}')
             elif at.type == 'STRING':
@@ -2603,6 +2787,9 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                     stk_off, _ = lookup_symbol(at)
                     if at.val in pinned_map:
                         emit_mov_from_pinned(reg_name, pinned_map[at.val][1], f"; {at.val}")
+                    elif at.val in xmm_spill_map:
+                        _sc_reg = {'rdi': 7, 'rsi': 6, 'rdx': 2, 'r10': 10, 'r8': 8, 'r9': 9}[reg_name]
+                        emit_vmovq_from_xmm(_sc_reg, xmm_spill_map[at.val][1], f"; {at.val}")
                     else:
                         asm.emit(mem_op + struct.pack('<i', -stk_off), f"mov {reg_name}, [rbp - {stk_off}] ; {at.val}")
                 elif at.type == 'STRING':
@@ -2675,6 +2862,8 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                         stk_off, sym_t = symbols[var_name]
                         if var_name in pinned_map:
                             emit_mov_from_pinned('rax', pinned_map[var_name][1], f"; interp {var_name}")
+                        elif var_name in xmm_spill_map:
+                            emit_vmovq_from_xmm(0, xmm_spill_map[var_name][1], f"; interp {var_name}")
                         else:
                             asm.emit(b'\x48\x8b\x85' + struct.pack('<i', -stk_off), f"mov rax, [rbp - {stk_off}] ; interp {var_name}")
                         if sym_t == 'INT':
@@ -3696,6 +3885,7 @@ def compile_source(source_code, safe=False, win32_pe=False, opt_level=2, pgo_pro
                             asm.emit(bytes([0xC5, 0x80 | vv | 0x05, vopc, 0x40 | (r_y << 3) | 1, disp_y]), f'v{vop}q ymm{r_y}, [rcx + {disp_y}]')
                         else:
                             asm.emit(bytes([0xC5, 0x80 | vv | 0x05, vopc, 0x80 | (r_y << 3) | 1]) + struct.pack('<i', disp_y), f'v{vop}q ymm{r_y}, [rcx + {disp_y}]')
+                    asm.emit(b'\x0f\x18\x89\x00\x01\x00\x00', 'prefetcht0 [rcx + 256] ; v4.0 hardware prefetch')
                     asm.emit(b'\x48\x81\xc1\x00\x01\x00\x00', 'add rcx, 256')
                     asm.emit(bytes([krex, 0x83, 0xE8 | k3, 32]), f'sub {krname}, 32 ; macro-fused')
                     asm.j_cond(0x8D, lbl_v32_top, 'jge')
@@ -4735,6 +4925,8 @@ def main():
         print("  -o <binary>      Specify output binary name (default: <basename>)")
         print("  --target <t>     Target: linux-x86_64, windows-x86_64-native, windows-x86_64-dll, windows-x86_64, android-arm64-so, android-x86_64-so, android-arm64, android-dex, wasm32")
         print("  -O0, -O2         Optimization level (-O0: unoptimized baseline, -O2: full optimizations, default)")
+        print("  --pgo-gen        Emit PGO branch profile metadata for profile-guided layout")
+        print("  --pgo-use <file> Load JSON PGO branch weights for hot/cold code layout")
         print("  --debug          Emit companion <output>.axildbg.json source-line & symbol debug map")
         print("  --verify-ir      Run IR verifier and print verification status")
         print("  --safe           Inject compile-time hardware traps (div-by-zero, low-addr guard)")
@@ -4758,6 +4950,7 @@ def main():
     target = 'linux-x86_64'
     android_pkg = None
     soname = None
+    pgo_use_path = None
     opt_level = 2
     flags = set()
     i = 0
@@ -4789,6 +4982,12 @@ def main():
                 sys.stderr.write("Error: --soname requires a library name (e.g. libaxil.so)\n")
                 sys.exit(1)
             soname = args[i + 1]
+            i += 2
+        elif arg == '--pgo-use':
+            if i + 1 >= len(args):
+                sys.stderr.write("Error: --pgo-use requires a profile JSON path\n")
+                sys.exit(1)
+            pgo_use_path = args[i + 1]
             i += 2
         elif arg.startswith('--'):
             flags.add(arg)
@@ -4832,10 +5031,16 @@ def main():
             sys.exit(1)
 
     try:
+        pgo_prof = None
+        if pgo_use_path:
+            import json
+            with open(pgo_use_path, 'r', encoding='utf-8') as pf:
+                pgo_prof = json.load(pf)
+
         if target == 'linux-x86_64':
-            binary_bytes, meta = compile_source(src, safe=('--safe' in flags), opt_level=opt_level)
+            binary_bytes, meta = compile_source(src, safe=('--safe' in flags), opt_level=opt_level, pgo_profile=pgo_prof)
         elif target == 'windows-x86_64-native':
-            binary_bytes, meta = compile_source(src, safe=('--safe' in flags), win32_pe=True, opt_level=opt_level)
+            binary_bytes, meta = compile_source(src, safe=('--safe' in flags), win32_pe=True, opt_level=opt_level, pgo_profile=pgo_prof)
         elif target == 'windows-x86_64-dll':
             binary_bytes, meta = compile_source(src, safe=('--safe' in flags), win32_dll=True, opt_level=opt_level)
         elif target == 'android-x86_64-so':

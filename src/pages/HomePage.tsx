@@ -24,9 +24,9 @@ const FAQ_ITEMS = [
       'On 5 interleaved native Windows x86-64 runs against Rust 1.101.0 (rustc -O) with bit-for-bit identical outputs, Axil beats Rust across all 6 compute fronts: 500k × 9^81 (36.2 ms vs 250.7 ms — 6.93× faster), 2,000 × 1000! (263.8 ms vs 445.9 ms — 1.69×), 4-thread parallel 2,000 × 1000! (109.7 ms vs 156.4 ms — 1.43× in 3.5 KB), 2B i64 array sum (1.42×), 2B series (1.27×), and 10-live-var irregular kernel (1.03×).'
   },
   {
-    question: 'What platforms, security controls, and developer tools are included in v3.5.0?',
+    question: 'What platforms, security controls, and developer tools are included in v4.0.0?',
     answer:
-      'v3.5.0 focuses cleanly on Linux, Windows, Android, and WebAssembly (9 verified targets, macOS removed), shipping 100% Java-free Android Activity/WebViewClient/WebChromeClient DEX emission + lib/android_ui.axil, 100% pure-Axil src/ with zero-Python axilc.exe (68.6 KB — arm64-v8a & x86_64 .so with typed params + --android-pkg, Windows .exe & .dll, ELF64), axilfmt.exe, axillint.exe, strict W^X, static borrow/UAF checks, and 89 automated tests.'
+      'v4.0.0 introduces 19 zero-memory register slots (11 GPRs + XMM8–XMM15 1-cycle vmovq spilling), single-pass GVN/CSE, comptime stream evaluation, constant dead-branch folding, 64-token leaf inlining, AVX2 prefetcht0, zero-cost --safe bounds elision, --pgo-gen/--pgo-use, Bump-Pointer Arena & Lock-Free Ring Buffer + io_uring in lib/std.axil, 100% Java-free Android Activity/WebView DEX emission, zero-Python axilc.exe/axilfmt.exe/axillint.exe, and 95 automated tests across Linux, Windows, Android, and WASM.'
   }
 ];
 
@@ -44,7 +44,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       {/* Hero */}
       <section className="pt-16 pb-16 sm:pt-22 sm:pb-20 px-4 sm:px-6 max-w-4xl mx-auto text-center">
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v3.5.0 · 89/89 Tests Passing · Linux · Windows · Android (100% Java-Free DEX/APK & arm64-v8a/x64 .so) · WASM · Zero-Python axilc.exe
+          v4.0.0 · 95/95 Tests Passing · 19-Reg Allocator (11 GPR + XMM8–15) · GVN/Comptime · Linux · Windows · Android (100% Java-Free DEX) · WASM
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -114,7 +114,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
           <article className="neu-raised rounded-2xl p-6 space-y-2">
             <h3 className="text-sm font-bold text-[#16202e]">Up to 6.93× Faster Than Rust -O</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              Outer-Loop Radix-Power Batching, <code className="font-mono text-[#16202e]">SPCDD</code>, 8×-unrolled 256-bit AVX2 (<code className="font-mono text-[#16202e]">ymm0–ymm7</code>), 11-GPR pinning, and native OS threads beat Rust <code className="font-mono text-[#16202e]">-O</code> across all 6 benchmark fronts in <strong className="text-[#16202e]">2–3.5 KB</strong> binaries.
+              11 GPRs + <code className="font-mono text-[#16202e]">XMM8–XMM15</code> 1-cycle spilling, single-pass GVN/comptime, 8× AVX2 + <code className="font-mono text-[#16202e]">prefetcht0</code>, 64-token leaf inlining, SPCDD, and native OS threads beat Rust <code className="font-mono text-[#16202e]">-O</code> across all 6 compute fronts in <strong className="text-[#16202e]">1.5–3.5 KB</strong> binaries.
             </p>
           </article>
 
@@ -128,7 +128,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
           <article className="neu-raised rounded-2xl p-6 space-y-2">
             <h3 className="text-sm font-bold text-[#16202e]">Self-Hosting &amp; Complete App Platform</h3>
             <p className="text-xs sm:text-[13px] text-[#52637a] leading-relaxed">
-              100% pure-Axil <code className="font-mono text-[#16202e]">src/</code> with native 68.6 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code>, Java-free <code className="font-mono text-[#16202e]">Activity</code>/<code className="font-mono text-[#16202e]">WebViewClient</code>/<code className="font-mono text-[#16202e]">WebChromeClient</code> DEX emission + <code className="font-mono text-[#16202e]">lib/android_ui.axil</code>, reproducible <code className="font-mono text-[#16202e]">stage2 == stage3</code> bootstrap, <code className="font-mono text-[#16202e]">axilfmt.exe</code>, <code className="font-mono text-[#16202e]">axillint.exe</code>, and 89 automated tests.
+              100% pure-Axil <code className="font-mono text-[#16202e]">src/</code> with native 68.6 KB zero-Python <code className="font-mono text-[#16202e]">axilc.exe</code>, Java-free <code className="font-mono text-[#16202e]">Activity</code>/<code className="font-mono text-[#16202e]">WebViewClient</code> DEX emission + <code className="font-mono text-[#16202e]">lib/android_ui.axil</code>, bump-pointer Arena + lock-free RingBuf + <code className="font-mono text-[#16202e]">io_uring</code>, <code className="font-mono text-[#16202e]">stage2 == stage3</code> bootstrap, and 95 automated tests.
             </p>
           </article>
         </div>
@@ -150,7 +150,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <thead>
                 <tr className="border-b border-slate-300/60 text-[#52637a]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil v3.5.0</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil v4.0.0</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Speedup</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>

@@ -2,14 +2,14 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v3.5.0](https://img.shields.io/badge/Version-v3.5.0%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Version: v4.0.0](https://img.shields.io/badge/Version-v4.0.0%20Verified-0369a1.svg)](https://github.com/irealashu/Axil)
 [![Targets: Linux | Windows | Android | WASM](https://img.shields.io/badge/Targets-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
 [![Syscalls: Direct 0F 05](https://img.shields.io/badge/Syscalls-Direct%200F%2005-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
 
 **Axil** is a self-hosting, keyword-free, stream-directional systems programming language and toolchain that compiles directly into standalone Linux x86-64 ELF64 executables with zero external dependencies — no GCC, no Clang, no LLVM, and no libc.
 
-As of **v3.5.0**, Axil focuses cleanly on **Linux, Windows, Android, and WebAssembly** (9 verified targets) and enables **100% Java-free, Kotlin-free, zero-Gradle Android apps**: `--target android-dex` emits real Dalvik subclasses (`MainActivity extends android.app.Activity`, `AxilWebViewClient`, `AxilWebChromeClient`) directly into `classes.dex`, paired with `lib/android_ui.axil` and `axilpkg new --template android-pure-axil` + `pack-apk`. Meanwhile, `axil-lang/src/` is **100% pure Axil** (`axilc.axil` only, Stage 0 Python isolated in `axil-lang/bootstrap/`), and the standalone **zero-Python `axilc.exe` (`68.6 KB`)** directly compiles `.axil` source to **Linux W^X ELF64**, **Windows PE32+ `.exe` & `.dll`**, and **Android 14–16 Bionic `arm64-v8a` & `x86_64` `.so`** (with `--target android-arm64-so`, `--android-pkg` JNI mangling, typed params, and `blr x16` IP0 FFI), backed by **89/89 automated tests**, a reproducible **3-stage bootstrap fixed point** (`stage2 == stage3`), and verified **1.03×–6.93× speedups over Rust 1.101.0 (`rustc -O`)** + **22.3× faster compile latency**.
+As of **v4.0.0**, Axil delivers **19 zero-memory pinned variable slots (11 GPRs + `XMM8–XMM15` 1-cycle `vmovq` spilling)**, O(N) mid-end **comptime / dead-branch folding / single-pass GVN**, **64-token leaf inlining**, **AVX2 `prefetcht0`**, **zero-cost `--safe` bounds elision**, **`--pgo-gen` / `--pgo-use`**, and a **Bump-Pointer Arena + Lock-Free Ring Buffer + `io_uring`** systems runtime in `lib/std.axil` — alongside **100% Java-free, Kotlin-free, zero-Gradle Android apps** (`MainActivity`, `AxilWebViewClient`, `AxilWebChromeClient` in `classes.dex` + `lib/android_ui.axil`), **100% pure-Axil `src/`** with standalone **zero-Python `axilc.exe` (`68.6 KB`)**, **95/95 automated tests**, a reproducible **3-stage bootstrap fixed point** (`stage2 == stage3`), and verified **1.03×–6.93× speedups over Rust 1.101.0 (`rustc -O`)** + **22.3× faster compile latency**.
 
 ---
 

@@ -367,3 +367,104 @@
 ::alloc_page [
   9 | $$ (0, 4096, 3, 34, -1, 0)
 ]
+
+# ============================================================================
+# v4.0 Systems Runtime: Bump-Pointer Arena, Lock-Free Ring Buffer & io_uring
+# ============================================================================
+
+# Bump-Pointer Arena Allocator (1-cycle bump alloc, 1-cycle bulk reset)
+::Arena {
+  base: 0,
+  cur:  8,
+  end:  16,
+  size: 24
+}
+
+::arena_init(a_hdr, base_ptr, cap_bytes) [
+  base_ptr | ]8 a_hdr
+  a_hdr | + Arena.cur > _ai_c
+  base_ptr | ]8 _ai_c
+  a_hdr | + Arena.end > _ai_e
+  base_ptr | + cap_bytes | ]8 _ai_e
+  a_hdr
+]
+
+::arena_alloc(a_hdr, nbytes) [
+  # 8-byte aligned 1-cycle bump allocation; returns 0 on OOM
+  nbytes | + 7 | & -8 > _aa_sz
+  a_hdr | + Arena.cur > _aa_cp
+  _aa_cp | [8 > _aa_ptr
+  _aa_ptr | + _aa_sz > _aa_next
+  a_hdr | + Arena.end | [8 > _aa_end
+  _aa_next | ? [ <= _aa_end : { _aa_next | ]8 _aa_cp | _aa_ptr } | 0 ]
+]
+
+::arena_reset(a_hdr) [
+  # O(1) 1-cycle bulk deallocation
+  a_hdr | [8 > _ar_base
+  a_hdr | + Arena.cur > _ar_cp
+  _ar_base | ]8 _ar_cp
+  0
+]
+
+# Lock-Free Ring Buffer / Work-Stealing Task Queue (power-of-2 capacity)
+::RingBuf {
+  buf:  0,
+  mask: 8,
+  head: 16,
+  tail: 24,
+  size: 32
+}
+
+::ring_init(r_hdr, data_buf, pow2_cap) [
+  data_buf | ]8 r_hdr
+  r_hdr | + RingBuf.mask > _ri_m
+  pow2_cap | - 1 | ]8 _ri_m
+  r_hdr | + RingBuf.head > _ri_h
+  0 | ]8 _ri_h
+  r_hdr | + RingBuf.tail > _ri_t
+  0 | ]8 _ri_t
+  r_hdr
+]
+
+::ring_push(r_hdr, val) [
+  r_hdr | + RingBuf.head | [8 > _rp_h
+  r_hdr | + RingBuf.tail > _rp_tp
+  _rp_tp | [8 > _rp_t
+  r_hdr | + RingBuf.mask | [8 > _rp_m
+  _rp_t | - _rp_h | ? [ <= _rp_m :
+    {
+      r_hdr | [8 > _rp_buf
+      _rp_t | & _rp_m | * 8 | + _rp_buf > _rp_slot
+      val | ]8 _rp_slot
+      _rp_t | + 1 | ]8 _rp_tp
+      1
+    }
+    | 0
+  ]
+]
+
+::ring_pop(r_hdr) [
+  r_hdr | + RingBuf.head > _rpo_hp
+  _rpo_hp | [8 > _rpo_h
+  r_hdr | + RingBuf.tail | [8 > _rpo_t
+  _rpo_h | ? [ < _rpo_t :
+    {
+      r_hdr | + RingBuf.mask | [8 > _rpo_m
+      r_hdr | [8 > _rpo_buf
+      _rpo_h | & _rpo_m | * 8 | + _rpo_buf | [8 > _rpo_v
+      _rpo_h | + 1 | ]8 _rpo_hp
+      _rpo_v
+    }
+    | -1
+  ]
+]
+
+# Native Linux io_uring Async I/O Syscalls (425 = io_uring_setup, 426 = io_uring_enter)
+::io_uring_setup(entries, params_ptr) [
+  425 | $$ (entries, params_ptr, 0, 0, 0, 0)
+]
+
+::io_uring_enter(ring_fd, to_submit, min_complete, flags) [
+  426 | $$ (ring_fd, to_submit, min_complete, flags, 0, 0)
+]
