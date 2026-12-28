@@ -25,6 +25,9 @@ jobs:
       - name: Run full Axil compiler test suite (v4.0.0)
         run: python3 -m unittest discover -s axil-lang/tests -v
 
+      - name: Run Lesil v0.1.0 end-to-end test suite
+        run: python3 -m unittest discover -s lesil-lang/tests -v
+
       - name: Lint Axil examples
         run: python3 axil-lang/tools/axillint.py axil-lang/examples/*.axil
 

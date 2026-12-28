@@ -1,0 +1,32 @@
+// examples/region_and_errors.lesil — Lexical region bump arenas + enum + T ! E + catch
+import std.io
+
+enum ParseErr {
+    EmptyInput,
+    MalformedRow(line: i64),
+}
+
+fn validate_row(n: i64) -> i64 ! ParseErr {
+    if n == 0 {
+        fail EmptyInput
+    }
+    if n < 0 {
+        fail MalformedRow(42)
+    }
+    return n * 10
+}
+
+fn main() {
+    region batch_arena {
+        let buf = region_alloc(64)
+        let ok_val = validate_row(5) catch err => match err {
+            EmptyInput => -1,
+            MalformedRow(line) => line,
+        }
+        let err_val = validate_row(-3) catch err => match err {
+            EmptyInput => -1,
+            MalformedRow(line) => line,
+        }
+        io.print("ok={ok_val}, err_line={err_val}\n")
+    } // <-- Entire 'batch_arena' resets in 1 CPU instruction on exit!
+}

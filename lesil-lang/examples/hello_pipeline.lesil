@@ -1,0 +1,25 @@
+// examples/hello_pipeline.lesil — Functions, comptime, generics, pipelines & @target PAL
+import std.io
+
+fn double_it(x: i64) -> i64 {
+    return x * 2
+}
+
+fn add_ten(x: i64) -> i64 {
+    return x + 10
+}
+
+fn max_val<T>(a: T, b: T) -> T {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn main() {
+    let kb = comptime (2 ** 10)
+    let piped = 16 |> double_it() |> add_ten()
+    let best = max_val<i64>(piped, 99)
+    io.print("1 KB = {kb} bytes\n")
+    io.print("Piped = {piped}, Max = {best}\n")
+}

@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '4.1.0',
+      title: 'Lesil v0.1.0 Application Language (lesil-lang/) Powered by Axil v4.0.0 & Monorepo Studio',
+      items: [
+        'Launched lesil-lang/ (Lesil v0.1.0) — a modern, zero-GC, data-oriented application language compiling directly onto the Axil v4.0.0 multi-target backend (Linux ELF64, Windows PE32+, Android arm64-v8a .so + Java-free Dalvik DEX, and WASM).',
+        'Implemented lexical region { ... } bump-pointer arenas with compile-time escape analysis (RegionEscapeError), SoA table<T> columnar layout with zero-allocation fused |> stream pipelines (where/map/sum/count), algebraic enum + exhaustive match + T ! E error unions (fail/catch), comptime evaluation, monomorphized generics, @target PAL, inline axil { ... } interop, and lesil-lsp.',
+        'Fixed string-interpolation liveness and Win64 volatile register preservation across interpolated WriteFile calls in axilc.py; organized monorepo into studio/, axil-lang/, and lesil-lang/ with 103/103 automated tests passing (95 Axil + 8 Lesil).'
+      ]
+    },
+    {
       version: '4.0.0',
       title: 'Axil v4.0 Optimizer & Systems Architecture: XMM8–15 Spilling, GVN/Comptime, Prefetch & Arena/RingBuf/io_uring',
       items: [

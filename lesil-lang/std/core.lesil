@@ -1,0 +1,22 @@
+// std/core.lesil — Core Lesil math & generic helpers
+
+fn abs_i64(x: i64) -> i64 {
+    if x < 0 {
+        return -x
+    }
+    return x
+}
+
+fn max_val<T>(a: T, b: T) -> T {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn min_val<T>(a: T, b: T) -> T {
+    if a < b {
+        return a
+    }
+    return b
+}

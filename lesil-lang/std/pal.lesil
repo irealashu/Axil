@@ -1,0 +1,18 @@
+// std/pal.lesil — Zero-Cost Platform Abstraction Layer (Linux, Windows, Android, WASM)
+// Resolved 100% at compile time via @target(...) with zero runtime overhead.
+
+fn platform_name() -> str {
+    @target("linux") {
+        return "linux-x86_64 (ELF64 + io_uring)"
+    }
+    @target("windows") {
+        return "windows-x86_64 (PE32+ + Win32 IAT)"
+    }
+    @target("android") {
+        return "android-arm64 (16 KB Bionic .so + Dalvik DEX)"
+    }
+    @target("wasm") {
+        return "wasm32 (WASI)"
+    }
+    return "unknown"
+}

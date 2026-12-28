@@ -1,0 +1,28 @@
+// examples/table_analytics.lesil — Data-Oriented SoA table<T> + Zero-Allocation Fused |> Pipeline
+import std.io
+
+table Transaction {
+    id: i64
+    amount: i64
+    settled: bool
+}
+
+fn main() {
+    let mut txs = table<Transaction>(32)
+    txs.push(id: 1, amount: 100, settled: true)
+    txs.push(id: 2, amount: 250, settled: false)
+    txs.push(id: 3, amount: 400, settled: true)
+    txs.push(id: 4, amount: 50, settled: true)
+
+    // Fused into a SINGLE flat Axil @ loop over 32-byte-aligned SoA columns (zero allocations!)
+    let total = txs
+        |> where(t => t.settled)
+        |> map(t => t.amount * 2)
+        |> sum()
+
+    let cnt = txs
+        |> where(t => t.settled)
+        |> count()
+
+    io.print("Settled count={cnt}, Doubled Volume={total}\n")
+}

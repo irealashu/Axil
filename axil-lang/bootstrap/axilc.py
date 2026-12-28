@@ -256,6 +256,12 @@ def analyze_program(tokens, win32_pe_hint=False):
             mark_def(name, ir_idx, cur_sub)
             i += 2
             continue
+        if tt == 'STRING' and '{' in t.val:
+            ir_idx = len(ir.words)
+            for iv in re.findall(r'\{([A-Za-z_][A-Za-z0-9_]*)\}', t.val):
+                mark_use(iv, ir_idx)
+            i += 1
+            continue
         if tt in op_to_ir:
             if i + 1 < n:
                 rhs = tokens[i + 1]
@@ -306,6 +312,8 @@ def analyze_program(tokens, win32_pe_hint=False):
     uses_mem_write = False
     uses_rcx_r11 = False
     for idx_t, tk in enumerate(tokens):
+        if win32_pe_hint and tk.type == 'STRING' and '{' in tk.val:
+            uses_6arg_sys = True
         if tk.type in (']1', ']2', ']4', ']8', ']32'):
             uses_mem_write = True
         if tk.type in ('/', '%', '/+', '%+', '<<', '>>', '**'):

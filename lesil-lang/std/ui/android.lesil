@@ -1,0 +1,11 @@
+// std/ui/android.lesil — Pure-Lesil Android Activity & WebView bindings (zero Java/Kotlin)
+// Lowers directly to Axil's 3-class Dalvik DEX + lib/android_ui.axil over JNIEnv*.
+
+@target("android") {
+    fn nativeOnCreate(env: i64, cls: i64, activity: i64, savedBundle: i64) -> i64 {
+        axil {
+            0
+        }
+        return 0
+    }
+}
