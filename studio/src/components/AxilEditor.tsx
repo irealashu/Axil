@@ -138,13 +138,14 @@ export function AxilEditor({ value, onChange, onRun, placeholder }: AxilEditorPr
   );
 
   return (
-    <div className="relative flex-1 w-full min-h-[340px] flex flex-col bg-[#131c29] font-mono text-[13px] overflow-hidden select-text">
-      <div className="relative flex-1 flex h-full overflow-hidden">
-        {/* Line Numbers */}
+    <div className="relative flex-1 w-full h-full min-h-0 flex flex-col bg-[#131c29] font-mono text-[13px] overflow-hidden select-text">
+      <div className="relative flex-1 flex min-h-0 overflow-hidden">
+        {/* Line Numbers (pixel-locked to 24px line height + 14px vertical padding) */}
         <div
           ref={lineNumbersRef}
           aria-hidden="true"
-          className="w-12 select-none py-3.5 text-right pr-3 border-r border-slate-700/40 bg-[#0f1722] font-mono text-[12px] leading-[1.65rem] overflow-hidden shrink-0"
+          className="w-11 select-none text-right pr-2.5 border-r border-slate-700/40 bg-[#0f1722] font-mono text-[12px] overflow-hidden shrink-0"
+          style={{ paddingTop: '14px', paddingBottom: '14px', lineHeight: '24px' }}
         >
           {Array.from({ length: lineCount }).map((_, i) => {
             const lineNum = i + 1;
@@ -152,7 +153,8 @@ export function AxilEditor({ value, onChange, onRun, placeholder }: AxilEditorPr
             return (
               <div
                 key={i}
-                className={`h-[1.65rem] leading-[1.65rem] transition-colors ${
+                style={{ height: '24px', lineHeight: '24px' }}
+                className={`transition-colors ${
                   isCurrent ? 'text-sky-400 font-bold' : 'text-slate-500'
                 }`}
               >
@@ -163,21 +165,28 @@ export function AxilEditor({ value, onChange, onRun, placeholder }: AxilEditorPr
         </div>
 
         {/* Code Surface */}
-        <div className="relative flex-1 h-full overflow-hidden bg-[#131c29]">
-          {/* Active Line Highlight (scroll-synced!) */}
+        <div className="relative flex-1 h-full min-h-0 overflow-hidden bg-[#131c29]">
+          {/* Active Line Highlight (pixel-locked to 14px padding + 24px/line!) */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute left-0 right-0 h-[1.65rem] bg-sky-400/[0.08] border-y border-sky-400/15 transition-transform duration-75"
+            className="pointer-events-none absolute left-0 right-0 bg-sky-400/[0.08] border-y border-sky-400/15"
             style={{
-              top: `calc(${(cursorPos.line - 1) * 1.65 + 0.875}rem - ${scrollTop}px)`
+              height: '24px',
+              top: `${14 + (cursorPos.line - 1) * 24 - scrollTop}px`
             }}
           />
 
           <pre
             ref={preRef}
             aria-hidden="true"
-            className="language-axil axil-editor-pre pointer-events-none absolute inset-0 m-0 p-3.5 font-mono text-[13px] leading-[1.65rem] whitespace-pre overflow-hidden"
-            style={{ tabSize: 2 }}
+            className="language-axil axil-editor-pre pointer-events-none absolute inset-0 whitespace-pre overflow-hidden"
+            style={{
+              tabSize: 2,
+              margin: 0,
+              padding: '14px',
+              fontSize: '13px',
+              lineHeight: '24px'
+            }}
             dangerouslySetInnerHTML={{
               __html: highlightedHtml + (value.endsWith('\n') ? '\n ' : '')
             }}
@@ -201,14 +210,20 @@ export function AxilEditor({ value, onChange, onRun, placeholder }: AxilEditorPr
             autoComplete="off"
             autoCorrect="off"
             placeholder={placeholder || 'Type Axil or Lesil code...'}
-            className="dark-scroller absolute inset-0 m-0 p-3.5 w-full h-full resize-none font-mono text-[13px] leading-[1.65rem] whitespace-pre overflow-auto bg-transparent text-transparent caret-sky-400 focus:outline-none selection:bg-sky-400/25 selection:text-transparent placeholder:text-slate-500"
-            style={{ tabSize: 2 }}
+            className="dark-scroller absolute inset-0 w-full h-full resize-none font-mono whitespace-pre overflow-auto bg-transparent text-transparent caret-sky-400 focus:outline-none selection:bg-sky-400/25 selection:text-transparent placeholder:text-slate-500"
+            style={{
+              tabSize: 2,
+              margin: 0,
+              padding: '14px',
+              fontSize: '13px',
+              lineHeight: '24px'
+            }}
           />
         </div>
       </div>
 
       {/* Status Bar */}
-      <div className="h-7 border-t border-slate-700/40 bg-[#0f1722] px-3.5 flex items-center justify-between text-[11px] text-slate-400 font-mono select-none">
+      <div className="h-7 shrink-0 border-t border-slate-700/40 bg-[#0f1722] px-3.5 flex items-center justify-between text-[11px] text-slate-400 font-mono select-none">
         <span>
           Ln {cursorPos.line}, Col {cursorPos.col}
         </span>

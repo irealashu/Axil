@@ -99,6 +99,14 @@ export const PLAYGROUND_PRESETS: PlaygroundPreset[] = [
     lang: 'lesil',
     code: `// Material 3 Declarative UI in Pure Lesil (Zero Java, Zero Kotlin, Zero GC)\nfn calc_eval(a: i64, op: i64, b: i64) -> i64 {\n    if op == 0 { return a + b }\n    if op == 1 { return a - b }\n    if op == 2 { return a * b }\n    return 0\n}\n\nfn build_ui() -> i64 {\n    let root = ui_column(0xFF0F172A)\n    let hero = ui_gradient(0xFF0284C7, 0xFF10B981, 135)\n    let card = ui_glass_card(0xFF1E293B, 20, 12)\n    let title = ui_text(0xFFF8FAFC, 28)\n    let badge = ui_badge(0xFF10B981, 0xFFFFFFFF)\n    let prog = ui_progress_bar(0xFF334155, 0xFF38BDF8, 84)\n    let btn1 = ui_button(0xFF334155, 0xFFF8FAFC, 1)\n    let btn2 = ui_button(0xFF38BDF8, 0xFF0F172A, 2)\n    let btn3 = ui_button(0xFF10B981, 0xFFFFFFFF, 3)\n    let sw = ui_switch(0xFF10B981, 1, 10)\n    return 10\n}\n\nfn main() {\n    let widgets = build_ui()\n    let r1 = calc_eval(35, 0, 7)\n    let r2 = calc_eval(15, 2, 6)\n    let anim = ui_spring_step(0, 100, 35)\n    print(widgets)\n    print(r1)\n    print(r2)\n    print(anim)\n}`,
     description: 'Material 3 declarative Compose-style UI + 120 FPS spring physics + 3-arg engine.'
+  },
+  {
+    id: 'lesil_enum_match',
+    name: '11_enum_match.lesil',
+    filename: '11_enum_match.lesil',
+    lang: 'lesil',
+    code: `// Exhaustive Enum Match + Lexical Region Safety (Zero GC)\nenum State { Idle, Running, Done }\nfn code_of(s: State) -> i64 {\n    match s {\n        Idle => 0,\n        Running => 1,\n        Done => 200,\n    }\n}\nfn main() {\n    region frame {\n        let status = code_of(Done)\n        print(status)\n    }\n}`,
+    description: 'Compile-time exhaustive enum match and zero-GC lexical region block.'
   }
 ];
 
@@ -348,6 +356,7 @@ export function DeveloperStudioPage({
     setAxilPresetId(preset.id);
     setAxilFilename(preset.filename);
     setAxilCode(preset.code);
+    setAxilOutTab('stdout');
     setAxilRun(runSafely(preset.code, preset.filename));
   };
 
@@ -355,6 +364,7 @@ export function DeveloperStudioPage({
     setLesilPresetId(preset.id);
     setLesilFilename(preset.filename);
     setLesilCode(preset.code);
+    setLesilOutTab('stdout');
     setLesilRun(runSafely(preset.code, preset.filename));
   };
 
@@ -492,33 +502,32 @@ export function DeveloperStudioPage({
         <div className={`grid grid-cols-1 ${studioMode === 'both' ? 'lg:grid-cols-2' : 'lg:grid-cols-2'} gap-5`}>
           {/* AXIL PANE */}
           {showAxil && (
-            <div className="flex flex-col gap-3">
-              {/* Axil Presets */}
-              <div className="flex items-center flex-wrap gap-1.5">
-                <span className="text-[11px] font-mono font-semibold text-[#0369a1] mr-1">AXIL</span>
-                {AXIL_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleSelectAxilPreset(preset)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${
-                      axilPresetId === preset.id ? 'neu-inset-sm text-[#0369a1] font-semibold' : 'neu-btn'
-                    }`}
+            <div className="flex flex-col gap-3 min-w-0">
+              {/* Uniform Single-Row Axil Header & Preset Selector */}
+              <div className="flex items-center justify-between gap-2 h-9 font-mono text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="px-2 py-0.5 rounded-md bg-sky-100 text-[#0369a1] text-[10px] font-bold tracking-wider shrink-0">AXIL</span>
+                  <select
+                    aria-label="Select Axil example"
+                    value={axilPresetId}
+                    onChange={(e) => {
+                      const p = AXIL_PRESETS.find((x) => x.id === e.target.value);
+                      if (p) handleSelectAxilPreset(p);
+                    }}
+                    className="neu-inset-sm px-2.5 py-1.5 rounded-lg text-xs font-mono text-[#16202e] font-semibold bg-transparent focus:outline-none cursor-pointer truncate max-w-[180px]"
                   >
-                    {preset.filename}
-                  </button>
-                ))}
-              </div>
-
-              {/* Axil Toolbar */}
-              <div className="flex items-center justify-between px-1 font-mono text-xs gap-2">
-                <span className="font-semibold text-[#16202e] truncate">{axilFilename}</span>
+                    {AXIL_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.filename}</option>
+                    ))}
+                    {axilPresetId === 'custom' && <option value="custom">{axilFilename}</option>}
+                  </select>
+                </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => handleShareSnippet(axilCode)}
                     title="Copy shareable link"
-                    className="neu-btn px-2 py-1.5 rounded-xl text-xs flex items-center gap-1 cursor-pointer"
+                    className="neu-btn p-1.5 rounded-lg text-xs flex items-center cursor-pointer"
                   >
                     {copiedShare ? <Check className="w-3.5 h-3.5 text-[#0369a1]" aria-hidden="true" /> : <Share2 className="w-3.5 h-3.5" aria-hidden="true" />}
                   </button>
@@ -526,7 +535,7 @@ export function DeveloperStudioPage({
                     type="button"
                     onClick={() => handleDownloadSource(axilCode, axilFilename)}
                     title="Download .axil"
-                    className="neu-btn px-2 py-1.5 rounded-xl text-xs flex items-center gap-1 cursor-pointer"
+                    className="neu-btn p-1.5 rounded-lg text-xs flex items-center cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -534,15 +543,15 @@ export function DeveloperStudioPage({
                     type="button"
                     onClick={handleRunAxil}
                     disabled={isCompiling}
-                    className="neu-btn-primary px-3.5 py-1.5 rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="neu-btn-primary px-3 py-1.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Play className="w-3 h-3 fill-current" aria-hidden="true" />
-                    <span>Run Axil</span>
+                    <span>Run</span>
                   </button>
                 </div>
               </div>
 
-              <div className="neu-code-well rounded-xl overflow-hidden flex flex-col h-[280px]">
+              <div className={`neu-code-well rounded-xl overflow-hidden flex flex-col ${studioMode === 'both' ? 'h-[340px]' : 'h-[400px]'}`}>
                 <AxilEditor
                   value={axilCode}
                   onChange={(v) => setAxilCode(v)}
@@ -555,7 +564,7 @@ export function DeveloperStudioPage({
               {/* Axil Output (shown underneath in Both mode) */}
               {studioMode === 'both' && (
                 <div className="flex flex-col gap-2 font-mono text-xs">
-                  <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center justify-between px-1 h-7">
                     <span className="font-semibold text-[#16202e]">Axil Output</span>
                     <div className="neu-inset-sm p-0.5 rounded-lg flex items-center gap-1 text-[11px]">
                       {(['stdout', 'strace', 'hexdump'] as const).map((tab) => (
@@ -573,7 +582,7 @@ export function DeveloperStudioPage({
                     </div>
                   </div>
 
-                  <div className="neu-code-well dark-scroller rounded-xl p-3.5 h-[220px] flex flex-col justify-between overflow-auto">
+                  <div className="neu-code-well dark-scroller rounded-xl p-3.5 h-[260px] flex flex-col justify-between overflow-auto">
                     {axilOutTab === 'stdout' && (
                       <div className="space-y-2">
                         <div className="flex items-center justify-between text-slate-400 text-[11px] pb-1.5 border-b border-slate-700/50">
@@ -661,33 +670,32 @@ export function DeveloperStudioPage({
 
           {/* LESIL PANE */}
           {showLesil && (
-            <div className="flex flex-col gap-3">
-              {/* Lesil Presets */}
-              <div className="flex items-center flex-wrap gap-1.5">
-                <span className="text-[11px] font-mono font-semibold text-[#047857] mr-1">LESIL</span>
-                {LESIL_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleSelectLesilPreset(preset)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${
-                      lesilPresetId === preset.id ? 'neu-inset-sm text-[#047857] font-semibold' : 'neu-btn'
-                    }`}
+            <div className="flex flex-col gap-3 min-w-0">
+              {/* Uniform Single-Row Lesil Header & Preset Selector (exact pixel parity with Axil!) */}
+              <div className="flex items-center justify-between gap-2 h-9 font-mono text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-[#047857] text-[10px] font-bold tracking-wider shrink-0">LESIL</span>
+                  <select
+                    aria-label="Select Lesil example"
+                    value={lesilPresetId}
+                    onChange={(e) => {
+                      const p = LESIL_PRESETS.find((x) => x.id === e.target.value);
+                      if (p) handleSelectLesilPreset(p);
+                    }}
+                    className="neu-inset-sm px-2.5 py-1.5 rounded-lg text-xs font-mono text-[#16202e] font-semibold bg-transparent focus:outline-none cursor-pointer truncate max-w-[180px]"
                   >
-                    {preset.filename}
-                  </button>
-                ))}
-              </div>
-
-              {/* Lesil Toolbar */}
-              <div className="flex items-center justify-between px-1 font-mono text-xs gap-2">
-                <span className="font-semibold text-[#16202e] truncate">{lesilFilename}</span>
+                    {LESIL_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.filename}</option>
+                    ))}
+                    {lesilPresetId === 'custom' && <option value="custom">{lesilFilename}</option>}
+                  </select>
+                </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => handleShareSnippet(lesilCode)}
                     title="Copy shareable link"
-                    className="neu-btn px-2 py-1.5 rounded-xl text-xs flex items-center gap-1 cursor-pointer"
+                    className="neu-btn p-1.5 rounded-lg text-xs flex items-center cursor-pointer"
                   >
                     {copiedShare ? <Check className="w-3.5 h-3.5 text-[#047857]" aria-hidden="true" /> : <Share2 className="w-3.5 h-3.5" aria-hidden="true" />}
                   </button>
@@ -695,7 +703,7 @@ export function DeveloperStudioPage({
                     type="button"
                     onClick={() => handleDownloadSource(lesilCode, lesilFilename)}
                     title="Download .lesil"
-                    className="neu-btn px-2 py-1.5 rounded-xl text-xs flex items-center gap-1 cursor-pointer"
+                    className="neu-btn p-1.5 rounded-lg text-xs flex items-center cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -703,15 +711,15 @@ export function DeveloperStudioPage({
                     type="button"
                     onClick={handleRunLesil}
                     disabled={isCompiling}
-                    className="neu-btn-primary px-3.5 py-1.5 rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="neu-btn-primary px-3 py-1.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Play className="w-3 h-3 fill-current" aria-hidden="true" />
-                    <span>Run Lesil</span>
+                    <span>Run</span>
                   </button>
                 </div>
               </div>
 
-              <div className="neu-code-well rounded-xl overflow-hidden flex flex-col h-[280px]">
+              <div className={`neu-code-well rounded-xl overflow-hidden flex flex-col ${studioMode === 'both' ? 'h-[340px]' : 'h-[400px]'}`}>
                 <AxilEditor
                   value={lesilCode}
                   onChange={(v) => setLesilCode(v)}
@@ -724,7 +732,7 @@ export function DeveloperStudioPage({
               {/* Lesil Output (shown underneath in Both mode) */}
               {studioMode === 'both' && (
                 <div className="flex flex-col gap-2 font-mono text-xs">
-                  <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center justify-between px-1 h-7">
                     <span className="font-semibold text-[#16202e]">Lesil Output</span>
                     <div className="neu-inset-sm p-0.5 rounded-lg flex items-center gap-1 text-[11px]">
                       {(['stdout', 'ui', 'lowered', 'strace'] as const).map((tab) => (
@@ -742,7 +750,7 @@ export function DeveloperStudioPage({
                     </div>
                   </div>
 
-                  <div className="neu-code-well dark-scroller rounded-xl p-3.5 h-[220px] flex flex-col justify-between overflow-auto">
+                  <div className="neu-code-well dark-scroller rounded-xl p-3.5 h-[260px] flex flex-col justify-between overflow-auto">
                     {lesilOutTab === 'stdout' && (
                       <div className="space-y-2">
                         <div className="flex items-center justify-between text-slate-400 text-[11px] pb-1.5 border-b border-slate-700/50">

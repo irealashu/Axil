@@ -187,10 +187,14 @@ code[class*="language-"] {
   text-shadow: none !important;
 }
 
-/* Prevent Prism's default overflow:auto / margin on the editor overlay <pre> (fixes double scrollbars) */
+/* Prevent Prism's default overflow/margin/padding/line-height on the editor overlay <pre> */
 pre[class*="language-"].axil-editor-pre {
   overflow: hidden !important;
   margin: 0 !important;
+  padding: 14px !important;
+  font-size: 13px !important;
+  line-height: 24px !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
   scrollbar-width: none;
 }
 

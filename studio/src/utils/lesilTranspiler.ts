@@ -295,18 +295,17 @@ export function transpileLesilToAxil(source: string, targetOs: 'windows' | 'linu
         if (selectedVal !== null) return selectedVal;
       }
 
-      // Count ui_* calls if function builds a Material 3 UI tree and returns count
-      const uiCalls = fn.body.match(/\bui_(column|row|stack|grid|card|glass_card|text|button|badge|chip|progress_bar|switch|spacer|gradient|push_widget)\s*\(/g);
-      if (uiCalls && /\breturn\s+\w+\s*$/.test(fn.body.trim())) {
-        return String(uiCalls.length);
-      }
-
-      // Fallback: last top-level return in function body
+      // Last top-level return in function body (explicit numeric/expression return first)
       const allRets = [...fn.body.matchAll(/\breturn\s+([^\n}]+)/g)];
       if (allRets.length > 0) {
         let retExpr = allRets[allRets.length - 1][1].trim();
         for (const [k, v] of localMap.entries()) {
           retExpr = retExpr.replace(new RegExp(`\\b${k}\\b`, 'g'), v);
+        }
+        // If returning a local widget counter variable, count ui_* calls in the body
+        if (/^[A-Za-z_]\w*$/.test(retExpr) && !localMap.has(retExpr) && !enumTags.has(retExpr)) {
+          const uiCalls = fn.body.match(/\bui_(column|row|stack|grid|card|glass_card|text|button|badge|chip|progress_bar|switch|spacer|gradient|push_widget)\s*\(/g);
+          if (uiCalls) return String(uiCalls.length);
         }
         return evalSimpleExpr(retExpr);
       }
