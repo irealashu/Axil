@@ -1,10 +1,55 @@
+# Dependencies & Build Outputs
 node_modules/
 build/
 dist/
 coverage/
-.DS_Store
+.vite/
+*.tsbuildinfo
+
+# Local Agent & Harness State
+.agent/
+.sim/
+
+# Logs & Temp Files
 *.log
-.env*
+npm-debug.log*
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+
+# Environment & Secrets
+.env
+.env.*
 !.env.example
+*.keystore
+*.jks
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+!.vscode/extensions.json
+
+# Scratch Native / Android Build Artifacts (keep tracked bin/ compilers)
+*.o
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.apk
+*.dex
+*.idsig
+axilc_new.exe
+axilc_s*.exe
+lesil.lock
+
+# Python Leftovers (Zero-Python Repository)
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/

@@ -492,7 +492,7 @@ export function DeveloperStudioPage({
               </button>
             )}
 
-            <span className="text-xs font-mono text-[#52637a]">axilc + lesilc 5.6.0</span>
+            <span className="text-xs font-mono text-[#52637a]">axilc + lesilc 5.6.1</span>
           </div>
         </div>
       </div>
@@ -1022,7 +1022,7 @@ export function DeveloperStudioPage({
                   <div><span className="text-[#0369a1] font-semibold">-o &lt;binary&gt;</span> — output executable / .dll / .so / .dex / .apk</div>
                   <div><span className="text-[#0369a1] font-semibold">--target &lt;t&gt;</span> — linux-x86_64, windows-x86_64, android-arm64-so, android-dex, android-apk</div>
                   <div><span className="text-[#0369a1] font-semibold">--android-pkg</span> — automatic Java_* JNI trampolines</div>
-                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version (5.6.0)</div>
+                  <div><span className="text-[#0369a1] font-semibold">-v, --version</span> — print compiler version (5.6.1)</div>
                 </div>
               </div>
             )}

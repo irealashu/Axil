@@ -2,6 +2,10 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [5.6.1] — Unified v5.6.1 Versioning Across Axil & Lesil, Studio Editor Alignment Fix & Analytics Tab Fix
+- Synchronized **every** active version string across both Axil and Lesil (`axilc.axil`, `lesilc.axil`, `lesilpkg.axil`, `lesil_lsp.axil`, VS Code extension, `README.md`, `lesil-lang/README.md`, `verify_native.ps1`, `studio/index.html`, `studio/src/utils/seo.ts`, `specificationChapters.ts`, and every Studio page/component) to unified `v5.6.1`.
+- Fixed editor line-number/code vertical drift (pixel-locked 24px line-height + 14px padding overriding `prism-tomorrow.css`), fixed clipped status bar, replaced irregular preset chip rows with symmetric single-row `AXIL`/`LESIL` dropdown headers, and reset output tab to `stdout` when switching presets (`09_analytics.lesil` → `1204`, `10_material3_ui.lesil` → `10/42/90/35`).
+
 ## [5.6.0] — Dual-Language Studio (`Axil + Lesil` Side-by-Side), Scrollbar Fix, Material 3 UI Expansion & README Modernization
 - **Fixed Double Scrollbars in Studio**: Overrode Prism's `prism-tomorrow.css` `overflow: auto` / `margin` on the syntax-highlighted `<pre className="axil-editor-pre">` overlay in `studio/src/index.css` & `AxilEditor.tsx`, and added a sleek WCAG-compliant `.dark-scroller` (`scrollbar-color` + `scrollbar-width: thin` with WebKit fallback).
 - **Dual-Language Side-by-Side Studio (`Both` | `Axil` | `Lesil`)**: Added side-by-side editing and simultaneous **Run Both** execution in `DeveloperStudioPage.tsx`, plus a **Live Material 3 Interactive UI Preview** tab and **Lowered Axil IR** viewer for Lesil programs.

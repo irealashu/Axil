@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.6.1',
+      title: 'Unified v5.6.1 Versioning Across Axil & Lesil, Studio Editor Alignment Fix & Analytics Tab Fix',
+      items: [
+        'Synchronized every active version mention across both Axil and Lesil (compilers, lesilpkg.exe, lesil_lsp.exe, VS Code extension, README.md, lesil-lang/README.md, studio/index.html, seo.ts, specificationChapters.ts, and every Studio page/component) to unified v5.6.1.',
+        'Pixel-locked Studio editor line-height (24px), padding (14px), and font-size (13px) across gutter, active-line highlight, Prism overlay, and textarea, eliminating vertical drift and clipped status bars.',
+        'Replaced mismatched multi-row preset bars with symmetric single-row AXIL/LESIL preset dropdown toolbars and fixed output tab reset on preset switch so 09_analytics.lesil immediately displays 1204.'
+      ]
+    },
+    {
       version: '5.6.0',
       title: 'Dual-Language Studio (Axil + Lesil Side-by-Side), Double Scrollbar Fix, Material 3 UI Expansion & README Modernization',
       items: [

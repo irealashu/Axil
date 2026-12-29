@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v5.5.0
+# Native Zero-Python Verification Suite for Axil & Lesil v5.6.1
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
 $Axilc = Join-Path $Repo 'axil-lang\bin\axilc.exe'

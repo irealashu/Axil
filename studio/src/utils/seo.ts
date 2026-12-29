@@ -10,37 +10,37 @@ export interface PageSeoMeta {
 
 export const PAGE_SEO: Record<PageId, PageSeoMeta> = {
   home: {
-    title: 'Axil & Lesil v5.4.0 — Zero-Dependency Self-Hosting Systems & Application Compilers',
+    title: 'Axil & Lesil v5.6.1 — Zero-Dependency Self-Hosting Systems & Application Compilers',
     description:
       'Axil (bare-metal stream compiler, 68.6 KB) and Lesil (zero-GC application language, 26.6 KB lesilc.exe + 7.1 KB self-hosted lesilc.lesil) compile directly to Linux W^X ELF64, Windows PE32+, Android 14–16 .so & Java-free Dalvik DEX, and WASM.',
     breadcrumbName: 'Home',
     hashPath: ''
   },
   studio: {
-    title: 'Axil & Lesil Studio — Online Stream Compiler & ELF64 Inspector (v5.4.0)',
+    title: 'Axil & Lesil Studio — Online Dual-Language Compiler & Material 3 UI Preview (v5.6.1)',
     description:
       'Run Axil and Lesil-lowered stream pipelines in your browser with live stdout, strace, x86-64 disassembly, register inspection, ELF64 hex dumps, and shareable links.',
     breadcrumbName: 'Studio',
     hashPath: '#/studio'
   },
   docs: {
-    title: 'Axil & Lesil Documentation — v5.4.0 Specification, Examples & Operators',
+    title: 'Axil & Lesil Documentation — v5.6.1 Specification, Examples & Operators',
     description:
-      'Complete v4.3.0 documentation for Axil and Lesil: worked examples, formal 13-chapter specification (streams, W^X ELF64, 19-reg optimizer, Lesil region arenas, SoA table<T>, exhaustive match), and operator reference.',
+      'Complete v5.6.1 documentation for Axil and Lesil: worked examples, formal 13-chapter specification (streams, W^X ELF64, 256-bit AVX2 SoA, Material 3 UI, Lesil region arenas, exhaustive match), and operator reference.',
     breadcrumbName: 'Documentation',
     hashPath: '#/docs'
   },
   toolkit: {
-    title: 'Axil & Lesil Toolkit — v5.4.0 Zero-Python Compilers, Native APK & 107 Tests',
+    title: 'Axil & Lesil Toolkit — v5.6.1 Zero-Python Compilers, Native APK & Native Suite',
     description:
       'Download zero-Python axilc.exe (68.6 KB), lesilc.exe (26.6 KB), lesil_lsp.exe, axilfmt.exe, axillint.exe, and self-hosted lesilc.lesil (stage2 == stage3) with 105/105 automated tests.',
     breadcrumbName: 'Toolkit',
     hashPath: '#/toolkit'
   },
   'whats-new': {
-    title: 'Axil & Lesil Changelog — v5.4.0 through v1.0',
+    title: 'Axil & Lesil Changelog — v5.6.1 through v1.0',
     description:
-      'Complete release history for Axil and Lesil including v4.3.0 (full zero-Python Lesil, 10-module stdlib, self-hosted lesilc.lesil stage2 == stage3, 105/105 tests), v4.2.0, v4.1.0, and v4.0.0.',
+      'Complete release history for Axil and Lesil through v5.6.1 (100% zero-Python native compilers, Dual-Language Studio, Material 3 UI, 18 KB Android APKs, and stage2 == stage3 fixed points).',
     breadcrumbName: 'Changelog',
     hashPath: '#/whats-new'
   }
