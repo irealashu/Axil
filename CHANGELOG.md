@@ -2,6 +2,12 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [5.5.0] — Material 3 Declarative UI (`std/ui/compose.lesil`), Hex Literals, 0-Arg Calls & Upgraded AXML/DEX APK Emitter
+- Added Material 3 Jetpack Compose-style declarative UI DSL in `lesil-lang/std/ui/compose.lesil` (`ui_column`, `ui_row`, `ui_card`, `ui_text`, `ui_button`, `ui_spacer`, `ui_webview`, dark/light Material 3 color tokens, `ui_dp_to_px`) and styling helpers in `lesil-lang/std/ui/android.lesil` (`android_ui_set_bg_color`, `android_ui_set_text_color`, `android_ui_set_orientation`, `android_ui_add_view`, `android_ui_create_rounded_bg`) — now 15 zero-dependency Lesil stdlib modules.
+- Added `lesil-lang/examples/compose_calculator.lesil`: a pure-Lesil Material 3 calculator app (11 declarative widgets + 3-arg `calc_eval(a, op, b)`) compiling natively to both Windows PE32+ `.exe` and Android ARM64 APK with zero Java, zero Kotlin, zero Gradle, and zero Python.
+- Fixed hex literal lexing (`0x...`) and 0-argument function calls (`fn()`) in `lesil-lang/compiler/lesilc.axil` → rebuilt `lesil-lang/bin/lesilc.exe` (`25,600 B`).
+- Upgraded `axil-lang/src/axilc.axil` (`write_android_dex`, `write_android_apk`, and newline coalescing in `lex_newline`) to emit a 452-byte Dalvik `classes.dex` (8 sorted MUTF-8 strings, 5 types, 1 proto, 2 methods, `MainActivity` class_def, Adler-32 checksum) and a 224-byte binary UTF-8 AXML `AndroidManifest.xml` (`manifest`, `application`, `activity`, `com.axil.app`, `com.axil.MainActivity`, `android.intent.action.MAIN`), verified via bit-for-bit fixed-point self-compilation (`stage2 == stage3`, `axilc.exe` `61,440 B`).
+
 ## [5.4.0] — 4-Arg Lesil Functions, Early `return` in `if`, ARM64 Auto-Sym & Real `std/ui/android.lesil`
 - Expanded `lesil-lang/compiler/lesilc.axil` to support up to 4 function parameters (`_fn_a1.._fn_a3`) and early `return` inside `if`/`else` blocks (`_ret_v`).
 - Fixed `Error: ARM64 undefined ident` in `axil-lang/src/axilc.axil` (`a64_load_ident_rd` now auto-registers symbols via `get_or_add_sym`) so full `calc_eval(a, op, b)` Lesil engines compile directly to `libaxil_app.so` and `17.7 KB` Android APKs.

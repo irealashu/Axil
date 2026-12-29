@@ -34,7 +34,7 @@ export function Footer({ onNavigate }: FooterProps) {
             Axil &amp; Lesil
           </a>
           <span aria-hidden="true">·</span>
-          <span>v5.4.0</span>
+          <span>v5.5.0</span>
           <span aria-hidden="true">·</span>
           <span>
             &copy; 2026{' '}

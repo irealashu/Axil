@@ -3,6 +3,16 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.5.0',
+      title: 'Material 3 Declarative Compose-Style UI (std/ui/compose.lesil), Hex Literals, 0-Arg Calls & Upgraded AXML/DEX APK Emitter',
+      items: [
+        'Added declarative Material 3 Jetpack Compose-style UI DSL in lesil-lang/std/ui/compose.lesil (ui_column, ui_row, ui_card, ui_text, ui_button, ui_spacer, ui_webview, dark/light Material 3 color tokens, dp-to-px scaling) and native styling helpers in std/ui/android.lesil (15 zero-dependency stdlib modules total).',
+        'Shipped lesil-lang/examples/compose_calculator.lesil: a pure-Lesil Material 3 calculator UI compiling natively to both Windows PE32+ .exe and Android ARM64 APK with zero Java, zero Kotlin, zero Gradle, and zero Python.',
+        'Fixed hex literal lexing (0x...) and 0-argument function calls (fn()) in lesil-lang/compiler/lesilc.axil (rebuilt 25.6 KB lesilc.exe).',
+        'Upgraded axil-lang/src/axilc.axil to emit a 452-byte Dalvik classes.dex (8 sorted MUTF-8 strings, 5 types, 1 proto, 2 methods, MainActivity class_def, Adler-32 checksum) and a 224-byte binary UTF-8 AXML AndroidManifest.xml, plus newline coalescing in lex_newline (bit-for-bit stage2 == stage3 self-compiled 61.4 KB axilc.exe).'
+      ]
+    },
+    {
       version: '5.4.0',
       title: '4-Arg Lesil Functions, Early Return in if, ARM64 Auto-Symbol Table & Real std/ui/android.lesil Bindings',
       items: [

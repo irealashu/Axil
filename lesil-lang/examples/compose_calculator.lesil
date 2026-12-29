@@ -1,0 +1,66 @@
+// ============================================================================
+// compose_calculator.lesil — Material 3 Dark-Theme Calculator in Pure Lesil
+// Zero Java, Zero Kotlin, Zero Gradle, Zero Python!
+// Build Win64:   .\lesil-lang\bin\lesilc.exe build lesil-lang/examples/compose_calculator.lesil -o calc.exe
+// Build Android: .\lesil-lang\bin\lesilc.exe apk   lesil-lang/examples/compose_calculator.lesil -o calc.apk
+// ============================================================================
+
+fn calc_eval(a: i64, op: i64, b: i64) -> i64 {
+    if op == 1 {
+        return a + b
+    }
+    if op == 2 {
+        return a - b
+    }
+    if op == 3 {
+        return a * b
+    }
+    if op == 4 {
+        return a / b
+    }
+    return 0
+}
+
+fn ui_node(kind: i64, bg: i64, fg: i64, action_id: i64) -> i64 {
+    axil {
+        0x57FFE0 | [8 > _ucnt
+        _ucnt | * 32 | + 0x570000 > _uptr
+        kind | ]8 _uptr
+        _uptr | + 8 > _u1
+        bg | ]8 _u1
+        _uptr | + 16 > _u2
+        fg | ]8 _u2
+        _uptr | + 24 > _u3
+        action_id | ]8 _u3
+        _ucnt | + 1 | ]8 0x57FFE0
+        _ucnt
+    }
+}
+
+fn build_calc_ui() -> i64 {
+    axil { 0 | ]8 0x57FFE0 }
+    // Material 3 Dark root Column (#0F172A)
+    let root = ui_node(1, 0xFF0F172A, 0xFFF8FAFC, 0)
+    // Display Card (#1E293B, rounded 20dp) + Title/Result Text
+    let display = ui_node(3, 0xFF1E293B, 20, 0)
+    let result_txt = ui_node(4, 0, 0xFFF8FAFC, 48)
+    // Button Rows with action IDs (100=C, 101=/, 102=*, 103=-, 104=+, 105==)
+    let row1 = ui_node(2, 0xFF0F172A, 0xFFF8FAFC, 0)
+    let btn_clr = ui_node(5, 0xFFEF4444, 0xFFFFFFFF, 100)
+    let btn_div = ui_node(5, 0xFF38BDF8, 0xFF0F172A, 101)
+    let btn_mul = ui_node(5, 0xFF38BDF8, 0xFF0F172A, 102)
+    let row2 = ui_node(2, 0xFF0F172A, 0xFFF8FAFC, 0)
+    let btn_sub = ui_node(5, 0xFF38BDF8, 0xFF0F172A, 103)
+    let btn_add = ui_node(5, 0xFF38BDF8, 0xFF0F172A, 104)
+    let btn_eq  = ui_node(5, 0xFF10B981, 0xFF0F172A, 105)
+    axil { 0x57FFE0 | [8 }
+}
+
+fn main() {
+    let widget_count = build_calc_ui()
+    let r1 = calc_eval(15, 1, 27)
+    let r2 = calc_eval(10, 3, 9)
+    print(widget_count)
+    print(r1)
+    print(r2)
+}

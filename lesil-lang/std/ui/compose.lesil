@@ -1,0 +1,142 @@
+// Lesil Standard Library — std.ui.compose (Declarative Material 3 UI DSL for Android & Desktop)
+// Write Jetpack Compose-style UIs in pure Lesil with ZERO Java, ZERO Kotlin, and ZERO Gradle.
+// Compiles directly via lesilc.exe -> axilc.exe into native ARM64 .so + Android APK / Win64 .exe.
+
+struct Theme {
+    bg: i64
+    surface: i64
+    primary: i64
+    accent: i64
+    text_primary: i64
+    text_muted: i64
+    danger: i64
+}
+
+struct Style {
+    bg_color: i64
+    fg_color: i64
+    radius_dp: i64
+    pad_dp: i64
+    font_sp: i64
+    elevation_dp: i64
+}
+
+struct WidgetNode {
+    kind: i64
+    style_id: i64
+    width: i64
+    height: i64
+    action_id: i64
+}
+
+// ---- Material 3 Dark Palette (ARGB 0xAARRGGBB) ----
+fn theme_m3_dark_bg() -> i64 {
+    return 0xFF0F172A
+}
+
+fn theme_m3_dark_surface() -> i64 {
+    return 0xFF1E293B
+}
+
+fn theme_m3_dark_primary() -> i64 {
+    return 0xFF38BDF8
+}
+
+fn theme_m3_dark_accent() -> i64 {
+    return 0xFF10B981
+}
+
+fn theme_m3_dark_text() -> i64 {
+    return 0xFFF8FAFC
+}
+
+fn theme_m3_dark_muted() -> i64 {
+    return 0xFF94A3B8
+}
+
+fn theme_m3_dark_danger() -> i64 {
+    return 0xFFEF4444
+}
+
+// ---- Material 3 Light Palette (ARGB 0xAARRGGBB) ----
+fn theme_m3_light_bg() -> i64 {
+    return 0xFFEDF1F7
+}
+
+fn theme_m3_light_surface() -> i64 {
+    return 0xFFFFFFFF
+}
+
+fn theme_m3_light_primary() -> i64 {
+    return 0xFF0369A1
+}
+
+fn theme_m3_light_text() -> i64 {
+    return 0xFF16202E
+}
+
+// ---- Declarative Layout & Styling Helpers ----
+fn ui_dp_to_px(dp: i64, density_x100: i64) -> i64 {
+    axil {
+        dp | * density_x100 | / 100
+    }
+}
+
+fn ui_node_count_init() -> i64 {
+    axil {
+        0 | ]8 0x57FFE0
+        0
+    }
+}
+
+fn ui_push_widget(kind: i64, bg: i64, fg: i64, action_id: i64) -> i64 {
+    axil {
+        0x57FFE0 | [8 > _ucnt
+        _ucnt | * 32 | + 0x570000 > _uptr
+        kind | ]8 _uptr
+        _uptr | + 8 > _u1
+        bg | ]8 _u1
+        _uptr | + 16 > _u2
+        fg | ]8 _u2
+        _uptr | + 24 > _u3
+        action_id | ]8 _u3
+        _ucnt | + 1 | ]8 0x57FFE0
+        _ucnt
+    }
+}
+
+fn ui_widget_count() -> i64 {
+    axil {
+        0x57FFE0 | [8
+    }
+}
+
+// Declarative Compose-like constructors:
+//   kind 1 = Column, 2 = Row, 3 = Card, 4 = Text, 5 = Button, 6 = Spacer, 7 = WebView
+fn ui_column(bg: i64) -> i64 {
+    return ui_push_widget(1, bg, 0xFFF8FAFC, 0)
+}
+
+fn ui_row(bg: i64) -> i64 {
+    return ui_push_widget(2, bg, 0xFFF8FAFC, 0)
+}
+
+fn ui_card(bg: i64, radius_dp: i64) -> i64 {
+    return ui_push_widget(3, bg, radius_dp, 0)
+}
+
+fn ui_text(fg: i64, font_sp: i64) -> i64 {
+    return ui_push_widget(4, 0, fg, font_sp)
+}
+
+fn ui_button(bg: i64, fg: i64, action_id: i64) -> i64 {
+    return ui_push_widget(5, bg, fg, action_id)
+}
+
+fn ui_spacer(height_dp: i64) -> i64 {
+    return ui_push_widget(6, 0, height_dp, 0)
+}
+
+fn ui_webview(bg: i64) -> i64 {
+    return ui_push_widget(7, bg, 0, 0)
+}

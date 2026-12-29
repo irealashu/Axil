@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v5.2.0
+# Native Zero-Python Verification Suite for Axil & Lesil v5.5.0
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
 $Axilc = Join-Path $Repo 'axil-lang\bin\axilc.exe'
@@ -195,6 +195,29 @@ fn main() {
     $cOut = ((& $cExe | Out-String) -replace '\r\n', "`n").Trim()
     if ($cOut -ne "42`n90") { throw "calc_engine expected 42/90, got '$cOut'" }
     Pass "3-arg calc_eval(a,op,b) + early return: Win64 -> 42/90, Android ARM64 APK -> $((Get-Item $cApk).Length) B"
+
+    # 13. Material 3 Compose-style declarative UI (compose_calculator.lesil) on BOTH Win64 & Android APK (AXML + 452B DEX)
+    $ccSrc = Join-Path $Repo 'lesil-lang\examples\compose_calculator.lesil'
+    $ccExe = Join-Path $Tmp 'compose_calc.exe'
+    $ccApk = Join-Path $Tmp 'compose_calc.apk'
+    Push-Location $Repo
+    & $Lesilc build $ccSrc -o $ccExe
+    $ccBuildRc = $LASTEXITCODE
+    & $Lesilc apk $ccSrc -o $ccApk
+    $ccApkRc = $LASTEXITCODE
+    Pop-Location
+    if ($ccBuildRc -ne 0) { throw 'compose_calculator Win64 build failed' }
+    if ($ccApkRc -ne 0 -or -not (Test-Path $ccApk)) { throw 'compose_calculator Android APK build failed' }
+    $ccOut = ((& $ccExe | Out-String) -replace '\r\n', "`n").Trim()
+    if ($ccOut -ne "11`n42`n90") { throw "compose_calculator expected 11/42/90, got '$ccOut'" }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $z = [System.IO.Compression.ZipFile]::OpenRead($ccApk)
+    $manLen = $z.GetEntry('AndroidManifest.xml').Length
+    $dexLen = $z.GetEntry('classes.dex').Length
+    $soLen  = $z.GetEntry('lib/arm64-v8a/libaxil_app.so').Length
+    $z.Dispose()
+    if ($manLen -lt 224 -or $dexLen -lt 452 -or $soLen -lt 16384) { throw "Invalid APK entries: manifest=$manLen dex=$dexLen so=$soLen" }
+    Pass "Material 3 compose_calculator.lesil: Win64 -> 11/42/90, APK -> AXML ${manLen}B + DEX ${dexLen}B + ARM64 .so ${soLen}B"
 
     Write-Host "`nALL $Passed NATIVE ZERO-PYTHON CHECKS PASSED!" -ForegroundColor Cyan
 } finally {

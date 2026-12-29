@@ -1,5 +1,6 @@
-// Lesil Standard Library — std.ui.android (Native Android UI Bindings)
-// Mirrors axil-lang/lib/android_ui.axil (LinearLayout, TextView, EditText, Button, WebView, Logcat).
+// Lesil Standard Library — std.ui.android (Native Android UI & Styling Bindings)
+// Mirrors axil-lang/lib/android_ui.axil (LinearLayout, TextView, EditText, Button, WebView,
+// GradientDrawable rounded corners, setBackgroundColor, setTextColor, setPadding, Logcat).
 // Zero Java, zero Kotlin, zero Gradle — compiles via lesilc.exe + axilc.exe to ARM64 .so & APK.
 
 struct AndroidView {
@@ -43,6 +44,22 @@ fn android_ui_call_void(env: i64, obj: i64, mid: i64, arg: i64) -> i64 {
     }
 }
 
+fn android_ui_set_bg_color(env: i64, view: i64, mid: i64, argb: i64) -> i64 {
+    return android_ui_call_void(env, view, mid, argb)
+}
+
+fn android_ui_set_text_color(env: i64, view: i64, mid: i64, argb: i64) -> i64 {
+    return android_ui_call_void(env, view, mid, argb)
+}
+
+fn android_ui_set_orientation(env: i64, layout: i64, mid: i64, vertical: i64) -> i64 {
+    return android_ui_call_void(env, layout, mid, vertical)
+}
+
+fn android_ui_add_view(env: i64, parent: i64, mid: i64, child: i64) -> i64 {
+    return android_ui_call_void(env, parent, mid, child)
+}
+
 fn android_ui_create_layout(env: i64, activity: i64, name_ptr: i64, sig_ptr: i64) -> i64 {
     let cls = android_ui_find_class(env, name_ptr)
     let ctor = android_ui_get_method(env, cls, name_ptr, sig_ptr)
@@ -62,6 +79,12 @@ fn android_ui_create_button(env: i64, activity: i64, name_ptr: i64, sig_ptr: i64
 }
 
 fn android_ui_create_webview(env: i64, activity: i64, name_ptr: i64, sig_ptr: i64) -> i64 {
+    let cls = android_ui_find_class(env, name_ptr)
+    let ctor = android_ui_get_method(env, cls, name_ptr, sig_ptr)
+    return android_ui_new_object(env, cls, ctor, activity)
+}
+
+fn android_ui_create_rounded_bg(env: i64, activity: i64, name_ptr: i64, sig_ptr: i64) -> i64 {
     let cls = android_ui_find_class(env, name_ptr)
     let ctor = android_ui_get_method(env, cls, name_ptr, sig_ptr)
     return android_ui_new_object(env, cls, ctor, activity)

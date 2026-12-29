@@ -479,11 +479,17 @@
 ]
 
 ::lex_newline [
+  tok_cnt | ? [ > 0 : -> lex_nl_chk | -> lex_nl_emit ]
+  cur_pos | + 1 > cur_pos
+]
+::lex_nl_chk [
+  tok_cnt | - 1 | * 24 | + 0x560000 | [8 | ? [ == 1 : 0 | -> lex_nl_emit ]
+]
+::lex_nl_emit [
   1 > t_type
   0 > t_val
   0 > t_len
   -> add_tok
-  cur_pos | + 1 > cur_pos
 ]
 
 ::lex_string [
@@ -5684,81 +5690,73 @@
 ::dex_sub_a [ p_a | - 65521 > p_a ]
 ::dex_sub_b [ p_b | - 65521 > p_b ]
 
+::pkg_dex_str [
+  p_a | [8 > tmp2
+  tmp2 | -> pkg1
+  0 > k
+  k | @ [ < tmp2 :
+    p_a | + 8 | + k | [1 | -> pkg1
+    k | + 1 > k
+  ]
+  0 | -> pkg1
+]
+
+::pkg_axml_u8 [ p_a | [8 | -> pkg1 | -> pkg_dex_str ]
+
 ::write_android_dex [
-  # Pure-Axil Dalvik Executable (classes.dex, dex\n035\0) at 0x6B8000 (320 bytes, valid Adler-32 + class_defs + map_list)
+  # Pure-Axil Dalvik Executable (classes.dex, dex\n035\0) at 0x6B8000 (452B: 8 strings, 5 types, 1 proto, 2 methods, 1 class_def, Adler-32)
   0x6B8000 > pkg_ptr
-  # Magic: "dex\n035\0" (8B)
-  0x0A786564 | -> pkg4
-  0x00353330 | -> pkg4
-  # Checksum placeholder (4B) + SHA-1 placeholder (20B)
-  0 | -> pkg4
-  0 | -> pkg8
-  0 | -> pkg8
-  0 | -> pkg4
-  # file_size=320, header_size=112, endian_tag=0x12345678
-  320 | -> pkg4
-  112 | -> pkg4
-  0x12345678 | -> pkg4
-  # link_size=0, link_off=0, map_off=244
-  0 | -> pkg4
-  0 | -> pkg4
-  244 | -> pkg4
-  # string_ids: size=2, off=112; type_ids: size=2, off=120
-  2 | -> pkg4
-  112 | -> pkg4
-  2 | -> pkg4
-  120 | -> pkg4
-  # proto_ids: 0,0; field_ids: 0,0; method_ids: 0,0
-  0 | -> pkg8
-  0 | -> pkg8
-  0 | -> pkg8
-  # class_defs: size=1, off=128; data_size=160, data_off=160
-  1 | -> pkg4
-  128 | -> pkg4
-  160 | -> pkg4
-  160 | -> pkg4
-  # +112: string_ids[2] -> 160 ("Landroid/app/Activity;"), 186 ("Lcom/axil/MainActivity;")
-  160 | -> pkg4
-  186 | -> pkg4
-  # +120: type_ids[2] -> 0, 1
-  0 | -> pkg4
-  1 | -> pkg4
-  # +128: class_def[0] (32B): class_idx=1, access=1 (public), super=0, ifaces=0, src=-1, ann=0, data=0, static=0
-  1 | -> pkg4
-  1 | -> pkg4
-  0 | -> pkg4
-  0 | -> pkg4
-  -1 | -> pkg4
-  0 | -> pkg4
-  0 | -> pkg4
-  0 | -> pkg4
-  # +160: string_data[0]: len=22, "Landroid/app/Activity;\0" (24B + 2B pad = 26B -> 186)
-  22 | -> pkg1
-  0x646E614C | -> pkg4 ; 0x64696F72 | -> pkg4 ; 0x7070612F | -> pkg4 ; 0x7463412F | -> pkg4 ; 0x74697669 | -> pkg4 ; 0x003B79 | -> pkg2 ; 0 | -> pkg1
-  0 | -> pkg2
-  # +186: string_data[1]: len=23, "Lcom/axil/MainActivity;\0"
-  23 | -> pkg1
-  0x6D6F634C | -> pkg4 ; 0x6978612F | -> pkg4 ; 0x614D2F6C | -> pkg4 ; 0x63416E69 | -> pkg4 ; 0x69766974 | -> pkg4 ; 0x003B7974 | -> pkg4
-  # Pad to +244 (map_list: count=6, 6 * 12B = 72B -> 320B total)
-  0x6B80F4 | -> pkg_zero_to
-  6 | -> pkg4
-  # type 0x0000 (header): size=1, off=0
-  0x0000 | -> pkg4 | 1 | -> pkg4 | 0 | -> pkg4
-  # type 0x0001 (string_ids): size=2, off=112
-  0x0001 | -> pkg4 | 2 | -> pkg4 | 112 | -> pkg4
-  # type 0x0002 (type_ids): size=2, off=120
-  0x0002 | -> pkg4 | 2 | -> pkg4 | 120 | -> pkg4
-  # type 0x0006 (class_defs): size=1, off=128
-  0x0006 | -> pkg4 | 1 | -> pkg4 | 128 | -> pkg4
-  # type 0x2002 (string_data): size=2, off=160
-  0x2002 | -> pkg4 | 2 | -> pkg4 | 160 | -> pkg4
-  # type 0x1000 (map_list): size=1, off=244
-  0x1000 | -> pkg4 | 1 | -> pkg4 | 244 | -> pkg4
-  # Patch Adler-32 checksum at 0x6B8008
-  320 > tmp3
-  -> dex_adler32
-  tmp | ]4 0x6B8008
-  320 | ]8 0x69B100
+  0x6B81C4 | -> pkg_zero_to
+  0x003533300A786564 | ]8 0x6B8000
+  0x00000070000001C4 | ]8 0x6B8020
+  0x12345678 | ]4 0x6B8028
+  352 | ]4 0x6B8034
+  0x0000007000000008 | ]8 0x6B8038
+  0x0000009000000005 | ]8 0x6B8040
+  0x000000A400000001 | ]8 0x6B8048
+  0x000000B000000002 | ]8 0x6B8058
+  0x000000C000000001 | ]8 0x6B8060
+  0x000000E0000000E4 | ]8 0x6B8068
+  # +112: string_ids[8], +144: type_ids[5], +164: proto_ids[1], +176: method_ids[2], +192: class_defs[1]
+  0x000000E8000000E0 | ]8 0x6B8070
+  0x0000011500000100 | ]8 0x6B8078
+  0x000001420000012E | ]8 0x6B8080
+  0x0000015200000145 | ]8 0x6B8088
+  0x0000000200000001 | ]8 0x6B8090
+  0x0000000400000003 | ]8 0x6B8098
+  0x0000000500000005 | ]8 0x6B80A0
+  4 | ]4 0x6B80A8
+  2 | ]4 0x6B80B8
+  0x0000000100000002 | ]8 0x6B80C0
+  0xFFFFFFFF | ]4 0x6B80D0
+  # +224 (0xE0): string_data[8]
+  0x6B80E0 > pkg_ptr
+  "<init>" > p_a | -> pkg_dex_str
+  "Landroid/app/Activity;" > p_a | -> pkg_dex_str
+  "Landroid/os/Bundle;" > p_a | -> pkg_dex_str
+  "Lcom/axil/MainActivity;" > p_a | -> pkg_dex_str
+  "Ljava/lang/System;" > p_a | -> pkg_dex_str
+  "V" > p_a | -> pkg_dex_str
+  "loadLibrary" > p_a | -> pkg_dex_str
+  "onCreate" > p_a | -> pkg_dex_str
+  # +352 (0x160): map_list (8 items = 100B -> 452B total)
+  8 | ]4 0x6B8160
+  1 | ]4 0x6B8168
+  0x0000000800000001 | ]8 0x6B8170
+  112 | ]4 0x6B8178
+  0x0000000500000002 | ]8 0x6B817C
+  144 | ]4 0x6B8184
+  0x0000000100000003 | ]8 0x6B8188
+  164 | ]4 0x6B8190
+  0x0000000200000005 | ]8 0x6B8194
+  176 | ]4 0x6B819C
+  0x0000000100000006 | ]8 0x6B81A0
+  192 | ]4 0x6B81A8
+  0x0000000800002002 | ]8 0x6B81AC
+  224 | ]4 0x6B81B4
+  0x0000000100001000 | ]8 0x6B81B8
+  352 | ]4 0x6B81C0
+  452 > tmp3 | -> dex_adler32 | tmp | ]4 0x6B8008 | 452 | ]8 0x69B100
 ]
 
 ::zip_crc32 [
@@ -5860,12 +5858,14 @@
   pkg_len | ]8 0x69B108
   # 2) Build Dalvik classes.dex at 0x6B8000 (len=320 at 0x69B100)
   -> write_android_dex
-  # 3) Build minimal binary AndroidManifest.xml (AXML header, 16B) at 0x6B7800
+  # 3) Build binary AndroidManifest.xml (224B AXML: UTF-8 string pool + <manifest></manifest>) at 0x6B7800
   0x6B7800 > pkg_ptr
-  0x00080003 | -> pkg4
-  16 | -> pkg4
-  0x001C0001 | -> pkg4
-  8 | -> pkg4
+  0x000000E000080003 | -> pkg8 | 0x0000009C001C0001 | -> pkg8 | 6 | -> pkg8 | 0x0000003400000100 | -> pkg8 | 0 | -> pkg4
+  0x0000000B00000000 | -> pkg8 | 0x0000002400000019 | -> pkg8 | 0x0000004B00000033 | -> pkg8
+  "manifest" > p_a | -> pkg_axml_u8 | "application" > p_a | -> pkg_axml_u8 | "activity" > p_a | -> pkg_axml_u8
+  "com.axil.app" > p_a | -> pkg_axml_u8 | "com.axil.MainActivity" > p_a | -> pkg_axml_u8 | "android.intent.action.MAIN" > p_a | -> pkg_axml_u8
+  0x0000002400100102 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x00000000FFFFFFFF | -> pkg8 | 0x0000000000140014 | -> pkg8 | 0 | -> pkg4
+  0x0000001800100103 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x00000000FFFFFFFF | -> pkg8
   # 4) Pack ZIP/APK at 0x6C0000
   0x6C0000 > pkg_ptr
   # Entry 0: AndroidManifest.xml
@@ -5873,7 +5873,7 @@
   p_a | + 8 | ]8 0x69B110
   p_a | [8 | ]8 0x69B118
   0x6B7800 | ]8 0x69B120
-  16 | ]8 0x69B128
+  224 | ]8 0x69B128
   0x69B200 | ]8 0x69B130
   -> write_zip_entry
   # Entry 1: classes.dex
@@ -5918,7 +5918,8 @@
   -> write_android_dex
   -> open_custom_out
   k | ? [ < 0 : "Error: cannot open output file\n" | !$ | 0 ]
-  1 | $$ (k, 0x6B8000, 320, 0)
+  0x69B100 | [8 > tmp2
+  1 | $$ (k, 0x6B8000, tmp2, 0)
   3 | $$ (k, 0, 0, 0)
 ]
 

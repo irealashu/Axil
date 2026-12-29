@@ -487,7 +487,7 @@
 ]
 ::lex_num_step [
   0x500000 | + cur_pos | [1 > cur_ch
-  -> is_dig
+  -> is_alnum
   tmp | ? [ == 1 : -> lex_adv1 | 0 > loop_ok ]
 ]
 
@@ -1499,10 +1499,22 @@
 ]
 
 ::compile_direct_call [
-  # fn(a [, b [, c [, d]]]) -> [b > _fn_a1\n][c > _fn_a2\n][d > _fn_a3\n]a | -> fn
+  # fn() or fn(a [, b [, c [, d]]]) -> [b > _fn_a1\n][c > _fn_a2\n][d > _fn_a3\n]a | -> fn
   fn_ptr | ]8 0x628028
   fn_len | ]8 0x628030
   -> next_tok
+  -> peek_tok
+  t_kind | ? [ == 7 : -> call_emit_zero_args | -> call_emit_with_args ]
+]
+::call_emit_zero_args [
+  -> next_tok
+  "0 | -> " > p_a
+  -> emit_str
+  0x628028 | [8 > p_a
+  0x628030 | [8 > tmp2
+  -> emit_slice
+]
+::call_emit_with_args [
   -> next_tok
   t_ptr | ]8 0x628038
   t_len | ]8 0x628040
