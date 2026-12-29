@@ -176,7 +176,7 @@ export function AxilEditor({ value, onChange, onRun, placeholder }: AxilEditorPr
           <pre
             ref={preRef}
             aria-hidden="true"
-            className="language-axil pointer-events-none absolute inset-0 m-0 p-3.5 font-mono text-[13px] leading-[1.65rem] whitespace-pre overflow-hidden"
+            className="language-axil axil-editor-pre pointer-events-none absolute inset-0 m-0 p-3.5 font-mono text-[13px] leading-[1.65rem] whitespace-pre overflow-hidden"
             style={{ tabSize: 2 }}
             dangerouslySetInnerHTML={{
               __html: highlightedHtml + (value.endsWith('\n') ? '\n ' : '')
@@ -186,7 +186,7 @@ export function AxilEditor({ value, onChange, onRun, placeholder }: AxilEditorPr
           <textarea
             ref={textareaRef}
             value={value}
-            aria-label="Axil source code editor"
+            aria-label="Source code editor"
             onChange={(e) => {
               onChange(e.target.value);
               updateCursorPosition();
@@ -200,8 +200,8 @@ export function AxilEditor({ value, onChange, onRun, placeholder }: AxilEditorPr
             autoCapitalize="off"
             autoComplete="off"
             autoCorrect="off"
-            placeholder={placeholder || 'Type Axil stream expression...'}
-            className="absolute inset-0 m-0 p-3.5 w-full h-full resize-none font-mono text-[13px] leading-[1.65rem] whitespace-pre overflow-auto bg-transparent text-transparent caret-sky-400 focus:outline-none selection:bg-sky-400/25 selection:text-transparent placeholder:text-slate-500"
+            placeholder={placeholder || 'Type Axil or Lesil code...'}
+            className="dark-scroller absolute inset-0 m-0 p-3.5 w-full h-full resize-none font-mono text-[13px] leading-[1.65rem] whitespace-pre overflow-auto bg-transparent text-transparent caret-sky-400 focus:outline-none selection:bg-sky-400/25 selection:text-transparent placeholder:text-slate-500"
             style={{ tabSize: 2 }}
           />
         </div>

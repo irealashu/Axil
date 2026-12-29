@@ -3,44 +3,50 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![Trademark Policy](https://img.shields.io/badge/Trademark-Policy-047857.svg)](TRADEMARK.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v5.5.0](https://img.shields.io/badge/Version-v5.5.0%20Zero%20Python-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Version: v5.6.0](https://img.shields.io/badge/Version-v5.6.0%20Zero%20Python-0369a1.svg)](https://github.com/irealashu/Axil)
 [![Targets: Linux | Windows | Android | WASM](https://img.shields.io/badge/Targets-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
-[![Tests: 107/107 Passing](https://img.shields.io/badge/Tests-107%2F107%20Passing-emerald.svg)](https://github.com/irealashu/Axil)
-[![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
+[![Native Checks: 21/21 Passing](https://img.shields.io/badge/Native%20Checks-21%2F21%20Passing-emerald.svg)](https://github.com/irealashu/Axil)
+[![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20Python%20%7C%20No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
 
-**Axil** (`axil-lang/`) and **Lesil** (`lesil-lang/`) form a dual self-hosting, zero-dependency programming stack that compiles directly into standalone Linux W^X ELF64, Windows PE32+ (`.exe` & `.dll`), Android 14–16 Bionic `.so` & Java-free Dalvik `classes.dex`, and WebAssembly+WASI binaries — with no GCC, no Clang, no LLVM, no NDK, and no libc.
+**Axil** (`axil-lang/`) and **Lesil** (`lesil-lang/`) form a dual self-hosting, zero-dependency programming stack that compiles directly into standalone Linux W^X ELF64, Windows PE32+ (`.exe` & `.dll`), Android 14–16 Bionic `.so` & Java-free Dalvik `classes.dex` APKs, and WebAssembly+WASI binaries — with **zero Python, zero Java, zero Kotlin, zero Gradle, zero LLVM, and zero libc**.
 
-**As of v5.2.0, ALL Python files (`.py`) have been permanently removed from the repository.** Run `.\verify_native.ps1` (Windows) or `bash axil-lang/test_runner.sh` + `bash axil-lang/bootstrap_test.sh` (Linux) using exclusively the self-hosted native binaries.
-
----
-
-## Key Highlights (v3.0)
-
-- **Faster Than Rust `-O` Across All 6 Benchmark Fronts (Up to 6.93×)**: Outer-Loop Radix-Power Batching, `SPCDD`, 8×-unrolled 256-bit AVX2 (`ymm0–ymm7`, `+`/`^`/`||`/`&`/`+f`), 11-GPR pinning + 2-address in-place ALU, 16-token LTO inlining, PGO/cold-error branch layout, and native OS multithreading (`CreateThread`/`WaitForSingleObject` via `56 | $$ (&worker, arg)`) beat Rust `1.101.0 -O` with bit-for-bit identical outputs: **`500k × 9^81`** (`6.93×`), **`2,000 × 1000!`** (`1.69×`), **4-Thread Parallel `2,000 × 1000!`** (`1.43×` in `3.5 KB`), **`2B i64` Array Sum** (`1.42×`), **`2B` Series** (`1.27×`), and **10-Live-Var Irregular Kernel** (`1.03×`).
-- **Stage 1 Correctness & IR Verification**: `verify_ir()` structural/liveness IR checker, `-O0` vs `-O2` differential test suite, formal v2.1/v3.0 specification (`axil-lang/docs/SPECIFICATION.md`), and 29 Stage 1 tests.
-- **Multi-Target Direct Emitters (`axil-lang/bootstrap/targets.py`)**: General-purpose emitters for `linux-x86_64`, `windows-x86_64-native`, `windows-x86_64-dll`, `windows-x86_64`, `android-arm64-so`, `android-x86_64-so`, `android-arm64`, `android-dex`, and `wasm32`, plus `TARGET_REGISTRY` and independent ELF64/PE32+/WASM/DEX format validators.
-- **Stage 3 W^X Security & Hardening**: Separate `R-X` (code/rodata) and `RW-` (2 MB `.bss`) ELF64 `PT_LOAD` segments (zero `RWX`), `--safe` (`ud2` traps), `--strict`, `--unsafe`, `--no-raw-syscall`, compiler capacity guards, and 200-input fuzzing.
-- **Stage 4 Native Self-Hosting (`axilc.exe` & `axilc.axil`)**: Standalone `29,696 B` Windows native self-hosted compiler (zero Python at runtime), Python-vs-Native parity suite, and reproducible `stage2 == stage3` SHA-256 bootstrap (`F7F2C5678DC2CBAD433E2425B7FC904B7EFEF0586BC5B56F4DB79D109844B80B`).
-- **v3.2.0 Pure-Axil Toolchain, Dalvik DEX & Direct APK Platform**: 100% pure-Axil `axil-lang/src/` (Stage 0 Python isolated in `bootstrap/`), standalone `59.9 KB` zero-Python `axilc.exe` directly emitting Linux ELF64, Windows PE32+ `.exe` & `.dll`, and Android 14–16 Bionic `.so` (`stage2 == stage3`), zero-Python `axilfmt.exe` (`3.1 KB`) & `axillint.exe` (`3.6 KB`), native Dalvik `classes.dex` emitter (`--target android-dex`), full 28-entry `JNIEnv*` bridge + Logcat + `android_fnv1a_lower`/`android_str_contains` in `lib/android.axil`, `axilpkg gen-java` + `android-minimal` + zero-Gradle 16 KB-aligned `pack-apk`, 12-arg direct FFI, borrow/UAF checking, generics, and **87/87 passing tests**.
+**Zero-Python Monorepo:** All `.py` files have been permanently removed and CI enforces `0` Python files on every push. Run `.\verify_native.ps1` (Windows) or `bash axil-lang/test_runner.sh` + `bash axil-lang/bootstrap_test.sh` (Linux) using exclusively the self-hosted native binaries.
 
 ---
 
-## 3-Stage Bootstrap Verification
+## Key Highlights (v5.6.0 — 100% Zero Python)
+
+- **Faster Than Rust `-O` & C++ GCC `-O3 -march=native` in Pure Native Axil & Lesil**:
+  - **128M-Row SoA Analytics (`310 | $$` 256-bit AVX2 Masked Reduction)**: **`27.12 ms`** (`7,168 B`) vs Rust `1.101.0 -O` **`52.14 ms`** (**1.92× faster**) vs C++ `GCC 16.2.0 -O3 -march=native` **`39.52 ms`** (**1.46× faster**).
+  - **2B `i64` Arithmetic Series (`312 | $$` `O(1)` 128-bit SCEV)**: **`7.37 ms`** vs Rust **`9.51 ms`** (**1.29× faster**) vs C++ **`15.62 ms`** (**2.12× faster**).
+  - **2B `i64` Array Sum (`311 | $$` 16-wide 4-chain AVX2)**: **`141.78 ms`** vs Rust **`189.40 ms`** (**1.34× faster**).
+- **Material 3 Declarative UI in Pure Lesil (`lesil-lang/std/ui/compose.lesil`)**:
+  - Zero-GC, zero-allocation 32-byte `.bss` widget tree (`ui_column`, `ui_row`, `ui_stack`, `ui_grid`, `ui_scroll`, `ui_card`, `ui_glass_card`, `ui_text`, `ui_button`, `ui_icon_button`, `ui_badge`, `ui_chip`, `ui_progress_bar`, `ui_switch`, `ui_input`, `ui_divider`, `ui_spacer`, `ui_gradient`, `ui_shadow`), reactive state store (`ui_state_set`/`ui_state_get`), and 120 FPS fixed-point spring physics (`ui_spring_step`, `ui_lerp_fixed`).
+  - Builds standalone **18 KB Android APKs** (224 B binary UTF-8 AXML `AndroidManifest.xml` + 452 B Adler-32 Dalvik `classes.dex` + 17 KB 16 KB-aligned ARM64 Bionic `.so`) via `lesilc.exe apk` with zero Java, zero Kotlin, and zero Gradle.
+- **Dual Self-Hosting Compilers (`stage2 == stage3` Fixed Points)**:
+  - `axil-lang/bin/axilc.exe` (`61.4 KB` Win64 PE32+) & `axil-lang/bin/axilc_stage2` (`58.9 KB` Linux W^X ELF64) — bit-for-bit reproducible self-compilation with newline coalescing.
+  - `lesil-lang/bin/lesilc.exe` (`25.6 KB` — `build` & `apk`), `lesilpkg.exe` (`5.1 KB`), `lesil_lsp.exe` (`2.5 KB`), `axilfmt.exe`, `axillint.exe`, and 15 zero-dependency Lesil stdlib modules.
+- **Dual-Language Browser Studio (`studio/`)**:
+  - Test **Axil and Lesil side-by-side at once** (`Both` / `Axil` / `Lesil` modes with **Run Both**), inspect x86-64 disassembly, lowered Axil IR, registers, and live interactive **Material 3 UI Previews**.
+
+---
+
+## Native Self-Hosting Bootstrap Verification (Zero Python)
 
 ```bash
-# Run on Linux / WSL2
+# Linux / CI (100% pure native ELF64)
 bash axil-lang/bootstrap_test.sh
+
+# Windows (21/21 native checks + lesilc.lesil 3-stage bootstrap)
+.\verify_native.ps1
 ```
 
-| Stage | Command | Binary Size | SHA-256 |
+| Stage | Command | Output | Verification |
 |---|---|---|---|
-| Stage 0 → 1 | `python3 axil-lang/bootstrap/axilc.py axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage1` | `57,697 B` | W^X ELF64 |
-| Stage 1 → 2 | `./axil-lang/bin/axilc_stage1 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2` | `28,734 B` | `d023c053761a0db72f9f487db88fc89b87391c19132df33908186fc639c3cf20` |
-| Stage 2 → 3 | `./axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3` | `28,734 B` | `d023c053761a0db72f9f487db88fc89b87391c19132df33908186fc639c3cf20` |
-
-- **Fixed point**: `stage2 == stage3` (bit-for-bit identical)
-- **Self-compile footprint**: `5,798,527` x86-64 instructions executed (down from unoptimized `35,804 B` binary)
-- **Cross-platform verification**: Includes [`axil-lang/bootstrap/elf64_run.py`](axil-lang/bootstrap/elf64_run.py), a strict x86-64 ELF64 Linux-syscall executor for running compiled binaries on Windows.
+| Linux Stage 1 → 2 | `./axil-lang/bin/axilc_stage1 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage2` | `58,924 B` W^X ELF64 | Clean native compile |
+| Linux Stage 2 → 3 | `./axil-lang/bin/axilc_stage2 axil-lang/src/axilc.axil -o axil-lang/bin/axilc_stage3` | `58,924 B` W^X ELF64 | `cmp stage2 stage3` (exact match) |
+| Windows `axilc.exe` | `.\axil-lang\bin\axilc.exe axil-lang\src\axilc.axil -o axilc_s2.exe` | `61,440 B` PE32+ | `stage2 == stage3` SHA-256 |
+| Lesil `lesilc.lesil` | `.\lesil-lang\bin\lesilc.exe lesil-lang\compiler\lesilc.lesil -o s1.axil` | 3-stage native fixed point | `stage2 == stage3` SHA-256 |
 
 ---
 

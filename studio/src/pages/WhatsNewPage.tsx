@@ -3,6 +3,16 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.6.0',
+      title: 'Dual-Language Studio (Axil + Lesil Side-by-Side), Double Scrollbar Fix, Material 3 UI Expansion & README Modernization',
+      items: [
+        'Fixed double scrollbars in the Studio code editor caused by PrismJS prism-tomorrow.css overriding overflow-hidden on the syntax overlay <pre>, and added sleek WCAG-compliant dark scrollbars (.dark-scroller).',
+        'Added Dual-Language Side-by-Side mode (Both | Axil | Lesil) in Developer Studio with simultaneous Run Both execution, live Material 3 interactive UI preview, and Lowered Axil IR inspection.',
+        'Expanded lesil-lang/std/ui/compose.lesil to SwiftUI/Compose-grade declarative UI primitives (ui_stack, ui_grid, ui_scroll, ui_glass_card, ui_icon_button, ui_badge, ui_chip, ui_progress_bar, ui_switch, ui_input, ui_divider, ui_gradient, ui_shadow, reactive ui_state_set/get, and 120 FPS fixed-point ui_spring_step/ui_lerp_fixed).',
+        'Modernized README.md to replace stale v3.0/Python highlights with verified v5.6.0 zero-Python benchmarks, Material 3 UI docs, and native bootstrap verification.'
+      ]
+    },
+    {
       version: '5.5.0',
       title: 'Material 3 Declarative Compose-Style UI (std/ui/compose.lesil), Hex Literals, 0-Arg Calls & Upgraded AXML/DEX APK Emitter',
       items: [

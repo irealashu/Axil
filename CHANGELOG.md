@@ -2,6 +2,12 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [5.6.0] — Dual-Language Studio (`Axil + Lesil` Side-by-Side), Scrollbar Fix, Material 3 UI Expansion & README Modernization
+- **Fixed Double Scrollbars in Studio**: Overrode Prism's `prism-tomorrow.css` `overflow: auto` / `margin` on the syntax-highlighted `<pre className="axil-editor-pre">` overlay in `studio/src/index.css` & `AxilEditor.tsx`, and added a sleek WCAG-compliant `.dark-scroller` (`scrollbar-color` + `scrollbar-width: thin` with WebKit fallback).
+- **Dual-Language Side-by-Side Studio (`Both` | `Axil` | `Lesil`)**: Added side-by-side editing and simultaneous **Run Both** execution in `DeveloperStudioPage.tsx`, plus a **Live Material 3 Interactive UI Preview** tab and **Lowered Axil IR** viewer for Lesil programs.
+- **Expanded Lesil Material 3 UI Toolkit (`lesil-lang/std/ui/compose.lesil`)**: Added SwiftUI/Compose-grade declarative layouts (`ui_stack`, `ui_grid`, `ui_scroll`), rich Material 3 components (`ui_glass_card`, `ui_icon_button`, `ui_badge`, `ui_chip`, `ui_progress_bar`, `ui_switch`, `ui_input`, `ui_divider`, `ui_gradient`, `ui_shadow`), typography scale (`ui_font_*`), zero-allocation reactive state store (`ui_state_set`/`ui_state_get`), and 120 FPS fixed-point spring physics (`ui_spring_step`, `ui_lerp_fixed`).
+- **Modernized `README.md`**: Replaced stale `v3.0`/Python highlights and bootstrap tables with accurate `v5.6.0` zero-Python benchmarks, Material 3 UI docs, and native bootstrap commands.
+
 ## [5.5.0] — Material 3 Declarative UI (`std/ui/compose.lesil`), Hex Literals, 0-Arg Calls & Upgraded AXML/DEX APK Emitter
 - Added Material 3 Jetpack Compose-style declarative UI DSL in `lesil-lang/std/ui/compose.lesil` (`ui_column`, `ui_row`, `ui_card`, `ui_text`, `ui_button`, `ui_spacer`, `ui_webview`, dark/light Material 3 color tokens, `ui_dp_to_px`) and styling helpers in `lesil-lang/std/ui/android.lesil` (`android_ui_set_bg_color`, `android_ui_set_text_color`, `android_ui_set_orientation`, `android_ui_add_view`, `android_ui_create_rounded_bg`) — now 15 zero-dependency Lesil stdlib modules.
 - Added `lesil-lang/examples/compose_calculator.lesil`: a pure-Lesil Material 3 calculator app (11 declarative widgets + 3-arg `calc_eval(a, op, b)`) compiling natively to both Windows PE32+ `.exe` and Android ARM64 APK with zero Java, zero Kotlin, zero Gradle, and zero Python.

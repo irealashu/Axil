@@ -186,3 +186,39 @@ code[class*="language-"] {
   background: transparent !important;
   text-shadow: none !important;
 }
+
+/* Prevent Prism's default overflow:auto / margin on the editor overlay <pre> (fixes double scrollbars) */
+pre[class*="language-"].axil-editor-pre {
+  overflow: hidden !important;
+  margin: 0 !important;
+  scrollbar-width: none;
+}
+
+pre[class*="language-"].axil-editor-pre::-webkit-scrollbar {
+  display: none;
+}
+
+/* Sleek, WCAG-compliant dark scrollbar for code editors & output wells */
+.dark-scroller {
+  --scrollbar-thumb: #64748b;
+  --scrollbar-track: #0f1722;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+@supports not (scrollbar-color: auto) {
+  .dark-scroller {
+    scrollbar-width: auto;
+  }
+  .dark-scroller::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .dark-scroller::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  .dark-scroller::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}

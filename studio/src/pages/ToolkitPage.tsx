@@ -126,14 +126,14 @@ export function ToolkitPage({ onDownloadScript }: ToolkitPageProps) {
           <div><span className="text-sky-400">Axil Android .so :</span> ./axil-lang/bin/axilc.exe engine.axil --target android-arm64-so --android-pkg com.axil.Engine -o libengine.so</div>
           <div><span className="text-emerald-400">Lesil Native Win64:</span> ./lesil-lang/bin/lesilc.exe build app.lesil -o app.exe <span className="text-slate-400">(26,624 B compiler · zero Python)</span></div>
           <div><span className="text-emerald-400">Lesil Self-Host  :</span> lesilc.lesil → stage1 → stage2 → stage3 <span className="text-slate-400">(7,168 B · SHA256 stage2 == stage3)</span></div>
-          <div className="pt-1 text-emerald-300">Verified: Dual stage2 == stage3 byte-for-byte fixed points · v5.5.0 (0 Python files anywhere!)</div>
+          <div className="pt-1 text-emerald-300">Verified: Dual stage2 == stage3 byte-for-byte fixed points · v5.6.0 (0 Python files anywhere!)</div>
         </div>
       </div>
 
       {/* Layout & Flags */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="neu-raised rounded-2xl p-5 space-y-3">
-          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Monorepo Layout (v5.5.0 — Zero Python)</h2>
+          <h2 className="text-xs font-mono text-[#16202e] font-semibold">Monorepo Layout (v5.6.0 — Zero Python)</h2>
           <div className="neu-code-well rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed overflow-x-auto">
             <pre className="m-0">{`Axil/
 ├── studio/                   # Axil + Lesil Studio & Docs (Vite + React + TS)

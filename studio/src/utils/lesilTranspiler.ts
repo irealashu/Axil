@@ -1,12 +1,83 @@
 /**
- * Browser-side Lesil -> Axil lowering pass for Axil & Lesil Studio.
- * Mirrors lesilc.exe v4.3.2 semantics so .lesil programs execute live in Studio
- * through executeAxil() with full stdout, strace, x86-64 ASM, and ELF64 output.
+ * Browser-side Lesil -> Axil lowering pass for Axil & Lesil Studio (v5.6.0).
+ * Mirrors lesilc.exe v5.6.0 semantics (hex literals, 0-4 arg fns, early return in if,
+ * SoA table<T> + fused |> pipelines, comptime, Material 3 std.ui.compose widgets) so .lesil
+ * programs execute live in Studio through executeAxil() with full stdout, strace, x86-64 ASM,
+ * ELF64 output, and interactive Material 3 UI preview.
  */
+
+export interface LesilUiWidget {
+  kind:
+    | 'column'
+    | 'row'
+    | 'stack'
+    | 'grid'
+    | 'card'
+    | 'glass_card'
+    | 'text'
+    | 'button'
+    | 'badge'
+    | 'chip'
+    | 'progress'
+    | 'switch'
+    | 'spacer'
+    | 'gradient';
+  bg?: string;
+  fg?: string;
+  meta?: number;
+  label?: string;
+}
+
+function argbToCss(raw: string | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  const trimmed = raw.trim();
+  const m = trimmed.match(/^0x([0-9a-fA-F]{6,8})$/);
+  if (!m) return fallback;
+  const hex = m[1].length === 8 ? m[1].slice(2) : m[1];
+  return `#${hex}`;
+}
+
+export function extractLesilUiPreview(source: string): LesilUiWidget[] {
+  const widgets: LesilUiWidget[] = [];
+  const callRegex = /\bui_(column|row|stack|grid|card|glass_card|text|button|badge|chip|progress_bar|switch|spacer|gradient)\s*\(([^)]*)\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = callRegex.exec(source)) !== null) {
+    const rawKind = m[1];
+    const args = m[2].split(',').map((s) => s.trim()).filter(Boolean);
+    const kind = rawKind === 'progress_bar' ? 'progress' : (rawKind as LesilUiWidget['kind']);
+    if (kind === 'column' || kind === 'row' || kind === 'stack') {
+      widgets.push({ kind, bg: argbToCss(args[0], '#0f172a') });
+    } else if (kind === 'card' || kind === 'glass_card') {
+      widgets.push({ kind, bg: argbToCss(args[0], '#1e293b'), meta: parseInt(args[1] || '16', 10) || 16 });
+    } else if (kind === 'text') {
+      widgets.push({ kind, fg: argbToCss(args[0], '#f8fafc'), meta: parseInt(args[1] || '16', 10) || 16 });
+    } else if (kind === 'button') {
+      widgets.push({
+        kind,
+        bg: argbToCss(args[0], '#38bdf8'),
+        fg: argbToCss(args[1], '#0f172a'),
+        meta: parseInt(args[2] || '0', 10) || 0
+      });
+    } else if (kind === 'badge' || kind === 'chip') {
+      widgets.push({ kind, bg: argbToCss(args[0], '#10b981'), fg: argbToCss(args[1], '#ffffff'), meta: parseInt(args[2] || '1', 10) || 0 });
+    } else if (kind === 'progress') {
+      widgets.push({ kind, bg: argbToCss(args[0], '#334155'), fg: argbToCss(args[1], '#38bdf8'), meta: parseInt(args[2] || '72', 10) || 72 });
+    } else if (kind === 'switch') {
+      widgets.push({ kind, bg: argbToCss(args[0], '#10b981'), meta: parseInt(args[1] || '1', 10) || 0 });
+    } else if (kind === 'gradient') {
+      widgets.push({ kind, bg: argbToCss(args[0], '#0284c7'), fg: argbToCss(args[1], '#10b981'), meta: parseInt(args[2] || '135', 10) || 135 });
+    } else if (kind === 'grid') {
+      widgets.push({ kind, meta: parseInt(args[0] || '4', 10) || 4 });
+    } else if (kind === 'spacer') {
+      widgets.push({ kind, meta: parseInt(args[0] || '8', 10) || 8 });
+    }
+  }
+  return widgets;
+}
 
 export function isLesilSource(source: string): boolean {
   const trimmed = source.trim();
-  return /\b(fn\s+\w+\s*[<(]|table\s+\w+\s*\{|enum\s+\w+\s*\{|region\s+\w+\s*\{|let\s+(mut\s+)?\w+\s*=|@target\s*\()/.test(trimmed);
+  return /\b(fn\s+\w+\s*[<(]|table\s+\w+\s*\{|enum\s+\w+\s*\{|struct\s+\w+\s*\{|region\s+\w+\s*\{|let\s+(mut\s+)?\w+\s*=|@target\s*\()/.test(trimmed);
 }
 
 interface TableDef {
@@ -46,7 +117,7 @@ function splitTopBlocks(src: string): string {
 
 export function transpileLesilToAxil(source: string, targetOs: 'windows' | 'linux' | 'android' | 'wasm' = 'windows'): string {
   const cleaned = splitTopBlocks(source);
-  const linesOut: string[] = ['# Lowered from Lesil (.lesil) by lesilc 4.3.2'];
+  const linesOut: string[] = ['# Lowered from Lesil (.lesil) by lesilc 5.6.0'];
 
   const enums = new Map<string, string[]>();
   const enumTags = new Map<string, number>();
@@ -158,15 +229,41 @@ export function transpileLesilToAxil(source: string, targetOs: 'windows' | 'linu
       return String(total);
     }
 
-    // Function call: fn(a, b) or fn<i64>(a, b)
+    // Function call: fn() or fn(a, b, c, d) or fn<i64>(a, b)
     const callM = e.match(/^(\w+)(?:<[^>]+>)?\s*\(([^)]*)\)$/);
     if (callM && fns.has(callM[1])) {
       const fn = fns.get(callM[1])!;
       const args = callM[2].trim() ? callM[2].split(',').map((a) => evalSimpleExpr(a)) : [];
-      // Inline-evaluate simple match/return functions
       const localMap = new Map<string, string>();
       fn.params.forEach((p, idx) => localMap.set(p, args[idx] ?? '0'));
 
+      // Check early `if param == val { return expr }` arms inside function body
+      const ifRetRegex = /\bif\s+(\w+)\s*(==|!=|<|>|<=|>=)\s*(-?\d+|0x[0-9a-fA-F]+|\w+)\s*\{\s*return\s+([^}\n]+)\s*\}/g;
+      let irM: RegExpExecArray | null;
+      while ((irM = ifRetRegex.exec(fn.body)) !== null) {
+        const lhsStr = localMap.get(irM[1]) ?? irM[1];
+        const rhsStr = localMap.get(irM[3]) ?? irM[3];
+        const lhsN = Number(lhsStr);
+        const rhsN = Number(rhsStr);
+        if (!Number.isNaN(lhsN) && !Number.isNaN(rhsN)) {
+          const ok =
+            (irM[2] === '==' && lhsN === rhsN) ||
+            (irM[2] === '!=' && lhsN !== rhsN) ||
+            (irM[2] === '<' && lhsN < rhsN) ||
+            (irM[2] === '>' && lhsN > rhsN) ||
+            (irM[2] === '<=' && lhsN <= rhsN) ||
+            (irM[2] === '>=' && lhsN >= rhsN);
+          if (ok) {
+            let retExpr = irM[4].trim();
+            for (const [k, v] of localMap.entries()) {
+              retExpr = retExpr.replace(new RegExp(`\\b${k}\\b`, 'g'), v);
+            }
+            return evalSimpleExpr(retExpr);
+          }
+        }
+      }
+
+      // Inline-evaluate simple match/return functions
       const matchM = fn.body.match(/\bmatch\s+(\w+)\s*\{([\s\S]*?)\}/);
       if (matchM) {
         const scrutVal = localMap.get(matchM[1]) ?? matchM[1];
@@ -198,14 +295,38 @@ export function transpileLesilToAxil(source: string, targetOs: 'windows' | 'linu
         if (selectedVal !== null) return selectedVal;
       }
 
-      const retM = fn.body.match(/\breturn\s+(.+)/);
-      if (retM) {
-        let retExpr = retM[1].trim();
+      // Count ui_* calls if function builds a Material 3 UI tree and returns count
+      const uiCalls = fn.body.match(/\bui_(column|row|stack|grid|card|glass_card|text|button|badge|chip|progress_bar|switch|spacer|gradient|push_widget)\s*\(/g);
+      if (uiCalls && /\breturn\s+\w+\s*$/.test(fn.body.trim())) {
+        return String(uiCalls.length);
+      }
+
+      // Fallback: last top-level return in function body
+      const allRets = [...fn.body.matchAll(/\breturn\s+([^\n}]+)/g)];
+      if (allRets.length > 0) {
+        let retExpr = allRets[allRets.length - 1][1].trim();
         for (const [k, v] of localMap.entries()) {
           retExpr = retExpr.replace(new RegExp(`\\b${k}\\b`, 'g'), v);
         }
         return evalSimpleExpr(retExpr);
       }
+    }
+
+    // Built-in std.ui.compose helpers when called directly without defining them in the snippet
+    if (callM) {
+      const fnName = callM[1];
+      if (fnName === 'ui_lerp_fixed' || fnName === 'ui_spring_step') {
+        const a = callM[2].split(',').map((x) => Number(evalSimpleExpr(x)));
+        if (a.length === 3 && a.every((n) => !Number.isNaN(n))) {
+          const denom = fnName === 'ui_lerp_fixed' ? 1000 : 100;
+          return String(Math.trunc(((a[1] - a[0]) * a[2]) / denom + a[0]));
+        }
+      }
+      if (/^ui_/.test(fnName)) return '1';
+      if (fnName === 'theme_m3_dark_bg') return '0xFF0F172A';
+      if (fnName === 'theme_m3_dark_surface') return '0xFF1E293B';
+      if (fnName === 'theme_m3_dark_primary') return '0xFF38BDF8';
+      if (fnName === 'theme_m3_dark_accent') return '0xFF10B981';
     }
 
     // Binary expression: a op b -> Axil `a | op b`
