@@ -1,10 +1,11 @@
 {
-  "schema_version": "10.4.0",
+  "schema_version": "10.5.0",
   "languages": ["axil", "lesil"],
   "zero_python": true,
   "binaries": {
     "axilc": "axil-lang/bin/axilc.exe",
     "axilc_linux": "axil-lang/bin/axilc_stage2",
+    "axilsign": "axil-lang/bin/axilsign.exe",
     "lesilc": "lesil-lang/bin/lesilc.exe",
     "lesilpkg": "lesil-lang/bin/lesilpkg.exe",
     "lesil_lsp": "lesil-lang/bin/lesil_lsp.exe"
@@ -21,6 +22,7 @@
     "--android-pkg <com.example.app>",
     "--label <App Name>",
     "--icon <path/to/icon.png>",
+    "--shrink",
     "--perm-internet"
   ],
   "lesil_syntax": {

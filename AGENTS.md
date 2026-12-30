@@ -1,4 +1,4 @@
-# AGENTS.md — AI Agent Guide for Axil & Lesil (v10.4.0)
+# AGENTS.md — AI Agent Guide for Axil & Lesil (v10.5.0)
 
 > **STRICT ZERO-PYTHON RULE:** This monorepo contains **0 `.py` files**. Never create Python scripts or invoke `python`/`python3`. Use exclusively the self-hosted native binaries (`axilc.exe`, `lesilc.exe`, `lesilpkg.exe`) and PowerShell/Bash.
 
@@ -11,11 +11,14 @@
 # Run built-in @test functions
 .\lesil-lang\bin\lesilpkg.exe test app.lesil
 
-# Build native Windows executable (.exe)
-.\lesil-lang\bin\lesilpkg.exe build app.lesil -o app.exe
+# Build native Windows executable (.exe; add --shrink for Native R8 tree-shaking)
+.\lesil-lang\bin\lesilpkg.exe build app.lesil -o app.exe [--shrink]
 
-# Build standalone Android APK (zero Java, zero Kotlin, zero Gradle, zero aapt2)
+# Build & auto-sign standalone Android APK (APK v2 ECDSA P-256, 4B arsc + 16KB .so, R8 shrunk; zero Java/Gradle/aapt2/apksigner)
 .\lesil-lang\bin\lesilpkg.exe apk app.lesil --android-pkg com.example.app --label "My App" --icon icon.png -o app.apk
+
+# Sign any APK standalone with pure-Axil APK Signature Scheme v2
+.\lesil-lang\bin\lesilpkg.exe sign app.apk [signed.apk]
 
 # Scaffold a new project (templates: cli | android | mixed)
 .\lesil-lang\bin\lesilpkg.exe new my_app --template android
@@ -30,7 +33,7 @@
 .\axil-lang\bin\axilc.exe prog.axil --target android-arm64-so --android-pkg com.example.MainActivity -o libapp.so
 .\axil-lang\bin\axilc.exe prog.axil --target android-apk --android-pkg com.example.app --label "My App" --icon icon.png -o app.apk
 
-# Run full 46-check native verification suite
+# Run full 50-check native verification suite
 .\verify_native.ps1
 ```
 
@@ -46,9 +49,9 @@
 - **`studio/`** — Dual-Language Browser Studio (Vite + React + TypeScript).
 - **Machine-readable grammar & error codes:** `docs/grammar.json`.
 
-## 3. Modern v10.4.0 Idioms (Do vs. Don't)
+## 3. Modern v10.5.0 Idioms (Do vs. Don't)
 
-| Goal | DO (Modern v10.4.0) | DON'T (Obsolete / Broken) |
+| Goal | DO (Modern v10.5.0) | DON'T (Obsolete / Broken) |
 |---|---|---|
 | Reactive app state | `@derive(State) struct App { count: i64 }` → `App_set_count(v)`, `App_get_count()`, `App_dirty()` | Hardcoded `.bss` offsets like `0x57FFE0` |
 | Mixed Lesil + Axil | `import core from "core.axil"` in `.lesil` | Manually concatenating `.axil` files |

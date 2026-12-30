@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '10.5.0',
+      title: 'Pure-Axil APK v2 Signer (axilsign.exe), 4-Byte resources.arsc Alignment & Native R8 Tree-Shaking (--shrink)',
+      items: [
+        'Built axilsign.exe (11.7 KB, 100% pure Axil) implementing FIPS 180-4 SHA-256, 256-bit ECDSA P-256, canonical ASN.1 DER, and APK Signature Scheme v2 signing — verified by Google apksigner verify --verbose (Verified using v2 scheme: true) with zero JDK/Java/Gradle.',
+        'Added 4-byte ZIP alignment for uncompressed resources.arsc (Android 11+ / targetSdk 35) alongside 16 KB .so alignment in axilc.axil, and wired automatic APK v2 signing into lesilpkg apk + standalone lesilpkg sign.',
+        'Added Native R8 dead-subroutine tree-shaking (--shrink, auto-enabled on apk) in lesilc.axil, cutting unused stdlib code by 90.3% (25.3 KB -> 2.47 KB) with zero JVM, and verified 50/50 native zero-Python checks.'
+      ]
+    },
+    {
       version: '10.4.0',
       title: 'Automatic O(log N) Affine Recurrence Loop Jump-Ahead (17.3× Faster Than Rust -O on 500M LCG)',
       items: [

@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v10.4.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v10.5.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -572,7 +572,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v10.4.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v10.5.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _rv_0\n0 > _rd_0\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
@@ -582,6 +582,8 @@
 
 ::compile_all [
   -> emit_header
+  0 | ]8 0x62AFF8
+  0x6280B8 | [8 | ? [ == 1 : -> r8_scan_calls | 0 ]
   0 > tok_pos
   0 > reg_depth
   0 > rptr_cnt
@@ -1083,7 +1085,179 @@
   0x628098 | [8 > tmp | -> emit_u64
 ]
 
+::r8_scan_calls [
+  # Native R8 dead-subroutine tree-shaker: collect FNV-1a hashes of all called identifiers into 0x62B000
+  0 > k
+  k | @ [ < tok_cnt :
+    k | -> load_tok
+    t_kind | ? [ == 1 : -> r8_chk_ident | 0 ]
+    t_kind | ? [ == 17 : -> r8_scan_axil_blk | 0 ]
+    k | + 1 > k
+  ]
+]
+::r8_chk_ident [
+  k | + 1 | ? [ < tok_cnt : -> r8_chk_next | 0 ]
+]
+::r8_chk_next [
+  k | + 1 | * 24 | + 0x700000 | [8 > tmp3
+  0 > match_ok
+  tmp3 | ? [ == 6 : 1 > match_ok | 0 ]
+  tmp3 | ? [ == 16 : 1 > match_ok | 0 ]
+  match_ok | ? [ == 1 : -> r8_chk_not_fndef | 0 ]
+]
+::r8_chk_not_fndef [
+  1 > match_ok
+  k | ? [ > 0 : -> r8_chk_prev_fn | 0 ]
+  match_ok | ? [ == 1 : -> r8_hash_and_rec | 0 ]
+]
+::r8_chk_prev_fn [
+  k | - 1 | * 24 | + 0x700000 > e_addr
+  e_addr | [8 | ? [ == 1 : -> r8_chk_prev_fn2 | 0 ]
+]
+::r8_chk_prev_fn2 [
+  e_addr | + 16 | [8 | ? [ == 2 : -> r8_chk_prev_fn3 | 0 ]
+]
+::r8_chk_prev_fn3 [
+  e_addr | + 8 | [8 > p_a
+  p_a | [1 | ? [ == 102 : -> r8_chk_prev_fn4 | 0 ]
+]
+::r8_chk_prev_fn4 [
+  p_a | + 1 | [1 | ? [ == 110 : 0 > match_ok | 0 ]
+]
+::r8_hash_and_rec [
+  k | -> load_tok
+  t_ptr > p_a
+  t_len > tmp2
+  -> hash_slice_fnv
+  -> r8_record_hash
+]
+::r8_record_hash [
+  0x62AFF8 | [8 > tmp3
+  tmp3 | ? [ < 1024 : -> r8_store_hash | 0 ]
+]
+::r8_store_hash [
+  tmp3 | * 8 | + 0x62B000 > e_addr
+  tmp | ]8 e_addr
+  tmp3 | + 1 | ]8 0x62AFF8
+]
+::r8_scan_axil_blk [
+  # Scan raw inline axil { ... } block for `-> ident` targets so they are never tree-shaken
+  t_ptr | ]8 0x6280D8
+  t_len | ]8 0x6280E0
+  0 | ]8 0x6280D0
+  t_len > b_b
+  0x6280D0 | [8 | @ [ < b_b :
+    0x6280D0 | [8 > tmp3
+    0x6280D8 | [8 | + tmp3 | [1 > b_a
+    b_a | ? [ == 45 : -> r8_axil_arrow | 0 ]
+    0x6280D0 | [8 | + 1 | ]8 0x6280D0
+    0x6280E0 | [8 > b_b
+    0x6280D0 | [8
+  ]
+]
+::r8_axil_arrow [
+  0x6280D0 | [8 | + 1 > tmp3
+  0x6280E0 | [8 > b_b
+  tmp3 | ? [ < b_b : -> r8_axil_arrow2 | 0 ]
+]
+::r8_axil_arrow2 [
+  0x6280D8 | [8 | + tmp3 | [1 | ? [ == 62 : -> r8_axil_grab_id | 0 ]
+]
+::r8_axil_grab_id [
+  tmp3 | + 1 | ]8 0x6280D0
+  # Skip spaces/tabs
+  1 > tmp
+  tmp | @ [ == 1 :
+    0x6280E0 | [8 > b_b
+    0x6280D0 | [8 | ? [ < b_b : -> r8_axil_ws | 0 > tmp ]
+    tmp
+  ]
+  0x6280D0 | [8 > tmp3
+  0x6280D8 | [8 | + tmp3 > p_a
+  tmp3 | ]8 0x6280E8
+  1 > tmp
+  tmp | @ [ == 1 :
+    0x6280E0 | [8 > b_b
+    0x6280D0 | [8 | ? [ < b_b : -> r8_axil_idch | 0 > tmp ]
+    tmp
+  ]
+  0x6280E8 | [8 > b_b
+  0x6280D0 | [8 | - b_b > tmp2
+  tmp2 | ? [ > 0 : -> r8_axil_rec | 0 ]
+]
+::r8_axil_ws [
+  0x6280D0 | [8 > tmp3
+  0x6280D8 | [8 | + tmp3 | [1 > b_a
+  0 > tmp
+  b_a | ? [ == 32 : 1 > tmp | 0 ]
+  b_a | ? [ == 9  : 1 > tmp | 0 ]
+  tmp | ? [ == 1 : -> r8_axil_inc_d0 | 0 ]
+]
+::r8_axil_inc_d0 [ 0x6280D0 | [8 | + 1 | ]8 0x6280D0 ]
+::r8_axil_idch [
+  0x6280D0 | [8 > tmp3
+  0x6280D8 | [8 | + tmp3 | [1 > cur_ch
+  -> is_alnum
+  tmp | ? [ == 1 : -> r8_axil_inc_d0 | 0 ]
+]
+::r8_axil_rec [
+  -> hash_slice_fnv
+  -> r8_record_hash
+]
+
+::chk_is_jni_prefix [
+  # Sets match_ok = 1 if fn_ptr starts with "jni_" (len >= 4)
+  fn_len | ? [ >= 4 : -> chk_jp1 | 0 ]
+]
+::chk_jp1 [ fn_ptr | [1 | ? [ == 106 : -> chk_jp2 | 0 ] ]
+::chk_jp2 [ fn_ptr | + 1 | [1 | ? [ == 110 : -> chk_jp3 | 0 ] ]
+::chk_jp3 [ fn_ptr | + 2 | [1 | ? [ == 105 : -> chk_jp4 | 0 ] ]
+::chk_jp4 [ fn_ptr | + 3 | [1 | ? [ == 95  : 1 > match_ok | 0 ] ]
+
+::r8_is_fn_live [
+  1 > match_ok
+  0x6280B8 | [8 | ? [ == 1 : -> r8_chk_live_real | 0 ]
+]
+::r8_chk_live_real [
+  build_mode | ? [ == 3 : 1 > match_ok | -> r8_chk_live_tbl ]
+]
+::r8_chk_live_tbl [
+  -> chk_is_jni_native
+  match_ok | ? [ == 0 : -> chk_is_jni_prefix | 0 ]
+  match_ok | ? [ == 0 : -> r8_lookup_hash | 0 ]
+]
+::r8_lookup_hash [
+  fn_ptr > p_a
+  fn_len > tmp2
+  -> hash_slice_fnv
+  0x62AFF8 | [8 > tmp3
+  0 > j
+  j | @ [ < tmp3 :
+    j | * 8 | + 0x62B000 | [8 | ? [ == tmp : 1 > match_ok | 0 ]
+    j | + 1 > j
+  ]
+]
+::r8_skip_sub_body [
+  -> next_tok
+  1 > d_cnt
+  d_cnt | @ [ > 0 :
+    -> next_tok
+    t_kind | ? [
+      4  : d_cnt | + 1 > d_cnt
+      5  : d_cnt | - 1 > d_cnt
+      99 : 0 > d_cnt
+      _  : 0
+    ]
+    d_cnt
+  ]
+]
+
 ::compile_sub_body [
+  -> r8_is_fn_live
+  match_ok | ? [ == 0 : -> r8_skip_sub_body | -> compile_sub_body_emit ]
+]
+
+::compile_sub_body_emit [
   0x628098 | [8 | + 1 | ]8 0x628098
   0 | ]8 0x628070
   0 | ]8 0x628078
@@ -2161,7 +2335,7 @@
   p_a | + 2 | [1 | ? [ == 107 : -> mark_apk_mode | -> set_in_path ]
 ]
 ::mark_build_mode [ 1 > build_mode | k | + 1 > k ]
-::mark_apk_mode   [ 1 > build_mode | 3 > tgt_os | k | + 1 > k ]
+::mark_apk_mode   [ 1 > build_mode | 3 > tgt_os | 1 | ]8 0x6280B8 | k | + 1 > k ]
 ::set_in_path [
   in_path | ? [ == 0 : p_a > in_path | 0 ]
   k | + 1 > k
@@ -2179,15 +2353,20 @@
   k | + 2 > k
 ]
 ::flag_long [
-  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105), --json (j=106)
+  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105), --json (j=106), --shrink (s=115)
   p_a | + 2 | [1 | ? [
     116 : -> flag_target
     97  : -> flag_apkg
     108 : -> flag_label
     105 : -> flag_icon
     106 : -> flag_json
+    115 : -> flag_shrink
     _   : k | + 1 > k
   ]
+]
+::flag_shrink [
+  1 | ]8 0x6280B8
+  k | + 1 > k
 ]
 ::flag_json [
   1 | ]8 0x6280B0
@@ -2323,13 +2502,13 @@
   3 | $$ (k, 0, 0, 0)
 ]
 ::run_check_txt  [ "OK: lesilc check passed (0 errors)\n" | $ ]
-::run_check_json [ "{\"ok\":true,\"version\":\"10.4.0\",\"cached\":false,\"errors\":[]}\n" | $ ]
+::run_check_json [ "{\"ok\":true,\"version\":\"10.5.0\",\"cached\":false,\"errors\":[]}\n" | $ ]
 ::run_check_hit  [
   0x6280B0 | [8 | ? [ == 1 : -> run_check_hit_json | -> run_check_hit_txt ]
   60 | $$ (0, 0, 0, 0)
 ]
 ::run_check_hit_txt  [ "OK: lesilc check passed (cached, 0 errors)\n" | $ ]
-::run_check_hit_json [ "{\"ok\":true,\"version\":\"10.4.0\",\"cached\":true,\"errors\":[]}\n" | $ ]
+::run_check_hit_json [ "{\"ok\":true,\"version\":\"10.5.0\",\"cached\":true,\"errors\":[]}\n" | $ ]
 ::try_check_cache [
   # If build_mode == 2 (check), compare source hash against .lesil_check.cache for O(1) incremental skip!
   257 | $$ (-100, ".lesil_check.cache", 0, 0) > k

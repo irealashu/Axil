@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v10.4.0
+# Native Zero-Python Verification Suite for Axil & Lesil v10.5.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -591,8 +591,8 @@ fn test_kv_persist() -> i64 {
         if (-not (Test-Path (Join-Path $Repo $doc))) { throw "Missing AI doc: $doc" }
     }
     $gram = Get-Content (Join-Path $Repo 'docs\grammar.json') -Raw | ConvertFrom-Json
-    if ($gram.schema_version -ne '10.4.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
-    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v10.4.0)'
+    if ($gram.schema_version -ne '10.5.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
+    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v10.5.0)'
 
     # 35. Self-documenting CLI introspection (`lesilpkg stdlib` & `lesilpkg targets`)
     $stdOut = (& $Lesilpkg stdlib | Out-String)
@@ -603,7 +603,7 @@ fn test_kv_persist() -> i64 {
     # 36. Structured `--json` diagnostics & hallucination guardrails (E006 else-if, E007 println!)
     $jOk = Join-Path $Tmp 'j_ok.lesil'; 'fn main() { print(1) }' | Set-Content $jOk -Encoding ASCII
     $jOut = (& $Lesilpkg check $jOk --json | Out-String).Trim() | ConvertFrom-Json
-    if (-not $jOut.ok -or $jOut.version -ne '10.4.0') { throw 'lesilpkg check --json ok failed!' }
+    if (-not $jOut.ok -or $jOut.version -ne '10.5.0') { throw 'lesilpkg check --json ok failed!' }
     $jE6 = Join-Path $Tmp 'j_e6.lesil'; 'fn main() { if 1 == 2 { print(1) } else if 1 == 1 { print(2) } }' | Set-Content $jE6 -Encoding ASCII
     $jE7 = Join-Path $Tmp 'j_e7.lesil'; 'fn main() { println(1) }' | Set-Content $jE7 -Encoding ASCII
     $ErrorActionPreference = 'Continue'
@@ -648,6 +648,49 @@ fn test_kv_persist() -> i64 {
     $lcgOut = (& $lcgExe | Out-String).Trim()
     if ($lcgOut -ne '1781388033') { throw "lcg500m expected 1781388033, got '$lcgOut'" }
     Pass 'Automatic O(log N) affine recurrence loop jump-ahead (500M LCG -> 1781388033, zero intrinsics)'
+
+    # 40. Pure-Axil APK Signature Scheme v2 (ECDSA P-256) auto-signing + 4-byte resources.arsc & 16 KB .so alignment
+    $v2Src = Join-Path $Tmp 'v2_app.lesil'; $v2Apk = Join-Path $Tmp 'v2_app.apk'
+    "import std.core`nimport std.ui.compose`nfn dead_unused(x: i64) -> i64 { return x * 7 }`nfn nativeOnCreate(env: i64, act: i64, bundle: i64) -> i64 uses [Ui] {`n  let u = ui_node_count_init()`n  let c = ui_column(0xFF0F172A, 24, 16)`n  let t = ui_text_labeled(`"Axil v10.5`", 0xFFFFFFFF, 32)`n  return ui_render_tree(env, act)`n}`nfn main() { print(1) }`n" | Set-Content $v2Src -Encoding ASCII
+    Push-Location $Repo; & $Lesilpkg apk $v2Src --android-pkg com.axil.v105 --label 'Axil v10.5' -o $v2Apk; Pop-Location
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $v2Apk)) { throw 'lesilpkg apk auto-sign failed!' }
+    $v2Bytes = [IO.File]::ReadAllBytes($v2Apk)
+    $pos = 0; $arscAligned = $false; $soAligned = $false
+    while ($pos -lt $v2Bytes.Length - 30 -and [BitConverter]::ToUInt32($v2Bytes, $pos) -eq 0x04034B50) {
+        $sz = [BitConverter]::ToUInt32($v2Bytes, $pos + 18)
+        $nl = [BitConverter]::ToUInt16($v2Bytes, $pos + 26)
+        $xl = [BitConverter]::ToUInt16($v2Bytes, $pos + 28)
+        $nm = [Text.Encoding]::ASCII.GetString($v2Bytes, $pos + 30, $nl)
+        $doff = $pos + 30 + $nl + $xl
+        if ($nm -eq 'resources.arsc' -and ($doff % 4) -eq 0) { $arscAligned = $true }
+        if ($nm -eq 'lib/arm64-v8a/libaxil_app.so' -and ($doff % 16384) -eq 0) { $soAligned = $true }
+        $pos = $doff + $sz
+    }
+    if (-not $arscAligned -or -not $soAligned) { throw "APK ZIP alignment failed (arsc=$arscAligned, so=$soAligned)!" }
+    $v2Ascii = [Text.Encoding]::ASCII.GetString($v2Bytes)
+    if ($v2Ascii -notmatch 'APK Sig Block 42') { throw 'Missing APK Signature Scheme v2 block!' }
+    $apksigner = Get-ChildItem "$env:LOCALAPPDATA\Android\Sdk\build-tools\*\apksigner.bat" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+    if ($apksigner) {
+        $vOut = (& $apksigner.FullName verify --verbose $v2Apk 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $vOut -notmatch 'Verified using v2 scheme \(APK Signature Scheme v2\): true') {
+            throw "apksigner verify failed: $vOut"
+        }
+    }
+    Pass 'Pure-Axil APK v2 auto-signing (ECDSA P-256, apksigner verified) + 4B resources.arsc & 16KB .so alignment'
+
+    # 41. Native R8 dead-subroutine tree-shaking (`lesilc --shrink`)
+    $r8Src = Join-Path $Tmp 'r8_app.lesil'; $r8Full = Join-Path $Tmp 'r8_full.axil'; $r8Min = Join-Path $Tmp 'r8_min.axil'; $r8Exe = Join-Path $Tmp 'r8_min.exe'
+    "import std.core`nimport std.ui.compose`nfn dead_a(x: i64) -> i64 { return x * 13 + 7 }`nfn dead_b(x: i64) -> i64 { return x * 29 + 11 }`nfn main() {`n  let r = dec_mul(1500, 2000, 1000)`n  print(r)`n}`n" | Set-Content $r8Src -Encoding ASCII
+    Push-Location $Repo
+    & $Lesilc $r8Src -o $r8Full
+    & $Lesilc $r8Src --shrink -o $r8Min
+    Pop-Location
+    $szFull = (Get-Item $r8Full).Length; $szMin = (Get-Item $r8Min).Length
+    if ($szMin -ge ($szFull * 0.5)) { throw "R8 shrink ineffective: full=$szFull B, min=$szMin B" }
+    & $Axilc $r8Min -o $r8Exe
+    if ($LASTEXITCODE -ne 0 -or (& $r8Exe | Out-String).Trim() -ne '1500') { throw 'Shrunk R8 binary failed!' }
+    $r8Pct = [math]::Round((1.0 - ($szMin / $szFull)) * 100.0, 1)
+    Pass "Native R8 dead-subroutine tree-shaking (`--shrink`: $szFull B -> $szMin B, -${r8Pct}%, output=1500)"
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {

@@ -1,0 +1,549 @@
+# ============================================================================
+# axilsign.axil — 100% Pure-Axil Native Android APK Signature Scheme v2 Signer (v10.5.0)
+# Zero Java, Zero JDK, Zero Python, Zero OpenSSL!
+#
+# Usage:
+#   axilsign <input.apk> [output.apk]
+#
+# Implements:
+#   - FIPS 180-4 SHA-256 (1 MB chunked Merkle tree over ZIP sections 1, 2, 3)
+#   - 256-bit ECDSA P-256 (secp256r1, 8x u32 limbs) + canonical ASN.1 DER (r, s)
+#   - Embedded self-signed X.509 v3 debug cert (CN=Axil Debug, 328B) + P-256 SPKI (91B)
+#   - APK Signing Block v2 ("APK Sig Block 42", ID 0x7109871a) + EOCD offset update
+# ============================================================================
+
+# Memory map inside 4 MB .bss (0x500000..0x8FFFFF):
+#   0x500000 : SHA-256 K[0..63] (256B), W[0..63] (256B @ 0x500100), H[0..7] (32B @ 0x500200)
+#   0x500300 : SHA-256 block scratch (128B) & digest outputs:
+#              0x500400 : chunk digest list (up to 64 chunks * 32B)
+#              0x500C00 : top-level content_digest (32B)
+#              0x500C40 : signed_data digest z (32B)
+#   0x501000 : 256-bit ECDSA limb arrays (8x u64 slots storing u32 limbs each, 64B each):
+#              0x501000 : N (P-256 order)
+#              0x501040 : R
+#              0x501080 : RD (r * d mod n)
+#              0x5010C0 : KINV (k^-1 mod n)
+#              0x501100 : Z (msg hash)
+#              0x501140 : ACC (accumulator for s)
+#              0x501180 : CUR (doubling multiplicand)
+#   0x502000 : CERT DER (328B), SPKI DER (91B @ 0x502200), DER sig (72B @ 0x502300)
+#   0x503000 : signed_data (388B), signer (0x503400), APK Signing Block (0x504000)
+#   0x520000 : Input APK buffer (up to 1.5 MB)
+#   0x6C0000 : Output signed APK buffer (up to 2 MB)
+
+0 > apk_len
+0 > cd_off
+0 > cd_len
+0 > eocd_off
+0 > sha_ptr
+0 > sha_len
+0 > sha_out
+0 > sha_pfx
+0 > sha_pfx_len
+0 > s_a
+0 > s_b
+0 > s_c
+0 > s_d
+0 > s_e
+0 > s_f
+0 > s_g
+0 > s_h
+0 > i
+0 > j
+0 > k
+0 > t1
+0 > t2
+0 > tmp
+0 > tmp2
+0 > tmp3
+0 > out_p
+0 > blk_len
+0 > der_sig_len
+0 > signer_len
+0 > sig_blk_len
+0 > chunk_cnt
+0 > cur_off
+0 > rem_len
+0 > c_len
+0 > p_a
+0 > p_b
+0 > p_dst
+0 > p_src
+0 > carry
+0 > ge_ok
+0 > out_path
+
+# ---- Byte-order helpers ----
+::bswap32 [
+  # RAX (u32) -> byte-swapped u32
+  > tmp
+  tmp | & 0xFF | << 24 > tmp2
+  tmp | >> 8 | & 0xFF | << 16 | || tmp2 > tmp2
+  tmp | >> 16 | & 0xFF | << 8 | || tmp2 > tmp2
+  tmp | >> 24 | & 0xFF | || tmp2
+]
+
+::rotr32 [
+  # tmp = x (u32), tmp2 = n -> RAX = rotr32(x, n)
+  tmp | >> tmp2 > tmp3
+  32 | - tmp2 > k
+  tmp | << k | || tmp3 | & 0xFFFFFFFF
+]
+
+# ---- Initialize SHA-256 K[0..63] ----
+::sha_init_k [
+  0x428A2F98 | ]4 0x500000 | 0x71374491 | ]4 0x500004 | 0xB5C0FBCF | ]4 0x500008 | 0xE9B5DBA5 | ]4 0x50000C
+  0x3956C25B | ]4 0x500010 | 0x59F111F1 | ]4 0x500014 | 0x923F82A4 | ]4 0x500018 | 0xAB1C5ED5 | ]4 0x50001C
+  0xD807AA98 | ]4 0x500020 | 0x12835B01 | ]4 0x500024 | 0x243185BE | ]4 0x500028 | 0x550C7DC3 | ]4 0x50002C
+  0x72BE5D74 | ]4 0x500030 | 0x80DEB1FE | ]4 0x500034 | 0x9BDC06A7 | ]4 0x500038 | 0xC19BF174 | ]4 0x50003C
+  0xE49B69C1 | ]4 0x500040 | 0xEFBE4786 | ]4 0x500044 | 0x0FC19DC6 | ]4 0x500048 | 0x240CA1CC | ]4 0x50004C
+  0x2DE92C6F | ]4 0x500050 | 0x4A7484AA | ]4 0x500054 | 0x5CB0A9DC | ]4 0x500058 | 0x76F988DA | ]4 0x50005C
+  0x983E5152 | ]4 0x500060 | 0xA831C66D | ]4 0x500064 | 0xB00327C8 | ]4 0x500068 | 0xBF597FC7 | ]4 0x50006C
+  0xC6E00BF3 | ]4 0x500070 | 0xD5A79147 | ]4 0x500074 | 0x06CA6351 | ]4 0x500078 | 0x14292967 | ]4 0x50007C
+  0x27B70A85 | ]4 0x500080 | 0x2E1B2138 | ]4 0x500084 | 0x4D2C6DFC | ]4 0x500088 | 0x53380D13 | ]4 0x50008C
+  0x650A7354 | ]4 0x500090 | 0x766A0ABB | ]4 0x500094 | 0x81C2C92E | ]4 0x500098 | 0x92722C85 | ]4 0x50009C
+  0xA2BFE8A1 | ]4 0x5000A0 | 0xA81A664B | ]4 0x5000A4 | 0xC24B8B70 | ]4 0x5000A8 | 0xC76C51A3 | ]4 0x5000AC
+  0xD192E819 | ]4 0x5000B0 | 0xD6990624 | ]4 0x5000B4 | 0xF40E3585 | ]4 0x5000B8 | 0x106AA070 | ]4 0x5000BC
+  0x19A4C116 | ]4 0x5000C0 | 0x1E376C08 | ]4 0x5000C4 | 0x2748774C | ]4 0x5000C8 | 0x34B0BCB5 | ]4 0x5000CC
+  0x391C0CB3 | ]4 0x5000D0 | 0x4ED8AA4A | ]4 0x5000D4 | 0x5B9CCA4F | ]4 0x5000D8 | 0x682E6FF3 | ]4 0x5000DC
+  0x748F82EE | ]4 0x5000E0 | 0x78A5636F | ]4 0x5000E4 | 0x84C87814 | ]4 0x5000E8 | 0x8CC70208 | ]4 0x5000EC
+  0x90BEFFFA | ]4 0x5000F0 | 0xA4506CEB | ]4 0x5000F4 | 0xBEF9A3F7 | ]4 0x5000F8 | 0xC67178F2 | ]4 0x5000FC
+]
+
+::sha_reset [
+  0x6A09E667 | ]4 0x500200 | 0xBB67AE85 | ]4 0x500204 | 0x3C6EF372 | ]4 0x500208 | 0xA54FF53A | ]4 0x50020C
+  0x510E527F | ]4 0x500210 | 0x9B05688C | ]4 0x500214 | 0x1F83D9AB | ]4 0x500218 | 0x5BE0CD19 | ]4 0x50021C
+  0 > blk_len
+  0 | ]8 0x500230
+]
+
+::sha_compress [
+  # Compress 64-byte block at 0x500300 into H[0..7] at 0x500200
+  0 > i
+  i | @ [ < 16 :
+    i | * 4 | + 0x500300 | [4 | -> bswap32 > t1
+    i | * 4 | + 0x500100 > p_a
+    t1 | ]4 p_a
+    i | + 1 > i
+  ]
+  16 > i
+  i | @ [ < 64 :
+    i | - 15 | * 4 | + 0x500100 | [4 > tmp
+    7 > tmp2 | -> rotr32 > t1
+    18 > tmp2 | -> rotr32 | ^ t1 > t1
+    tmp | >> 3 | ^ t1 > t1
+    i | - 2 | * 4 | + 0x500100 | [4 > tmp
+    17 > tmp2 | -> rotr32 > t2
+    19 > tmp2 | -> rotr32 | ^ t2 > t2
+    tmp | >> 10 | ^ t2 > t2
+    i | - 16 | * 4 | + 0x500100 | [4 | + t1 > t1
+    i | - 7 | * 4 | + 0x500100 | [4 | + t1 | + t2 | & 0xFFFFFFFF > t1
+    i | * 4 | + 0x500100 > p_a
+    t1 | ]4 p_a
+    i | + 1 > i
+  ]
+  0x500200 | [4 > s_a | 0x500204 | [4 > s_b | 0x500208 | [4 > s_c | 0x50020C | [4 > s_d
+  0x500210 | [4 > s_e | 0x500214 | [4 > s_f | 0x500218 | [4 > s_g | 0x50021C | [4 > s_h
+  0 > i
+  i | @ [ < 64 :
+    # S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25)
+    s_e > tmp
+    6 > tmp2 | -> rotr32 > t1
+    11 > tmp2 | -> rotr32 | ^ t1 > t1
+    25 > tmp2 | -> rotr32 | ^ t1 > t1
+    # ch = (e & f) ^ ((~e & 0xFFFFFFFF) & g)
+    s_e | & s_f > t2
+    s_e | ^ 0xFFFFFFFF | & s_g | ^ t2 > t2
+    i | * 4 | + 0x500000 | [4 | + t1 | + t2 | + s_h > t1
+    i | * 4 | + 0x500100 | [4 | + t1 | & 0xFFFFFFFF > t1
+    # S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22)
+    s_a > tmp
+    2 > tmp2 | -> rotr32 > t2
+    13 > tmp2 | -> rotr32 | ^ t2 > t2
+    22 > tmp2 | -> rotr32 | ^ t2 > t2
+    # maj = (a & b) ^ (a & c) ^ (b & c)
+    s_a | & s_b > tmp3
+    s_a | & s_c | ^ tmp3 > tmp3
+    s_b | & s_c | ^ tmp3 | + t2 | & 0xFFFFFFFF > t2
+    s_g > s_h
+    s_f > s_g
+    s_e > s_f
+    s_d | + t1 | & 0xFFFFFFFF > s_e
+    s_c > s_d
+    s_b > s_c
+    s_a > s_b
+    t1 | + t2 | & 0xFFFFFFFF > s_a
+    i | + 1 > i
+  ]
+  0x500200 | [4 | + s_a | & 0xFFFFFFFF | ]4 0x500200
+  0x500204 | [4 | + s_b | & 0xFFFFFFFF | ]4 0x500204
+  0x500208 | [4 | + s_c | & 0xFFFFFFFF | ]4 0x500208
+  0x50020C | [4 | + s_d | & 0xFFFFFFFF | ]4 0x50020C
+  0x500210 | [4 | + s_e | & 0xFFFFFFFF | ]4 0x500210
+  0x500214 | [4 | + s_f | & 0xFFFFFFFF | ]4 0x500214
+  0x500218 | [4 | + s_g | & 0xFFFFFFFF | ]4 0x500218
+  0x50021C | [4 | + s_h | & 0xFFFFFFFF | ]4 0x50021C
+]
+
+::sha_update_byte [
+  # RAX = byte
+  > tmp
+  0x500300 | + blk_len > p_a
+  tmp | ]1 p_a
+  blk_len | + 1 > blk_len
+  0x500230 | [8 | + 1 | ]8 0x500230
+  blk_len | ? [ == 64 : -> sha_blk_full | 0 ]
+]
+::sha_blk_full [
+  -> sha_compress
+  0 > blk_len
+]
+
+::sha_update_buf [
+  # sha_ptr, sha_len
+  0 > j
+  j | @ [ < sha_len :
+    sha_ptr | + j | [1 | -> sha_update_byte
+    j | + 1 > j
+  ]
+]
+
+::sha_final [
+  # Finalize SHA-256 and write 32-byte big-endian digest to sha_out
+  0x500230 | [8 | * 8 | ]8 0x500238
+  0x80 | -> sha_update_byte
+  blk_len | @ [ != 56 :
+    0 | -> sha_update_byte
+    blk_len
+  ]
+  # Append 64-bit big-endian bit length
+  0x500238 | [8 > t1
+  t1 | >> 56 | & 0xFF | -> sha_update_byte
+  t1 | >> 48 | & 0xFF | -> sha_update_byte
+  t1 | >> 40 | & 0xFF | -> sha_update_byte
+  t1 | >> 32 | & 0xFF | -> sha_update_byte
+  t1 | >> 24 | & 0xFF | -> sha_update_byte
+  t1 | >> 16 | & 0xFF | -> sha_update_byte
+  t1 | >> 8  | & 0xFF | -> sha_update_byte
+  t1 | & 0xFF | -> sha_update_byte
+  0 > i
+  i | @ [ < 8 :
+    i | * 4 | + 0x500200 | [4 | -> bswap32 > t1
+    i | * 4 | + sha_out > p_a
+    t1 | ]4 p_a
+    i | + 1 > i
+  ]
+]
+
+# ---- 256-bit Modular Arithmetic mod N (8x u32 limbs stored in 8B slots) ----
+::u256_init_consts [
+  # N = FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+  0xFC632551 | ]8 0x501000 | 0xF3B9CAC2 | ]8 0x501008 | 0xA7179E84 | ]8 0x501010 | 0xBCE6FAAD | ]8 0x501018
+  0xFFFFFFFF | ]8 0x501020 | 0xFFFFFFFF | ]8 0x501028 | 0x00000000 | ]8 0x501030 | 0xFFFFFFFF | ]8 0x501038
+  # R = 0x1562F2AACBC56C33, 0x405CC9A63B21637E, 0x2471A73D61133729, 0x517720F3C4FBAED6
+  0xCBC56C33 | ]8 0x501040 | 0x1562F2AA | ]8 0x501048 | 0x3B21637E | ]8 0x501050 | 0x405CC9A6 | ]8 0x501058
+  0x61133729 | ]8 0x501060 | 0x2471A73D | ]8 0x501068 | 0xC4FBAED6 | ]8 0x501070 | 0x517720F3 | ]8 0x501078
+  # RD = 0x14C7873AE8408030, 0xA961DCEE3EA40C00, 0x2215139A328BDD59, 0x6133601C21C0C602
+  0xE8408030 | ]8 0x501080 | 0x14C7873A | ]8 0x501088 | 0x3EA40C00 | ]8 0x501090 | 0xA961DCEE | ]8 0x501098
+  0x328BDD59 | ]8 0x5010A0 | 0x2215139A | ]8 0x5010A8 | 0x21C0C602 | ]8 0x5010B0 | 0x6133601C | ]8 0x5010B8
+  # KINV = 0x6EEB511804B56FFF, 0x80AE894E69C63A6C, 0x4164A6FE76700615, 0xDBE3A046BC63E4EB
+  0x04B56FFF | ]8 0x5010C0 | 0x6EEB5118 | ]8 0x5010C8 | 0x69C63A6C | ]8 0x5010D0 | 0x80AE894E | ]8 0x5010D8
+  0x76700615 | ]8 0x5010E0 | 0x4164A6FE | ]8 0x5010E8 | 0xBC63E4EB | ]8 0x5010F0 | 0xDBE3A046 | ]8 0x5010F8
+]
+
+::u256_add_mod_n [
+  # dst = (dst + src) mod N, where p_dst & p_src point to 8-limb arrays
+  0 > carry
+  0 > i
+  i | @ [ < 8 :
+    i | * 8 | + p_dst > p_a
+    i | * 8 | + p_src | [8 > t2
+    p_a | [8 | + t2 | + carry > t1
+    t1 | & 0xFFFFFFFF | ]8 p_a
+    t1 | >> 32 > carry
+    i | + 1 > i
+  ]
+  # Check if carry > 0 OR dst >= N
+  1 > ge_ok
+  carry | ? [ == 0 : -> u256_cmp_n | 0 ]
+  ge_ok | ? [ == 1 : -> u256_sub_n | 0 ]
+]
+::u256_cmp_n [
+  7 > i
+  1 > tmp
+  tmp | @ [ == 1 :
+    i | * 8 | + p_dst | [8 > t1
+    i | * 8 | + 0x501000 | [8 > t2
+    t1 | ? [ > t2 : 0 > tmp | -> u256_cmp_lt ]
+    tmp
+  ]
+]
+::u256_cmp_lt [
+  t1 | ? [ < t2 : -> u256_set_lt | -> u256_cmp_dec ]
+]
+::u256_set_lt [ 0 > ge_ok | 0 > tmp ]
+::u256_cmp_dec [
+  i | ? [ == 0 : 0 > tmp | -> u256_dec_i ]
+]
+::u256_dec_i [ i | - 1 > i ]
+::u256_sub_n [
+  0 > carry
+  0 > i
+  i | @ [ < 8 :
+    i | * 8 | + p_dst > p_a
+    i | * 8 | + 0x501000 | [8 > t2
+    p_a | [8 | - t2 | - carry > t1
+    t1 | ? [ < 0 : -> u256_sub_bor | -> u256_sub_ok ]
+    i | + 1 > i
+  ]
+]
+::u256_sub_bor [ t1 | + 0x100000000 | ]8 p_a | 1 > carry ]
+::u256_sub_ok  [ t1 | ]8 p_a | 0 > carry ]
+
+::ecdsa_sign_z [
+  # Input: 32-byte BE digest at 0x500C40 -> computes s = KINV * (Z + RD) mod N into 0x501140 (8 limbs)
+  # Load Z (32B BE -> 8 u32 limbs LE at 0x501100)
+  0 > i
+  i | @ [ < 8 :
+    7 | - i | * 4 | + 0x500C40 | [4 | -> bswap32 > t1
+    i | * 8 | + 0x501100 > p_a
+    t1 | ]8 p_a
+    i | + 1 > i
+  ]
+  # CUR (0x501180) = Z
+  0 > i
+  i | @ [ < 8 :
+    i | * 8 | + 0x501100 | [8 > t1
+    i | * 8 | + 0x501180 > p_a
+    t1 | ]8 p_a
+    i | * 8 | + 0x501140 > p_a
+    0 | ]8 p_a
+    i | + 1 > i
+  ]
+  # CUR = (Z + RD) mod N
+  0x501180 > p_dst | 0x501080 > p_src | -> u256_add_mod_n
+  # ACC (0x501140) = (CUR * KINV) mod N via 256-bit shift-and-add
+  0 > k
+  k | @ [ < 256 :
+    k | >> 5 | * 8 | + 0x5010C0 | [8 > t1
+    k | & 31 > tmp2
+    t1 | >> tmp2 | & 1 | ? [ == 1 : -> ecdsa_mul_add | 0 ]
+    # CUR = (CUR + CUR) mod N
+    0x501180 > p_dst | 0x501180 > p_src | -> u256_add_mod_n
+    k | + 1 > k
+  ]
+]
+::ecdsa_mul_add [
+  0x501140 > p_dst | 0x501180 > p_src | -> u256_add_mod_n
+]
+
+# ---- Embed verified X.509 Debug Certificate (328B) & P-256 SPKI (91B) ----
+::init_cert_and_spki [
+  0xA0EA813044018230 | ]8 0x502000 | 0x8E00090202010203 | ]8 0x502008 | 0x30DC4B854F645ECB | ]8 0x502010 | 0x3DCE48862A08060A | ]8 0x502018
+  0x3013311530020304 | ]8 0x502020 | 0x0A13030455030611 | ]8 0x502028 | 0x626544206C697841 | ]8 0x502030 | 0x36320D1720306775 | ]8 0x502038
+  0x3531303230333231 | ]8 0x502040 | 0x3530320F185A3030 | ]8 0x502048 | 0x3130323432323131 | ]8 0x502050 | 0x133115305A303035 | ]8 0x502058
+  0x1303045503061130 | ]8 0x502060 | 0x6544206C6978410A | ]8 0x502068 | 0x0613305930677562 | ]8 0x502070 | 0x01023DCE48862A07 | ]8 0x502078
+  0x033DCE48862A0806 | ]8 0x502080 | 0x48C6040042030701 | ]8 0x502088 | 0x70BEDCA11EBAE648 | ]8 0x502090 | 0x853CC73063F4C564 | ]8 0x502098
+  0x1CFD3031FB2BBC06 | ]8 0x5020A0 | 0x9B825DA211D3E606 | ]8 0x5020A8 | 0xCDAD7FDA7C2E9BDF | ]8 0x5020B0 | 0x8967DE1F7FDCD08F | ]8 0x5020B8
+  0x249E2C87A5F0FCFE | ]8 0x5020C0 | 0x21A39DE01F834C60 | ]8 0x5020C8 | 0x1D5503061D301F30 | ]8 0x5020D0 | 0x72E301140416040E | ]8 0x5020D8
+  0x718B33A6F5203A56 | ]8 0x5020E0 | 0xB06498DDA17F08B2 | ]8 0x5020E8 | 0x48862A08060A3004 | ]8 0x5020F0 | 0x0049030203043DCE | ]8 0x5020F8
+  0xFE23D40021024630 | ]8 0x502100 | 0x39FC5BAD600DF86B | ]8 0x502108 | 0x9D6A73A40751CD83 | ]8 0x502110 | 0x8ED882256A379204 | ]8 0x502118
+  0x002102BA490A649C | ]8 0x502120 | 0xA2AC511132FA64F9 | ]8 0x502128 | 0x2E7BF2F2029720DB | ]8 0x502130 | 0xEA3F1612C4D27B1B | ]8 0x502138
+  0xF9B4383230281EC9 | ]8 0x502140
+  # SPKI (91B at 0x502200)
+  0x862A070613305930 | ]8 0x502200 | 0x2A080601023DCE48 | ]8 0x502208 | 0x030701033DCE4886 | ]8 0x502210 | 0xBAE64848C6040042 | ]8 0x502218
+  0xF4C56470BEDCA11E | ]8 0x502220 | 0x2BBC06853CC73063 | ]8 0x502228 | 0xD3E6061CFD3031FB | ]8 0x502230 | 0x2E9BDF9B825DA211 | ]8 0x502238
+  0xDCD08FCDAD7FDA7C | ]8 0x502240 | 0xF0FCFE8967DE1F7F | ]8 0x502248 | 0x834C60249E2C87A5 | ]8 0x502250 | 0x00000000009DE01F | ]8 0x502258
+]
+
+# ---- Output writer helpers ----
+::w1 [ ]1 out_p | out_p | + 1 > out_p ]
+::w4 [ ]4 out_p | out_p | + 4 > out_p ]
+::w8 [ ]8 out_p | out_p | + 8 > out_p ]
+::wbuf [
+  # copy tmp2 bytes from p_a to out_p
+  0 > j
+  j | @ [ < tmp2 :
+    p_a | + j | [1 | -> w1
+    j | + 1 > j
+  ]
+]
+
+# ---- Encode canonical ASN.1 DER ECDSA signature (R at 0x501040, S at 0x501140) into 0x502300 ----
+::encode_der_sig [
+  # Convert R and S 8-limb arrays to 32-byte BE at 0x502380 (R) and 0x5023A0 (S)
+  0 > i
+  i | @ [ < 8 :
+    7 | - i | * 8 | + 0x501040 | [8 | -> bswap32 > t1
+    i | * 4 | + 0x502380 > p_a | t1 | ]4 p_a
+    7 | - i | * 8 | + 0x501140 | [8 | -> bswap32 > t2
+    i | * 4 | + 0x5023A0 > p_a | t2 | ]4 p_a
+    i | + 1 > i
+  ]
+  # Strip leading zeros of R and S (keep at least 1 byte); pad 0x00 if MSB >= 0x80
+  0 > t1
+  1 > tmp
+  tmp | @ [ == 1 :
+    t1 | ? [ >= 31 : 0 > tmp | -> der_chk_r0 ]
+    tmp
+  ]
+  0 > t2
+  1 > tmp
+  tmp | @ [ == 1 :
+    t2 | ? [ >= 31 : 0 > tmp | -> der_chk_s0 ]
+    tmp
+  ]
+  32 | - t1 > tmp2
+  0x502380 | + t1 | [1 | ? [ >= 128 : 1 > carry | 0 > carry ]
+  32 | - t2 > tmp3
+  0x5023A0 | + t2 | [1 | ? [ >= 128 : 1 > ge_ok | 0 > ge_ok ]
+  # Emit SEQUENCE { INTEGER r, INTEGER s } at 0x502300
+  0x502300 > out_p
+  0x30 | -> w1
+  2 | + tmp2 | + carry | + 2 | + tmp3 | + ge_ok | -> w1
+  0x02 | -> w1
+  tmp2 | + carry | -> w1
+  carry | ? [ == 1 : -> der_w0 | 0 ]
+  0x502380 | + t1 > p_a | -> wbuf
+  0x02 | -> w1
+  tmp3 | + ge_ok | -> w1
+  ge_ok | ? [ == 1 : -> der_w0 | 0 ]
+  0x5023A0 | + t2 > p_a | tmp3 > tmp2 | -> wbuf
+  out_p | - 0x502300 > der_sig_len
+]
+::der_chk_r0 [ 0x502380 | + t1 | [1 | ? [ == 0 : -> der_inc_t1 | 0 > tmp ] ]
+::der_chk_s0 [ 0x5023A0 | + t2 | [1 | ? [ == 0 : -> der_inc_t2 | 0 > tmp ] ]
+::der_inc_t1 [ t1 | + 1 > t1 ]
+::der_inc_t2 [ t2 | + 1 > t2 ]
+::der_w0     [ 0 | -> w1 ]
+
+# ---- Chunked SHA-256 over a ZIP section (cur_off, rem_len) -> appends 32B digests at 0x500400 ----
+::hash_section [
+  rem_len | @ [ > 0 :
+    rem_len > c_len
+    c_len | ? [ > 1048576 : 1048576 > c_len | 0 ]
+    -> sha_reset
+    0xA5 | -> sha_update_byte
+    c_len | & 0xFF | -> sha_update_byte
+    c_len | >> 8 | & 0xFF | -> sha_update_byte
+    c_len | >> 16 | & 0xFF | -> sha_update_byte
+    c_len | >> 24 | & 0xFF | -> sha_update_byte
+    0x520000 | + cur_off > sha_ptr
+    c_len > sha_len
+    -> sha_update_buf
+    chunk_cnt | * 32 | + 0x500400 > sha_out
+    -> sha_final
+    chunk_cnt | + 1 > chunk_cnt
+    cur_off | + c_len > cur_off
+    rem_len | - c_len > rem_len
+  ]
+]
+
+# ---- Main Entry ----
+argc | ? [ < 2 : "Usage: axilsign <input.apk> [output.apk]\n" | !$ | 0 ]
+arg1 > out_path
+argc | ? [ >= 3 : arg2 > out_path | 0 ]
+
+-> sha_init_k
+-> u256_init_consts
+-> init_cert_and_spki
+
+# 1. Read input APK into 0x520000
+257 | $$ (-100, arg1, 0, 0) > k
+k | ? [ < 0 : "Error: cannot open input APK\n" | !$ | 0 ]
+0 | $$ (k, 0x520000, 1572864, 0) > apk_len
+3 | $$ (k, 0, 0, 0)
+apk_len | ? [ < 22 : "Error: invalid APK\n" | !$ | 0 ]
+
+# 2. Locate EOCD (last 22 bytes: PK\x05\x06) -> cd_len (at +12) and cd_off (at +16)
+apk_len | - 22 > eocd_off
+0x520000 | + eocd_off | [4 | ? [ != 0x06054B50 : "Error: EOCD not found\n" | !$ | 0 ]
+0x520000 | + eocd_off | + 12 | [4 > cd_len
+0x520000 | + eocd_off | + 16 | [4 > cd_off
+
+# 3. Compute APK v2 chunked SHA-256 content digest across sections 1, 2, 3
+0 > chunk_cnt
+0 > cur_off | cd_off > rem_len | -> hash_section
+cd_off > cur_off | cd_len > rem_len | -> hash_section
+eocd_off > cur_off | 22 > rem_len | -> hash_section
+
+# Top-level digest = SHA256(0x5A || u32_le(chunk_cnt) || chunk_digests)
+-> sha_reset
+0x5A | -> sha_update_byte
+chunk_cnt | & 0xFF | -> sha_update_byte
+chunk_cnt | >> 8 | & 0xFF | -> sha_update_byte
+chunk_cnt | >> 16 | & 0xFF | -> sha_update_byte
+chunk_cnt | >> 24 | & 0xFF | -> sha_update_byte
+0x500400 > sha_ptr
+chunk_cnt | * 32 > sha_len
+-> sha_update_buf
+0x500C00 > sha_out
+-> sha_final
+
+# 4. Build signed_data (388B) at 0x503000
+0x503000 > out_p
+44 | -> w4
+40 | -> w4
+0x0201 | -> w4
+32 | -> w4
+0x500C00 > p_a | 32 > tmp2 | -> wbuf
+332 | -> w4
+328 | -> w4
+0x502000 > p_a | 328 > tmp2 | -> wbuf
+0 | -> w4
+
+# 5. Hash signed_data -> 0x500C40, sign with ECDSA P-256, encode DER sig at 0x502300
+-> sha_reset
+0x503000 > sha_ptr
+388 > sha_len
+-> sha_update_buf
+0x500C40 > sha_out
+-> sha_final
+-> ecdsa_sign_z
+-> encode_der_sig
+
+# 6. Build signer at 0x503400
+0x503400 > out_p
+388 | -> w4
+0x503000 > p_a | 388 > tmp2 | -> wbuf
+12 | + der_sig_len | -> w4
+8 | + der_sig_len | -> w4
+0x0201 | -> w4
+der_sig_len | -> w4
+0x502300 > p_a | der_sig_len > tmp2 | -> wbuf
+91 | -> w4
+0x502200 > p_a | 91 > tmp2 | -> wbuf
+out_p | - 0x503400 > signer_len
+
+# 7. Build APK Signing Block at 0x504000
+#    size_of_block = 8 (pair_len) + 4 (ID) + 4 (signers_len) + 4 (signer_len) + signer_len + 8 (size2) + 16 (magic)
+0x504000 > out_p
+44 | + signer_len > tmp3
+tmp3 | -> w8
+12 | + signer_len | -> w8
+0x7109871A | -> w4
+4 | + signer_len | -> w4
+signer_len | -> w4
+0x503400 > p_a | signer_len > tmp2 | -> wbuf
+tmp3 | -> w8
+0x20676953204B5041 | -> w8
+0x3234206B636F6C42 | -> w8
+out_p | - 0x504000 > sig_blk_len
+
+# 8. Assemble signed APK at 0x6C0000: [entries (cd_off)] + [APK Sig Block] + [CD (cd_len)] + [updated EOCD (22B)]
+0x6C0000 > out_p
+0x520000 > p_a | cd_off > tmp2 | -> wbuf
+0x504000 > p_a | sig_blk_len > tmp2 | -> wbuf
+0x520000 | + cd_off > p_a | cd_len > tmp2 | -> wbuf
+# Patch EOCD cd_offset += sig_blk_len in a copy at 0x502400
+0x520000 | + eocd_off > p_a | 22 > tmp2 | -> wbuf
+out_p | - 6 > p_a
+cd_off | + sig_blk_len | ]4 p_a
+out_p | - 0x6C0000 > tmp2
+
+# 9. Write output signed APK
+257 | $$ (-100, out_path, 577, 420) > k
+k | ? [ < 0 : "Error: cannot write signed APK\n" | !$ | 0 ]
+1 | $$ (k, 0x6C0000, tmp2, 0)
+3 | $$ (k, 0, 0, 0)
+"Signed APK (APK Signature Scheme v2, ECDSA P-256, pure Axil)\n" | $

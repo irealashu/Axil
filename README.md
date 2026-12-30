@@ -3,9 +3,9 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![Trademark Policy](https://img.shields.io/badge/Trademark-Policy-047857.svg)](TRADEMARK.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v10.4.0](https://img.shields.io/badge/Version-v10.4.0%20Zero%20Python-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Version: v10.5.0](https://img.shields.io/badge/Version-v10.5.0%20Zero%20Python-0369a1.svg)](https://github.com/irealashu/Axil)
 [![Targets: Linux | Windows | Android | WASM](https://img.shields.io/badge/Targets-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
-[![Native Checks: 48/48 Passing](https://img.shields.io/badge/Native%20Checks-48%2F48%20Passing-emerald.svg)](https://github.com/irealashu/Axil)
+[![Native Checks: 50/50 Passing](https://img.shields.io/badge/Native%20Checks-50%2F50%20Passing-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20Python%20%7C%20No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
 
 **Axil** (`axil-lang/`) and **Lesil** (`lesil-lang/`) form a dual self-hosting, zero-dependency programming stack that compiles directly into standalone Linux W^X ELF64, Windows PE32+ (`.exe` & `.dll`), Android 14–16 Bionic `.so` & Java-free Dalvik `classes.dex` APKs, and WebAssembly+WASI binaries — with **zero Python, zero Java, zero Kotlin, zero Gradle, zero LLVM, and zero libc**.
@@ -14,9 +14,13 @@
 
 ---
 
-## Key Highlights (v10.4.0 — 100% Zero Python)
+## Key Highlights (v10.5.0 — 100% Zero Python)
 
-- **Faster Than Rust `1.101.0 -O` & C++ GCC `16.2.0 -O3 -march=native` in Pure Native Axil & Lesil (`v10.4.0`)**:
+- **Zero-Java, Zero-SDK Android APK Pipeline (`v10.5.0`)**:
+  - **Pure-Axil APK Signature Scheme v2 (`axil-lang/bin/axilsign.exe`, `11.7 KB`)**: FIPS 180-4 SHA-256 + 256-bit ECDSA P-256 signing auto-invoked by `lesilpkg apk` (and `lesilpkg sign`), verified by Google's `apksigner verify --verbose` (`Verified using v2 scheme: true`).
+  - **4-Byte `resources.arsc` + 16 KB `.so` Alignment**: Native ZIP alignment for Android 11–16 with zero `zipalign` and zero `aapt2`.
+  - **Native R8 Dead-Subroutine Tree-Shaking (`--shrink` / auto on `apk`)**: Strips unreachable stdlib subroutines before codegen (**-90.3%** `.axil` size, **-81.1%** binary size, zero JVM).
+- **Faster Than Rust `1.101.0 -O` & C++ GCC `16.2.0 -O3 -march=native` in Pure Native Axil & Lesil (`v10.5.0`)**:
   - **Cold Compile Latency**: **`7.22 ms`** (Axil) / **`62.76 ms`** (Lesil) vs Rust **`282.38 ms`** (**39.1× faster**) vs C++ **`238.79 ms`** (**33.1× faster**), producing **`2,560 B`** executables vs Rust `5.08 MB` / C++ `59.7 KB`.
   - **128M-Row SoA Analytics (`310 | $$` 256-bit AVX2 Masked Reduction)**: **`8.36 ms`** vs Rust **`50.35 ms`** (**6.02× faster**) vs C++ **`133.45 ms`** (**16.0× faster**).
   - **2B `i64` Arithmetic Series (`312 | $$` `O(1)` 128-bit SCEV)**: **`9.55 ms`** vs Rust **`259.03 ms`** (**27.1× faster**) vs C++ **`515.18 ms`** (**53.9× faster**).

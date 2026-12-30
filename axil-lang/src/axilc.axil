@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v10.4.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v10.5.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -6500,9 +6500,10 @@
   0x69B110 | [8 | ]8 e_addr
   e_addr | + 8 > e_addr
   0x69B118 | [8 | ]8 e_addr
-  # Compute optional 16 KB alignment extra-field padding when 0x69B14C == 1 (Android 15+ .so page alignment!)
+  # Compute optional alignment extra-field padding: 1 = 16 KB (.so), 2 = 4-byte (resources.arsc)
   0 | ]8 0x69B1BC
   0x69B14C | [8 | ? [ == 1 : -> zip_calc_16k_pad | 0 ]
+  0x69B14C | [8 | ? [ == 2 : -> zip_calc_4b_pad | 0 ]
   # Local File Header (30B): PK\x03\x04, ver=20, flags=0, method=0(STORE), time/date=0, crc, sz, sz, nlen, xlen
   0x04034B50 | -> pkg4
   20 | -> pkg2
@@ -6543,6 +6544,12 @@
   pkg_ptr | - 0x7C0000 | + 30 > tmp
   0x69B118 | [8 | + tmp | & 16383 > tmp2
   16384 | - tmp2 | & 16383 | ]8 0x69B1BC
+]
+
+::zip_calc_4b_pad [
+  pkg_ptr | - 0x7C0000 | + 30 > tmp
+  0x69B118 | [8 | + tmp | & 3 > tmp2
+  4 | - tmp2 | & 3 | ]8 0x69B1BC
 ]
 
 ::write_zip_cd [
@@ -6808,7 +6815,8 @@
   0x69B280 | ]8 0x69B130
   -> write_zip_entry
   0 | ]8 0x69B14C
-  # Entry 3: real 584B resources.arsc defining @mipmap/ic_launcher (0x7F010000) at 0x6B9900
+  # Entry 3: real 584B resources.arsc defining @mipmap/ic_launcher (0x7F010000) at 0x6B9900 (4-byte aligned for Android 11+!)
+  2 | ]8 0x69B14C
   -> write_android_arsc
   "resources.arsc" > p_a
   p_a | + 8 | ]8 0x69B110
@@ -6817,6 +6825,7 @@
   584 | ]8 0x69B128
   0x69B2C0 | ]8 0x69B130
   -> write_zip_entry
+  0 | ]8 0x69B14C
   # Entry 4: launcher icon (custom --icon <png> loaded at 0x6C0000, or built-in 67B 1x1 PNG at 0x6B9800)
   0x6B9800 | ]8 0x69B120
   67 | ]8 0x69B128
