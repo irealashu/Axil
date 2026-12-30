@@ -1,0 +1,49 @@
+// std/persist.lesil — Zero-GC Key-Value Persistence Store (Windows, Linux & Android)
+// Backed by a 4 KB PIC .bss KV table (arena_base + 0xC000, 512 x i64 slots) with direct
+// OS file save/load (open/write/read/close) — zero SQLite/Room/SharedPreferences bloat.
+
+fn kv_set_i64(key_slot: i64, val: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0xC000 > _kv
+        key_slot | * 8 | + _kv > _kp
+        val | ]8 _kp
+        val
+    }
+}
+
+fn kv_get_i64(key_slot: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0xC000 > _kv
+        key_slot | * 8 | + _kv | [8
+    }
+}
+
+fn kv_save_file(path_cstr: i64, count: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0xC000 > _kv
+        count | * 8 > _nbytes
+        257 | $$ (-100, path_cstr, 577, 420) > _fd
+        _fd | ? [ < 0 : 0 > _ok | 1 > _ok ]
+        _ok | @ [ == 1 :
+            1 | $$ (_fd, _kv, _nbytes, 0)
+            3 | $$ (_fd, 0, 0, 0)
+            0 > _ok
+        ]
+        _fd
+    }
+}
+
+fn kv_load_file(path_cstr: i64, count: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0xC000 > _kv
+        count | * 8 > _nbytes
+        257 | $$ (-100, path_cstr, 0, 0) > _fd
+        _fd | ? [ < 0 : 0 > _ok | 1 > _ok ]
+        _ok | @ [ == 1 :
+            0 | $$ (_fd, _kv, _nbytes, 0)
+            3 | $$ (_fd, 0, 0, 0)
+            0 > _ok
+        ]
+        _fd
+    }
+}

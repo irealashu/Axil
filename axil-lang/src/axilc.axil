@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v9.1.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v10.0.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -5443,14 +5443,20 @@
 ]
 
 ::parse_flag_long [
-  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105)
+  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105), --perm-internet (p=112)
   p_a | + 2 | [1 | ? [
     116 : -> parse_flag_target
     97 : -> parse_flag_apkg
     108 : -> parse_flag_label
     105 : -> parse_flag_icon
+    112 : -> parse_flag_perm_net
     _ : k | + 1 > k
   ]
+]
+
+::parse_flag_perm_net [
+  1 | ]8 0x69B1D0
+  k | + 1 > k
 ]
 
 ::parse_flag_icon [
@@ -6208,7 +6214,7 @@
 
 ::axml_add_cstr [
   # Input: p_a = C-string ptr -> records offset at 0x6B7824 + tmp3*4 and emits [len, len, bytes..., 0]
-  pkg_ptr | - 0x6B7884 > tmp
+  pkg_ptr | - 0x6B788C > tmp
   tmp3 | * 4 | + 0x6B7824 > e_addr
   tmp | ]4 e_addr
   tmp3 | + 1 > tmp3
@@ -6229,7 +6235,7 @@
 ]
 
 ::axml_add_str [
-  pkg_ptr | - 0x6B7884 > tmp
+  pkg_ptr | - 0x6B788C > tmp
   tmp3 | * 4 | + 0x6B7824 > e_addr
   tmp | ]4 e_addr
   tmp3 | + 1 > tmp3
@@ -6263,13 +6269,13 @@
   # Full Android PackageParser-compliant binary AXML AndroidManifest.xml at 0x6B7800:
   # StringPool(24 UTF-8 strings) + ResourceMap(8 android: attrs incl. theme=NoActionBar) + Namespace + dynamic package/label
   0x6B7800 > pkg_ptr
-  0x6B7884 | -> pkg_zero_to
+  0x6B788C | -> pkg_zero_to
   0x00080003 | ]4 0x6B7800
   0x001C0001 | ]4 0x6B7808
-  24 | ]4 0x6B7810
+  26 | ]4 0x6B7810
   0x100 | ]4 0x6B7818
-  124 | ]4 0x6B781C
-  0x6B7884 > pkg_ptr
+  132 | ]4 0x6B781C
+  0x6B788C > pkg_ptr
   0 > tmp3
   "theme" > p_a | -> axml_add_str
   "label" > p_a | -> axml_add_str
@@ -6295,6 +6301,8 @@
   "com.axil.MainActivity" > p_a | -> axml_add_str
   "android.intent.action.MAIN" > p_a | -> axml_add_str
   "android.intent.category.LAUNCHER" > p_a | -> axml_add_str
+  "uses-permission" > p_a | -> axml_add_str
+  "android.permission.INTERNET" > p_a | -> axml_add_str
   pkg_ptr | + 3 | & -4 | -> pkg_zero_to
   pkg_ptr | - 0x6B7808 | ]4 0x6B780C
   # RES_XML_RESOURCE_MAP_TYPE (0x0180, 40B): maps 0..7 -> theme, label, name, exported, minSdk, verCode, verName, targetSdk
@@ -6315,6 +6323,7 @@
   9 > p_a | 4 > tmp | 0x10000008 > tmp2 | 24 > tmp3 | -> axml_attr_i
   9 > p_a | 7 > tmp | 0x10000008 > tmp2 | 35 > tmp3 | -> axml_attr_i
   12 > tmp | -> axml_elem_end
+  0x69B1D0 | [8 | ? [ == 1 : -> axml_emit_perm_internet | 0 ]
   # <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="...">
   13 > tmp | 2 > tmp2 | -> axml_elem_start
   9 > p_a | 0 > tmp | 0x01000008 > tmp2 | 0x01030224 > tmp3 | -> axml_attr_i
@@ -6341,6 +6350,13 @@
 ::apk_default_jni_pkg [
   "com.axil.MainActivity" > p_a
   p_a | + 8 > android_pkg
+]
+
+::axml_emit_perm_internet [
+  # <uses-permission android:name="android.permission.INTERNET" />
+  24 > tmp | 1 > tmp2 | -> axml_elem_start
+  9 > p_a | 2 > tmp | 25 > tmp3 | -> axml_attr_s
+  24 > tmp | -> axml_elem_end
 ]
 
 ::write_android_apk [

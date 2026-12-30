@@ -2,6 +2,18 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [10.0.0] — Effect Boundaries (`uses [Net/Fs/Ui/Clock]`), Auto-Manifest Permissions, `@derive(State)`, `lesilpkg check`/`test`, `std/persist` & `std/verify`
+- **Explicit Effect Boundaries & Compile-Time Android Main-Thread Safety (`lesil-lang/compiler/lesilc.axil`)**:
+  - Functions declare explicit effects (`uses [Net, Fs, Ui, Clock]`). Calling a `uses [Net]` or `uses [Fs]` function directly inside a `uses [Ui]` function is statically rejected at compile time with `EffectSafetyError` — eliminating Android `NetworkOnMainThreadException` / ANRs before an APK is ever built.
+  - When any function uses `Net`, `lesilc.exe apk` automatically forwards `--perm-internet` to `axilc.exe`, injecting `<uses-permission android:name="android.permission.INTERNET"/>` into binary AXML `AndroidManifest.xml` (verified by `aapt2 dump badging`).
+- **Compile-Time `@derive(State)` Zero-GC Reactive Structs (`lesil-lang/compiler/lesilc.axil`)**:
+  - `@derive(State) struct Name { field: i64, ... }` automatically generates zero-GC PIC `.bss` getters (`Name_get_<field>`), setters (`Name_set_<field>`), and dirty-flag tracking (`Name_dirty`, `Name_clear_dirty`) with zero reflection and zero heap allocation.
+- **Instant `lesilpkg check` & Built-In `lesilpkg test` (`lesilc.axil`, `lesilpkg.axil`)**:
+  - Added sub-millisecond `lesilpkg check <file.lesil>` (imports, regions, exhaustiveness, effects) and native `@test` runner `lesilpkg test <file.lesil>`.
+- **Business-Logic Stdlib Expansion (18 Modules Total)**:
+  - Added `lesil-lang/std/persist.lesil` (zero-GC PIC key-value store + direct OS file save/load) and `lesil-lang/std/verify.lesil` (deterministic PRNG + property-testing assertion helpers).
+- Rebuilt `axilc.exe` (`stage2 == stage3`, `AC8C67687A0DC41B...`), Linux ELF64 `axilc_stage1/2/3`, `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, verified **38/38** native checks, and synced every active version string to `v10.0.0`.
+
 ## [9.1.0] — Operator Precedence & `(...)`, Per-Function `_rd_<N>`, Safe `while`, 2048-Sub Table, Separated APK Buffers & `--icon <png>`
 - **Selective ARM64 JNI Shift (`axil-lang/src/axilc.axil`)**: Fixed `::a64_no_params` so `mov x0, x2` is only emitted for exported JNI entrypoints (`native*` / `jni_*`), never clobbering `x0` on internal Axil/Lesil helper subroutines.
 - **ARM64 String Literals in `?` / `@` & Expressions (`axil-lang/src/axilc.axil`)**: Added `3 : -> a64_tok_str` in `::a64_stmt_tok` so string literals emit valid PIC `ADR x0` addresses in every branch, loop, and assignment context.

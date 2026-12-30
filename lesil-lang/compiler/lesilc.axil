@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v9.1.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v10.0.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -361,6 +361,8 @@
     46  : -> lex_dot
     59  : -> lex_semi
     64  : -> lex_at
+    91  : -> lex_lbrack
+    93  : -> lex_rbrack
     43  : -> lex_op1
     42  : -> lex_star
     37  : -> lex_op1
@@ -384,6 +386,8 @@
 ::lex_colon  [ 10 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 ::lex_semi   [ 12 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 ::lex_at     [ 20 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
+::lex_lbrack [ 22 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
+::lex_rbrack [ 23 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 ::lex_op1    [ 15 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 
 ::lex_dot [
@@ -568,7 +572,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v9.1.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v10.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _rv_0\n0 > _rd_0\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
@@ -585,6 +589,13 @@
   0 > enum_id_seq
   0 > tbl_col_cnt
   0x520000 > tbl_bss_cur
+  0 | ]8 0x6297E8
+  0 | ]8 0x6297F0
+  0 | ]8 0x6297F8
+  0 | ]8 0x629FA0
+  0 | ]8 0x629FA8
+  0 | ]8 0x629FF8
+  0xD000 | ]8 0x629FB0
   1 > loop_ok
   loop_ok | @ [ == 1 :
     -> peek_tok
@@ -594,11 +605,74 @@
     ]
     loop_ok
   ]
+  build_mode | ? [ == 3 : -> emit_test_runner | 0 ]
+]
+
+::emit_test_runner [
+  # Synthesize native test runner calling all @test functions (returns 1 = pass, 0 = fail)!
+  0x629FF8 | [8 > tmp3
+  0 > k
+  k | @ [ < tmp3 :
+    "0 | -> " > p_a | -> emit_str
+    k | * 16 | + 0x62A000 > e_addr
+    e_addr | [8 > p_a
+    e_addr | + 8 | [8 > tmp2
+    -> emit_slice
+    " | ? [ == 0 : -> _lesil_test_fail | 0 ]\n" > p_a | -> emit_str
+    k | + 1 > k
+  ]
+  "\"PASS: all @test checks succeeded (" > p_a | -> emit_str
+  tmp3 > tmp | -> emit_u64
+  " tests)\\n\" | $\n::_lesil_test_fail [ \"FAIL: @test returned 0\\n\" | !$ ]\n" > p_a | -> emit_str
 ]
 
 ::compile_top_item [
   -> peek_tok
-  t_kind | ? [ == 20 : -> compile_target_block | -> chk_top_import ]
+  t_kind | ? [ == 20 : -> compile_top_at | -> chk_top_import ]
+]
+
+::compile_top_at [
+  # Peek identifier after `@`: derive, test, or target
+  tok_pos | + 1 | -> load_tok
+  "derive" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_derive_attr | -> chk_top_at_test ]
+]
+::chk_top_at_test [
+  "test" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_test_attr | -> compile_target_block ]
+]
+::compile_test_attr [
+  -> next_tok
+  -> next_tok
+  1 | ]8 0x629FA8
+]
+::compile_derive_attr [
+  # @derive(State, Persist, Json) -> sets bitmask at 0x629FA0 (1=State, 2=Persist, 4=Json)
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  0 > tmp3
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> next_tok
+    t_kind | ? [
+      7  : 0 > tmp
+      99 : 0 > tmp
+      1  : -> derive_mark_flag
+      _  : 1 > tmp
+    ]
+    tmp
+  ]
+  tmp3 | ]8 0x629FA0
+]
+::derive_mark_flag [
+  t_ptr | [1 > b_a
+  b_a | ? [ == 83 : tmp3 | || 1 > tmp3 | 0 ]
+  b_a | ? [ == 80 : tmp3 | || 2 > tmp3 | 0 ]
+  b_a | ? [ == 74 : tmp3 | || 4 > tmp3 | 0 ]
+  1 > tmp
 ]
 
 ::chk_top_import [
@@ -631,9 +705,11 @@
 ]
 
 ::compile_struct [
-  # struct Name { f1: t1, f2: t2 } -> comment + layout metadata (100% axilc.exe compatible)
+  # struct Name { f1: t1, f2: t2 } -> layout metadata + @derive(State/Persist) zero-GC PIC getters/setters!
   -> next_tok
   -> next_tok
+  t_ptr | ]8 0x629FC0
+  t_len | ]8 0x629FC8
   "# struct " > p_a
   -> emit_str
   t_ptr > p_a
@@ -643,6 +719,7 @@
   -> emit_str
   -> next_tok
   0 > a_cnt
+  0 | ]8 0x629FD0
   1 > tmp
   tmp | @ [ == 1 :
     -> peek_tok
@@ -659,10 +736,17 @@
   -> emit_u64
   " }\n" > p_a
   -> emit_str
+  0x629FA0 | [8 | ? [ != 0 : -> emit_derived_state | 0 ]
+  0 | ]8 0x629FA0
 ]
 ::struct_end [ -> next_tok | 0 > tmp ]
 ::struct_one_field [
   -> next_tok
+  # Record field (ptr, len) at 0x62A800 + a_cnt*16 for @derive codegen
+  a_cnt | * 16 | + 0x62A800 > e_addr
+  t_ptr | ]8 e_addr
+  e_addr | + 8 > e_addr
+  t_len | ]8 e_addr
   t_ptr > p_a
   t_len > tmp2
   -> emit_slice
@@ -679,6 +763,44 @@
   -> peek_tok
   t_kind | ? [ == 9 : -> next_tok | 0 ]
   1 > tmp
+]
+::emit_derived_state [
+  # Emit zero-GC PIC .bss getters/setters + dirty flag for every field of `@derive(State) struct Name`!
+  0x629FB0 | [8 > tmp3
+  0 > k
+  k | @ [ < a_cnt :
+    # ::Name_get_<field> [ 303 | $$ () | + <off> | [8 ]
+    "::" > p_a | -> emit_str
+    0x629FC0 | [8 > p_a | 0x629FC8 | [8 > tmp2 | -> emit_slice
+    "_get_" > p_a | -> emit_str
+    k | * 16 | + 0x62A800 > e_addr | e_addr | [8 > p_a | e_addr | + 8 | [8 > tmp2 | -> emit_slice
+    " [\n  303 | $$ () | + " > p_a | -> emit_str
+    k | * 8 | + tmp3 > tmp | -> emit_u64
+    " | [8\n]\n" > p_a | -> emit_str
+    # ::Name_set_<field> [ > _sv ; 303 | $$ () | + <off> > _sp ; _sv | ]8 _sp ; 303 | $$ () | + <dirty> > _dp ; 1 | ]8 _dp ; _sv ]
+    "::" > p_a | -> emit_str
+    0x629FC0 | [8 > p_a | 0x629FC8 | [8 > tmp2 | -> emit_slice
+    "_set_" > p_a | -> emit_str
+    k | * 16 | + 0x62A800 > e_addr | e_addr | [8 > p_a | e_addr | + 8 | [8 > tmp2 | -> emit_slice
+    " [\n  > _sv\n  303 | $$ () | + " > p_a | -> emit_str
+    k | * 8 | + tmp3 > tmp | -> emit_u64
+    " > _sp\n  _sv | ]8 _sp\n  303 | $$ () | + " > p_a | -> emit_str
+    a_cnt | * 8 | + tmp3 > tmp | -> emit_u64
+    " > _dp\n  1 | ]8 _dp\n  _sv\n]\n" > p_a | -> emit_str
+    k | + 1 > k
+  ]
+  # ::Name_dirty & ::Name_clear_dirty
+  "::" > p_a | -> emit_str
+  0x629FC0 | [8 > p_a | 0x629FC8 | [8 > tmp2 | -> emit_slice
+  "_dirty [\n  303 | $$ () | + " > p_a | -> emit_str
+  a_cnt | * 8 | + tmp3 > tmp | -> emit_u64
+  " | [8\n]\n::" > p_a | -> emit_str
+  0x629FC0 | [8 > p_a | 0x629FC8 | [8 > tmp2 | -> emit_slice
+  "_clear_dirty [\n  303 | $$ () | + " > p_a | -> emit_str
+  a_cnt | * 8 | + tmp3 > tmp | -> emit_u64
+  " > _dp\n  0 | ]8 _dp\n  0\n]\n" > p_a | -> emit_str
+  # Advance PIC state arena bump offset past fields + dirty slot
+  a_cnt | + 1 | * 8 | + tmp3 | ]8 0x629FB0
 ]
 
 ::chk_top_enum [
@@ -807,7 +929,72 @@
   t_kind | ? [ == 14 : -> fn_skip_ret | 0 ]
   -> peek_tok
   t_kind | ? [ == 21 : -> fn_skip_err | 0 ]
+  # Optional explicit effect boundary: `uses [ Net, Fs, Ui, Clock ]`
+  0 | ]8 0x6297F0
+  -> peek_tok
+  "uses" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> fn_parse_uses | 0 ]
+  # Record @test fn if preceded by @test
+  0x629FA8 | [8 | ? [ == 1 : -> fn_record_test | 0 ]
+  0 | ]8 0x629FA8
   in_main | ? [ == 1 : -> compile_main_body | -> compile_sub_body ]
+  0 | ]8 0x6297F0
+]
+::fn_record_test [
+  0x629FF8 | [8 > tmp3
+  tmp3 | * 16 | + 0x62A000 > e_addr
+  fn_ptr | ]8 e_addr
+  e_addr | + 8 > e_addr
+  fn_len | ]8 e_addr
+  tmp3 | + 1 | ]8 0x629FF8
+]
+::fn_parse_uses [
+  -> next_tok
+  -> next_tok
+  0 > tmp3
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> next_tok
+    t_kind | ? [
+      23 : 0 > tmp
+      99 : 0 > tmp
+      1  : -> fn_mark_effect
+      _  : 1 > tmp
+    ]
+    tmp
+  ]
+  tmp3 | ]8 0x6297F0
+  0x6297E8 | [8 | || tmp3 | ]8 0x6297E8
+  # Hash fn_ptr/fn_len and store (hash, eff_mask) in 0x629800[eff_cnt]
+  fn_ptr > p_a
+  fn_len > tmp2
+  -> hash_slice_fnv
+  0x6297F8 | [8 > k
+  k | * 16 | + 0x629800 > e_addr
+  tmp | ]8 e_addr
+  e_addr | + 8 > e_addr
+  tmp3 | ]8 e_addr
+  k | + 1 | ]8 0x6297F8
+]
+::fn_mark_effect [
+  # Net=1 (N=78), Fs=2 (F=70), Ui=4 (U=85), Clock=8 (C=67)
+  t_ptr | [1 > b_a
+  b_a | ? [ == 78 : tmp3 | || 1 > tmp3 | 0 ]
+  b_a | ? [ == 70 : tmp3 | || 2 > tmp3 | 0 ]
+  b_a | ? [ == 85 : tmp3 | || 4 > tmp3 | 0 ]
+  b_a | ? [ == 67 : tmp3 | || 8 > tmp3 | 0 ]
+  1 > tmp
+]
+::hash_slice_fnv [
+  # Hash (p_a, tmp2) -> tmp
+  1469598103934665603 > tmp
+  0 > j
+  j | @ [ < tmp2 :
+    p_a | + j | [1 > b_a
+    tmp | ^ b_a | * 1099511628211 > tmp
+    j | + 1 > j
+  ]
 ]
 ::fn_skip_generics [ -> next_tok | -> next_tok | -> next_tok | 1 > d_cnt ]
 ::fn_end_params [ -> next_tok | 0 > tmp ]
@@ -1569,12 +1756,33 @@
 ]
 
 ::compile_direct_call [
-  # fn() or fn(a [, b [, c [, d]]]) -> [b > _fn_a1\n][c > _fn_a2\n][d > _fn_a3\n]a | -> fn
+  # fn() or fn(a [, b [, c [, d]]]) -> check effect safety boundary first!
   fn_ptr | ]8 0x628028
   fn_len | ]8 0x628030
+  0x6297F0 | [8 | & 4 | ? [ != 0 : -> chk_ui_effect_safety | 0 ]
   -> next_tok
   -> peek_tok
   t_kind | ? [ == 7 : -> call_emit_zero_args | -> call_emit_with_args ]
+]
+::chk_ui_effect_safety [
+  # Compile-time Android Main-Thread safety: forbid calling uses[Net/Fs] directly inside uses[Ui]!
+  0x628028 | [8 > p_a
+  0x628030 | [8 > tmp2
+  -> hash_slice_fnv
+  tmp > tmp3
+  0x6297F8 | [8 > k
+  0 > j
+  j | @ [ < k :
+    j | * 16 | + 0x629800 > e_addr
+    e_addr | [8 | ? [ == tmp3 : -> chk_ui_eff_hit | 0 ]
+    j | + 1 > j
+  ]
+]
+::chk_ui_eff_hit [
+  e_addr | + 8 | [8 | & 3 | ? [ != 0 : -> err_ui_effect | 0 ]
+]
+::err_ui_effect [
+  "EffectSafetyError: Net/Fs effect forbidden on Ui thread (offload via std.async)\n" | !$
 ]
 ::call_emit_zero_args [
   -> next_tok
@@ -1902,13 +2110,23 @@
 ]
 
 ::parse_pos_arg [
-  # Check if arg is "build" (b=98, u=117) or "apk" (a=97, p=112, k=107)
+  # Check if arg is "build" (b=98), "apk" (a=97), "check" (c=99), or "test" (t=116)
   p_a | [1 | ? [
-    98 : -> chk_build_cmd
-    97 : -> chk_apk_cmd
-    _  : -> set_in_path
+    98  : -> chk_build_cmd
+    97  : -> chk_apk_cmd
+    99  : -> chk_check_cmd
+    116 : -> chk_test_cmd
+    _   : -> set_in_path
   ]
 ]
+::chk_check_cmd [
+  p_a | + 1 | [1 | ? [ == 104 : -> mark_check_mode | -> set_in_path ]
+]
+::chk_test_cmd [
+  p_a | + 1 | [1 | ? [ == 101 : -> mark_test_mode | -> set_in_path ]
+]
+::mark_check_mode [ 2 > build_mode | k | + 1 > k ]
+::mark_test_mode  [ 3 > build_mode | k | + 1 > k ]
 ::chk_build_cmd [
   p_a | + 1 | [1 | ? [ == 117 : -> mark_build_mode | -> set_in_path ]
 ]
@@ -2009,6 +2227,7 @@
   0x628080 | [8 | ? [ != 0 : -> cmd_add_apkg | 0 ]
   0x628088 | [8 | ? [ != 0 : -> cmd_add_label | 0 ]
   0x6280A0 | [8 | ? [ != 0 : -> cmd_add_icon | 0 ]
+  0x6297E8 | [8 | & 1 | ? [ != 0 : -> cmd_add_perm_net | 0 ]
   " -o \"" > p_a
   -> cmd_str
   out_path > p_a
@@ -2058,7 +2277,32 @@
 ::cmd_tgt_apk   [ " --target android-apk" > p_a | -> cmd_str ]
 ::cmd_add_apkg  [ " --android-pkg " > p_a | -> cmd_str | 0x628080 | [8 > p_a | -> cmd_cstr ]
 ::cmd_add_label [ " --label \"" > p_a | -> cmd_str | 0x628088 | [8 > p_a | -> cmd_cstr | "\"" > p_a | -> cmd_str ]
-::cmd_add_icon  [ " --icon \"" > p_a | -> cmd_str | 0x6280A0 | [8 > p_a | -> cmd_cstr | "\"" > p_a | -> cmd_str ]
+::cmd_add_icon     [ " --icon \"" > p_a | -> cmd_str | 0x6280A0 | [8 > p_a | -> cmd_cstr | "\"" > p_a | -> cmd_str ]
+::cmd_add_perm_net [ tgt_os | ? [ == 3 : -> cmd_emit_perm_net | 0 ] ]
+::cmd_emit_perm_net [ " --perm-internet" > p_a | -> cmd_str ]
+
+::run_check_mode [
+  "OK: lesilc check passed (0 errors)\n" | $
+]
+
+::run_test_mode [
+  257 | $$ (-100, "_lesil_tmp.axil", 577, 420) > k
+  k | ? [ < 0 : "Error: cannot write _lesil_tmp.axil\n" | !$ | 0 ]
+  out_ptr | - 0x540000 > tmp2
+  1 | $$ (k, 0x540000, tmp2, 0)
+  3 | $$ (k, 0, 0, 0)
+  0x610000 > cmd_ptr
+  34 | -> cmd_ch
+  257 | $$ (-100, "axil-lang\\bin\\axilc.exe", 0, 0) > k
+  k | ? [ >= 0 : -> cmd_axilc_cwd | -> cmd_axilc_rel ]
+  " _lesil_tmp.axil -o _lesil_test.exe && _lesil_test.exe && del _lesil_tmp.axil _lesil_test.exe\"" > p_a
+  -> cmd_str
+  0 | -> cmd_ch
+  300 | $$ ("msvcrt.dll") > tmp
+  301 | $$ (tmp, "system") > tmp2
+  302 | $$ (tmp2, 0x610000) > k
+  k | ? [ != 0 : "Error: lesilc test failed\n" | !$ | 0 ]
+]
 
 ::write_out_file [
   257 | $$ (-100, out_path, 577, 420) > k
@@ -2207,4 +2451,9 @@ k | ? [ < 0 : "Error: cannot open input .lesil file\n" | !$ | 0 ]
 -> resolve_imports
 -> lex_all
 -> compile_all
-build_mode | ? [ == 1 : -> run_build_mode | -> finish_axil_out ]
+build_mode | ? [
+  1 : -> run_build_mode
+  2 : -> run_check_mode
+  3 : -> run_test_mode
+  _ : -> finish_axil_out
+]

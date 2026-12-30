@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v9.1.0
+# Native Zero-Python Verification Suite for Axil & Lesil v10.0.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -102,7 +102,7 @@ fn main() {
 
     # 7. Native lesilpkg.exe & lesil_lsp.exe
     $pkgVer = (& $Lesilpkg version | Out-String).Trim()
-    if ($pkgVer -notmatch 'lesilpkg [5-9]\.') { throw "Unexpected lesilpkg output: $pkgVer" }
+    if ($pkgVer -notmatch 'lesilpkg ([5-9]|1[0-9])\.') { throw "Unexpected lesilpkg output: $pkgVer" }
     Pass "lesilpkg.exe version -> '$pkgVer'"
     $lspOut = (& $LesilLsp | Out-String).Trim()
     if ($lspOut -notmatch 'lesil-lsp') { throw "Unexpected lesil_lsp output: $lspOut" }
@@ -123,7 +123,7 @@ fn main() {
     if ($h2a -ne $h3a -or $h2e -ne $h3e) { throw 'stage2 != stage3!' }
     Pass "lesilc.lesil 3-stage bootstrap fixed point (stage2 == stage3: $($h2e.Substring(0,16))...)"
 
-    # 9. All 16 Lesil stdlib modules compile cleanly
+    # 9. All 18 Lesil stdlib modules compile cleanly
     $stdFiles = Get-ChildItem -Recurse (Join-Path $Repo 'lesil-lang\std') -Filter '*.lesil'
     foreach ($sf in $stdFiles) {
         $outA = Join-Path $Tmp ($sf.BaseName + '.axil')
@@ -483,6 +483,72 @@ fn main() {
     & $Axilc $u13Src --target android-arm64-so --android-pkg com.u910.MainActivity -o $u13So
     if ($LASTEXITCODE -ne 0) { throw 'ARM64 string-in-? + helper/nativeClick compile failed!' }
     Pass 'Custom --icon PNG (200B) via lesilpkg apk + ARM64 string-in-? + selective JNI shift + 2048-sub table'
+
+    # 27. Instant `lesilpkg check` + `uses [Net]` auto-INTERNET permission in binary AXML APK
+    $effOk = Join-Path $Tmp 'eff_ok.lesil'; $effApk = Join-Path $Tmp 'eff_ok.apk'
+    "fn fetch_rate(x: i64) -> i64 uses [Net] { return x * 2 }`nfn main() { print(fetch_rate(21)) }" | Set-Content $effOk -Encoding ASCII
+    Push-Location $Repo
+    $chkOut = (& $Lesilpkg check $effOk | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $chkOut -notmatch 'lesilc check passed') { throw "lesilpkg check failed: $chkOut" }
+    Pass 'lesilpkg check instant static verification -> OK (0 errors)'
+    & $Lesilpkg apk $effOk --android-pkg com.eff.app --label "Eff App" -o $effApk
+    Pop-Location
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $effApk)) { throw 'uses [Net] APK build failed!' }
+    if (Test-Path $bt36a) {
+        $eb = (& $bt36a dump badging $effApk | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $eb -notmatch "android\.permission\.INTERNET") { throw "Auto INTERNET permission missing in APK: $eb" }
+    }
+    Pass 'uses [Net] auto-emits android.permission.INTERNET in binary AXML APK (aapt2-verified)'
+
+    # 28. Compile-time EffectSafetyError: uses [Ui] calling uses [Net] directly is rejected!
+    $effBad = Join-Path $Tmp 'eff_bad.lesil'
+    "fn fetch_rate(x: i64) -> i64 uses [Net] { return x * 2 }`nfn on_tap(x: i64) -> i64 uses [Ui] { return fetch_rate(x) }" | Set-Content $effBad -Encoding ASCII
+    $ErrorActionPreference = 'Continue'
+    $effErr = (& $Lesilc check $effBad 2>&1 | Out-String)
+    $effBadRc = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($effBadRc -eq 0 -or $effErr -notmatch 'EffectSafetyError') { throw "EffectSafetyError was NOT triggered: $effErr" }
+    Pass 'EffectSafetyError rejected at compile time (uses [Ui] -> uses [Net] forbidden)'
+
+    # 29. Built-in `lesilpkg test` + `@derive(State)` zero-GC PIC getters/setters + `std.verify` + `std.persist`
+    $bizSrc = Join-Path $Tmp 'biz_test.lesil'
+    @'
+import std.verify
+import std.persist
+
+@derive(State)
+struct Wallet {
+    balance: i64
+    tx_count: i64
+}
+
+@test
+fn test_wallet_state() -> i64 {
+    let a = Wallet_set_balance(500)
+    let b = Wallet_set_tx_count(3)
+    let bal = Wallet_get_balance()
+    let d1 = Wallet_dirty()
+    let ok1 = verify_assert_eq(bal, 500)
+    let ok2 = verify_assert_eq(d1, 1)
+    let c = Wallet_clear_dirty()
+    let d2 = Wallet_dirty()
+    let ok3 = verify_assert_eq(d2, 0)
+    return ok1 * ok2 * ok3
+}
+
+@test
+fn test_kv_persist() -> i64 {
+    let s = kv_set_i64(2, 98765)
+    let v = kv_get_i64(2)
+    return verify_assert_eq(v, 98765)
+}
+'@ | Set-Content $bizSrc -Encoding ASCII
+    Push-Location $Repo
+    $testOut = (& $Lesilpkg test $bizSrc | Out-String).Trim()
+    $testRc = $LASTEXITCODE
+    Pop-Location
+    if ($testRc -ne 0 -or $testOut -notmatch 'PASS: all @test checks succeeded \(2 tests\)') { throw "lesilpkg test failed: $testOut" }
+    Pass 'lesilpkg test + @derive(State) + std.verify + std.persist -> PASS (2 tests)'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {

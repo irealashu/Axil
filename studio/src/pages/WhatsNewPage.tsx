@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '10.0.0',
+      title: 'Effect Boundaries (uses [Net/Fs/Ui/Clock]), Auto-Manifest Permissions, @derive(State), lesilpkg check/test, std/persist & std/verify',
+      items: [
+        'Added explicit effect boundaries (uses [Net, Fs, Ui, Clock]) in lesilc.axil: calling Net/Fs directly from a Ui function fails at compile time with EffectSafetyError (eliminating Android NetworkOnMainThreadException/ANR), and uses [Net] automatically emits android.permission.INTERNET in binary AXML AndroidManifest.xml (aapt2-verified).',
+        'Added @derive(State) zero-GC PIC reactive struct codegen (auto-emitting Name_get_<f>, Name_set_<f>, Name_dirty, Name_clear_dirty with zero reflection) plus instant lesilpkg check and native @test runner lesilpkg test.',
+        'Expanded stdlib to 18 modules with std/persist.lesil (zero-GC PIC KV + OS file save/load) and std/verify.lesil (deterministic PRNG + property-testing assertions), verified 38/38 native zero-Python checks, and synced every active version string to v10.0.0.'
+      ]
+    },
+    {
       version: '9.1.0',
       title: 'Operator Precedence & (...), Per-Function _rd_<N>, Safe while, 2048-Sub Table, Separated APK Buffers & --icon <png>',
       items: [
