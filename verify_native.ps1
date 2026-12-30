@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v10.1.0
+# Native Zero-Python Verification Suite for Axil & Lesil v10.2.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -575,8 +575,8 @@ fn test_kv_persist() -> i64 {
     $elErr = (& $Axilc $elSrc -o $elExe 2>&1 | Out-String)
     $elRc = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    if ($elRc -eq 0 -or $elErr -notmatch 'Line: 3:') { throw "Line number diagnostic missing: $elErr" }
-    Pass 'axilc.exe source line numbers in compiler errors -> Line: 3:'
+    if ($elRc -eq 0 -or $elErr -notmatch "Line: 3:.*'unknown_var'") { throw "Line/token diagnostic missing: $elErr" }
+    Pass "axilc.exe source line + token name in errors -> Line: 3: Error: undefined variable 'unknown_var'"
 
     # 33. First-class mixed `import core from "<path>.axil"` in Lesil
     $axMod = Join-Path $Tmp 'mycore.axil'; $mxSrc = Join-Path $Tmp 'mixed.lesil'; $mxExe = Join-Path $Tmp 'mixed.exe'
@@ -585,6 +585,47 @@ fn test_kv_persist() -> i64 {
     Push-Location $Repo; & $Lesilpkg build $mxSrc -o $mxExe; Pop-Location
     if ($LASTEXITCODE -ne 0 -or (& $mxExe | Out-String).Trim() -ne '42') { throw 'Mixed import .axil in Lesil failed!' }
     Pass 'First-class mixed `import core from "file.axil"` in Lesil -> 42'
+
+    # 34. AI-agent docs & machine-readable schema (AGENTS.md, llms.txt, STDLIB_INDEX.md, docs/grammar.json)
+    foreach ($doc in @('AGENTS.md', 'llms.txt', 'lesil-lang\docs\STDLIB_INDEX.md', 'docs\grammar.json')) {
+        if (-not (Test-Path (Join-Path $Repo $doc))) { throw "Missing AI doc: $doc" }
+    }
+    $gram = Get-Content (Join-Path $Repo 'docs\grammar.json') -Raw | ConvertFrom-Json
+    if ($gram.schema_version -ne '10.2.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
+    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v10.2.0)'
+
+    # 35. Self-documenting CLI introspection (`lesilpkg stdlib` & `lesilpkg targets`)
+    $stdOut = (& $Lesilpkg stdlib | Out-String)
+    $tgtOut = (& $Lesilpkg targets | Out-String)
+    if ($stdOut -notmatch '18 modules' -or $tgtOut -notmatch 'android-apk') { throw 'lesilpkg stdlib/targets failed!' }
+    Pass 'lesilpkg stdlib (18 modules) & lesilpkg targets introspection'
+
+    # 36. Structured `--json` diagnostics & hallucination guardrails (E006 else-if, E007 println!)
+    $jOk = Join-Path $Tmp 'j_ok.lesil'; 'fn main() { print(1) }' | Set-Content $jOk -Encoding ASCII
+    $jOut = (& $Lesilpkg check $jOk --json | Out-String).Trim() | ConvertFrom-Json
+    if (-not $jOut.ok -or $jOut.version -ne '10.2.0') { throw 'lesilpkg check --json ok failed!' }
+    $jE6 = Join-Path $Tmp 'j_e6.lesil'; 'fn main() { if 1 == 2 { print(1) } else if 1 == 1 { print(2) } }' | Set-Content $jE6 -Encoding ASCII
+    $jE7 = Join-Path $Tmp 'j_e7.lesil'; 'fn main() { println(1) }' | Set-Content $jE7 -Encoding ASCII
+    $ErrorActionPreference = 'Continue'
+    $e6Out = (& $Lesilc check $jE6 --json 2>&1 | Out-String)
+    $e7Out = (& $Lesilc check $jE7 --json 2>&1 | Out-String)
+    $ErrorActionPreference = 'Stop'
+    if ($e6Out -notmatch '"code":"E006"' -or $e7Out -notmatch '"code":"E007"') { throw "Guardrails failed: $e6Out | $e7Out" }
+    Pass 'Structured --json diagnostics + E006 (else if) & E007 (println!) guardrails'
+
+    # 37. Golden starter templates (`lesilpkg new --template android` & `--template mixed`)
+    $tAndDir = Join-Path $Tmp 'tpl_and'; $tMixDir = Join-Path $Tmp 'tpl_mix'
+    & $Lesilpkg new $tAndDir --template android | Out-Null
+    $tAndChk = (& $Lesilpkg check (Join-Path $tAndDir 'main.lesil') --json | Out-String).Trim() | ConvertFrom-Json
+    if (-not $tAndChk.ok) { throw 'Android starter template failed check!' }
+    & $Lesilpkg new $tMixDir --template mixed | Out-Null
+    Push-Location $tMixDir
+    & $Lesilpkg build main.lesil -o mix.exe
+    $tMixRc = $LASTEXITCODE
+    $tMixOut = if ($tMixRc -eq 0) { (& .\mix.exe | Out-String).Trim() } else { '' }
+    Pop-Location
+    if ($tMixRc -ne 0 -or $tMixOut -ne '42') { throw "Mixed starter template failed: rc=$tMixRc out=$tMixOut" }
+    Pass 'Golden templates (`lesilpkg new --template android` check OK + `--template mixed` -> 42)'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {

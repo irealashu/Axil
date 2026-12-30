@@ -2,6 +2,17 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [10.2.0] — AI-Agent Readiness: `AGENTS.md`, `llms.txt`, `STDLIB_INDEX.md`, `docs/grammar.json`, `--json` Diagnostics, Hallucination Guardrails & Starter Templates
+- **AI-Agent Knowledge & Schema (`AGENTS.md`, `llms.txt`, `lesil-lang/docs/STDLIB_INDEX.md`, `docs/grammar.json`)**: Added a concise root `AGENTS.md` (<180 lines), standard `llms.txt`, single-file signature index of all 18 Lesil stdlib modules + Axil core libraries, and machine-readable `docs/grammar.json` (syntax, precedence, effects, targets, error codes `E001`–`E008`).
+- **Structured `--json` Diagnostics & Hallucination Guardrails (`lesil-lang/compiler/lesilc.axil`, `axil-lang/src/axilc.axil`)**:
+  - Added `--json` output on `lesilc check` / `lesilpkg check` emitting machine-parseable `{"ok":true,"version":"10.2.0","errors":[]}` or `{"ok":false,"code":"E00x","message":"...","hint":"..."}`.
+  - Added compile-time syntax guardrails for common Rust/Kotlin agent traps (`E006` for `else if`, `E007` for `println!`).
+  - Upgraded `axilc.exe` undefined-variable errors to include both 1-based line number and exact offending token name (`Line: 3: Error: undefined variable 'foo_bar'`).
+- **Self-Documenting CLI & Golden Starter Templates (`lesil-lang/tools/lesilpkg.axil`)**:
+  - Added `lesilpkg stdlib` and `lesilpkg targets` introspection commands.
+  - Upgraded `lesilpkg new <dir> [--template cli|android|mixed]` with CI-verified starter templates.
+- Rebuilt `axilc.exe` (`stage2 == stage3`), Linux ELF64 `axilc_stage1/2/3`, `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, verified **46/46** native checks, and synced every active version string to `v10.2.0`.
+
 ## [10.1.0] — Real `resources.arsc` Launcher Icon Linking, Direct `-> fn(a, b, c)` Calls, Nested `?`, Line-Number Errors & Mixed `.axil` Imports
 - **Real `resources.arsc` & `android:icon="@mipmap/ic_launcher"` (`axil-lang/src/axilc.axil`)**: Replaced the 12 B stub with a complete 584 B binary `resources.arsc` defining `@mipmap/ic_launcher` (`0x7F010000` → `res/mipmap-xxhdpi/ic_launcher.png`) and linked `android:icon` (`0x01010002`) in binary AXML `AndroidManifest.xml` — verified by `aapt2 dump badging` showing `icon='res/mipmap-xxhdpi/ic_launcher.png'` with zero `aapt2` at build time.
 - **Direct Multi-Arg Calls `-> fn(a, b, c)` (`axil-lang/src/axilc.axil`)**: Added direct register-passed multi-argument calls (`rdi..r9` on x86-64, `x0..x7` on ARM64) for `::fn(a, b, c) [ ... ]`, eliminating manual `.bss` mailboxes.

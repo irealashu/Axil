@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v10.1.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v10.2.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -2706,7 +2706,12 @@
   e_addr | - 0x69B400 > tmp2
   1 | $$ (2, 0x69B400, tmp2, 0)
 ]
-::err_undef_var [ -> print_err_line | "Error: undefined variable\n" | !$ ]
+::err_undef_var [
+  -> print_err_line
+  "Error: undefined variable '" > p_a | p_a | [8 > tmp2 | p_a | + 8 > p_a | 1 | $$ (2, p_a, tmp2, 0)
+  1 | $$ (2, s_ptr, s_len, 0)
+  "'\n" | !$
+]
 ::err_bad_inline [ -> print_err_line | "Error: bad inline token\n" | !$ ]
 
 ::emit_subcall [

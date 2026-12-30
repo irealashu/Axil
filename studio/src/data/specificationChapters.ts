@@ -173,7 +173,7 @@ i | @ [ > 0 : i | $ | i | - 1 > i ]`,
   {
     num: 8,
     title: 'Complete Formal EBNF Grammar',
-    summary: 'Concise formal EBNF production rules governing the core Axil v10.1.0 syntax.',
+    summary: 'Concise formal EBNF production rules governing the core Axil v10.2.0 syntax.',
     body: 'Every valid Axil core pipeline conforms to the following Extended Backus-Naur Form (EBNF) grammar:',
     codeSnippet: `program         = { statement ( "\\n" | ";" ) } ;
 statement       = stream_head { pipe_op | store_op } ;
@@ -235,7 +235,7 @@ IDENT           = ( letter | "_" ) { letter | digit | "_" } ;`
     num: 11,
     title: 'Compiler CLI, Diagnostics & Error Reference',
     summary: 'Command-line flags, binary introspection tools, and compile-time error diagnostics.',
-    body: 'As of v10.1.0 (100% zero Python across the entire repository), the self-hosted native compilers axilc.exe (61.4 KB), axilc_stage2 (58.9 KB Linux ELF64), and lesilc.exe (25.6 KB) compile directly to Linux W^X ELF64, Windows PE32+ (.exe and .dll), and Android 14–16 Bionic arm64-v8a .so, Dalvik classes.dex, and 18 KB Material 3 APKs with zero Python, zero Java, zero Kotlin, and zero Gradle.',
+    body: 'As of v10.2.0 (100% zero Python across the entire repository), the self-hosted native compilers axilc.exe (61.4 KB), axilc_stage2 (58.9 KB Linux ELF64), and lesilc.exe (25.6 KB) compile directly to Linux W^X ELF64, Windows PE32+ (.exe and .dll), and Android 14–16 Bionic arm64-v8a .so, Dalvik classes.dex, and 18 KB Material 3 APKs with zero Python, zero Java, zero Kotlin, and zero Gradle.',
     codeSnippet: `# Zero-Python native compiler (Win64 .exe, .dll, Android .so, or Linux ELF64)
 ./axil-lang/bin/axilc.exe program.axil -o program.exe
 ./axil-lang/bin/axilc.exe mathlib.axil -o mathlib.dll
@@ -257,7 +257,7 @@ python3 axil-lang/bootstrap/axilc.py program.axil --dump-tokens --dump-asm --rea
     num: 12,
     title: 'Axil v4.0+ Multi-Target & Optimizer Architecture',
     summary: '19 zero-memory register slots (11 GPRs + XMM8–15), GVN/comptime, AVX2 prefetcht0, Arena/RingBuf/io_uring, 9 targets, and zero-Python self-hosting.',
-    body: 'Axil & Lesil v10.1.0 deliver a complete, 100% zero-Python self-hosting multi-target systems and mobile platform with pure-Axil/Lesil compiler sources and 21/21 native verification checks.',
+    body: 'Axil & Lesil v10.2.0 deliver a complete, 100% zero-Python self-hosting multi-target systems and mobile platform with pure-Axil/Lesil compiler sources and 21/21 native verification checks.',
     details: [
       { label: '19 Zero-Memory Register Slots', text: '11 pinned GPRs plus 1-cycle vmovq spilling to XMM8–XMM15, single-pass GVN/CSE, comptime stream folding, dead-branch elimination, 64-token leaf inlining, and AVX2 prefetcht0.' },
       { label: 'Zero-Python Native Toolchain', text: 'Standalone axilc.exe (68.6 KB), axilfmt.exe (3.1 KB), and axillint.exe (3.6 KB) compile and verify Axil programs without Python, GCC, LLVM, or NDK.' },
@@ -267,7 +267,7 @@ python3 axil-lang/bootstrap/axilc.py program.axil --dump-tokens --dump-asm --rea
   },
   {
     num: 13,
-    title: 'Lesil Application Language Specification (v10.1.0)',
+    title: 'Lesil Application Language Specification (v10.2.0)',
     summary: 'Zero-GC, data-oriented application language compiling directly onto Axil with lexical regions, SoA table<T> SIMD fusion, exhaustive match, and self-hosted lesilc.lesil.',
     body: 'Lesil (.lesil) is the high-level application language built directly on top of Axil. Its pure-Axil compiler (lesilc.exe, 26.6 KB) and self-hosted compiler (lesilc.lesil, 7.1 KB, stage2 == stage3 SHA-256 verified) lower ergonomic application code into register-friendly Axil pipelines with zero GC, zero runtime VM, and zero Python.',
     codeSnippet: `table Tx { amount: i64, settled: i64 }

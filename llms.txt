@@ -1,0 +1,11 @@
+# Axil & Lesil (v10.2.0) — Zero-Dependency Self-Hosting Systems & Application Languages
+
+> Dual self-hosting, zero-GC, zero-Python, zero-JVM, zero-LLVM programming stack compiling directly to Linux W^X ELF64, Windows PE32+ (.exe/.dll), Android 14-16 Bionic .so + Dalvik classes.dex + binary AXML/resources.arsc APKs, and WebAssembly.
+
+## Key Files for AI Agents
+- [AGENTS.md](AGENTS.md): Primary quick-start, CLI commands, modern idioms, and syntax guardrails.
+- [docs/grammar.json](docs/grammar.json): Machine-readable grammar, operators, attributes, effects, targets, and error codes.
+- [lesil-lang/docs/STDLIB_INDEX.md](lesil-lang/docs/STDLIB_INDEX.md): Complete function index for all 18 Lesil stdlib modules and Axil core libraries.
+- [axil-lang/docs/SPECIFICATION.md](axil-lang/docs/SPECIFICATION.md): Formal Axil language specification.
+- [README.md](README.md): Repository overview, benchmarks vs Rust/C++, and monorepo structure.
+- [CHANGELOG.md](CHANGELOG.md): Complete version history through v10.2.0.

@@ -1,0 +1,81 @@
+{
+  "schema_version": "10.2.0",
+  "languages": ["axil", "lesil"],
+  "zero_python": true,
+  "binaries": {
+    "axilc": "axil-lang/bin/axilc.exe",
+    "axilc_linux": "axil-lang/bin/axilc_stage2",
+    "lesilc": "lesil-lang/bin/lesilc.exe",
+    "lesilpkg": "lesil-lang/bin/lesilpkg.exe",
+    "lesil_lsp": "lesil-lang/bin/lesil_lsp.exe"
+  },
+  "targets": [
+    "windows-x86_64-native",
+    "windows-x86_64-dll",
+    "linux-x86_64",
+    "android-arm64-so",
+    "android-dex",
+    "android-apk"
+  ],
+  "apk_flags": [
+    "--android-pkg <com.example.app>",
+    "--label <App Name>",
+    "--icon <path/to/icon.png>",
+    "--perm-internet"
+  ],
+  "lesil_syntax": {
+    "imports": [
+      "import std.<module>",
+      "import \"path/to/file.axil\"",
+      "import <alias> from \"path/to/file.axil\""
+    ],
+    "attributes": [
+      "@derive(State)",
+      "@derive(State, Persist, Json)",
+      "@test",
+      "@target(\"windows\"|\"linux\"|\"android\")"
+    ],
+    "effects": {
+      "syntax": "fn name(args) -> i64 uses [Net, Fs, Ui, Clock] { ... }",
+      "rules": [
+        "Calling uses [Net] or uses [Fs] directly from uses [Ui] triggers compile-time EffectSafetyError (E004).",
+        "Using Net anywhere in an APK automatically emits android.permission.INTERNET in binary AndroidManifest.xml."
+      ]
+    },
+    "precedence_high_to_low": [
+      "( expr )",
+      "* / %",
+      "+ -",
+      "== != < <= > >="
+    ],
+    "unsupported_constructs_and_rewrites": {
+      "else if": "Use nested else { if cond { ... } }",
+      "if a && b": "Use nested if a { if b { ... } }",
+      "println!(x)": "Use print(x)",
+      "g(f(x))": "Bind intermediate: let t = f(x); g(t)"
+    }
+  },
+  "axil_syntax": {
+    "stream_ops": ["|", "> var", "[1", "[2", "[4", "[8", "]1", "]2", "]4", "]8", "$", "!$", "$$"],
+    "subroutines": {
+      "define": "::name(p0, p1, ...) [ body ]",
+      "call_stream": "arg0 | -> name",
+      "call_multi_arg": "-> name(a0, a1, a2)"
+    },
+    "control_flow": {
+      "branch": "? [ cmp rhs : true_arm | false_arm ]",
+      "loop": "@ [ cmp rhs : body ]"
+    },
+    "pic_arena_syscall": "303 | $$ ()"
+  },
+  "error_codes": {
+    "E001": "RegionEscapeError: cannot return inner-region pointer",
+    "E002": "ExhaustivenessError: non-exhaustive match on enum",
+    "E003": "ImportError: imported Lesil/Axil module not found",
+    "E004": "EffectSafetyError: Net/Fs effect forbidden on Ui thread (offload via std.async)",
+    "E005": "BufferOverflowError: OUT_BUF or TOK_BUF capacity exceeded",
+    "E006": "SyntaxHint: 'else if' is not supported; use nested 'else { if cond { ... } }'",
+    "E007": "SyntaxHint: 'println!' is Rust syntax; use 'print(val)' in Lesil",
+    "E008": "SyntaxHint: compound '&&'/'||' in 'if' is not supported; nest 'if a { if b { ... } }'"
+  }
+}

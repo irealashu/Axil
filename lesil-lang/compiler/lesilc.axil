@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v10.1.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v10.2.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -572,7 +572,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v10.1.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v10.2.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _rv_0\n0 > _rd_0\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
@@ -1192,7 +1192,13 @@
 ::chk_stmt_for    [ "for" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_for | -> chk_stmt_match ] ]
 ::chk_stmt_match  [ "match" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_match_stmt | -> chk_stmt_io ] ]
 ::chk_stmt_io     [ "io" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_io_print | -> chk_stmt_print ] ]
-::chk_stmt_print  [ "print" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_print_call | -> compile_assign_or_expr ] ]
+::chk_stmt_print   [ "print" > p_b | -> str_eq | match_ok | ? [ == 1 : -> compile_print_call | -> chk_stmt_println ] ]
+::chk_stmt_println [ "println" > p_b | -> str_eq | match_ok | ? [ == 1 : -> err_rust_println | -> compile_assign_or_expr ] ]
+::err_rust_println [
+  0x6280B0 | [8 | ? [ == 1 : -> err_e007_json | -> err_e007_txt ]
+]
+::err_e007_txt  [ "[E007] SyntaxHint: 'println!' is Rust syntax; use 'print(val)' in Lesil\n" | !$ ]
+::err_e007_json [ "{\"ok\":false,\"code\":\"E007\",\"message\":\"'println!' is Rust syntax\",\"hint\":\"Use 'print(val)' in Lesil\"}\n" | !$ ]
 
 ::compile_let [
   -> next_tok
@@ -1341,6 +1347,10 @@
 ]
 ::compile_else_arm [
   -> next_tok
+  -> peek_tok
+  "if" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> err_else_if | 0 ]
   "_if_e | @ [ == 1 :\n" > p_a
   -> emit_str
   0x628070 | [8 | + 1 | ]8 0x628070
@@ -1351,6 +1361,11 @@
   "0 > _if_e\n]\n" > p_a
   -> emit_str
 ]
+::err_else_if [
+  0x6280B0 | [8 | ? [ == 1 : -> err_e006_json | -> err_e006_txt ]
+]
+::err_e006_txt  [ "[E006] SyntaxHint: 'else if' is not supported; use nested 'else { if cond { ... } }'\n" | !$ ]
+::err_e006_json [ "{\"ok\":false,\"code\":\"E006\",\"message\":\"'else if' is not supported\",\"hint\":\"Use nested 'else { if cond { ... } }'\"}\n" | !$ ]
 
 ::compile_while [
   -> next_tok
@@ -1789,8 +1804,10 @@
   e_addr | + 8 | [8 | & 3 | ? [ != 0 : -> err_ui_effect | 0 ]
 ]
 ::err_ui_effect [
-  "EffectSafetyError: Net/Fs effect forbidden on Ui thread (offload via std.async)\n" | !$
+  0x6280B0 | [8 | ? [ == 1 : -> err_e004_json | -> err_e004_txt ]
 ]
+::err_e004_txt  [ "[E004] EffectSafetyError: Net/Fs effect forbidden on Ui thread (offload via std.async)\n" | !$ ]
+::err_e004_json [ "{\"ok\":false,\"code\":\"E004\",\"message\":\"EffectSafetyError: Net/Fs effect forbidden on Ui thread\",\"hint\":\"Offload via std.async or remove uses [Ui]\"}\n" | !$ ]
 ::call_emit_zero_args [
   -> next_tok
   "0 | -> " > p_a
@@ -2162,14 +2179,19 @@
   k | + 2 > k
 ]
 ::flag_long [
-  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105)
+  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105), --json (j=106)
   p_a | + 2 | [1 | ? [
     116 : -> flag_target
     97  : -> flag_apkg
     108 : -> flag_label
     105 : -> flag_icon
+    106 : -> flag_json
     _   : k | + 1 > k
   ]
+]
+::flag_json [
+  1 | ]8 0x6280B0
+  k | + 1 > k
 ]
 ::flag_icon [
   k | + 1 | * 8 | + 0x69FE00 | [8 | ]8 0x6280A0
@@ -2289,8 +2311,10 @@
 ::cmd_emit_perm_net [ " --perm-internet" > p_a | -> cmd_str ]
 
 ::run_check_mode [
-  "OK: lesilc check passed (0 errors)\n" | $
+  0x6280B0 | [8 | ? [ == 1 : -> run_check_json | -> run_check_txt ]
 ]
+::run_check_txt  [ "OK: lesilc check passed (0 errors)\n" | $ ]
+::run_check_json [ "{\"ok\":true,\"version\":\"10.2.0\",\"errors\":[]}\n" | $ ]
 
 ::run_test_mode [
   257 | $$ (-100, "_lesil_tmp.axil", 577, 420) > k

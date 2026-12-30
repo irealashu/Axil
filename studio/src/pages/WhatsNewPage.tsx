@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '10.2.0',
+      title: 'AI-Agent Readiness: AGENTS.md, llms.txt, STDLIB_INDEX.md, grammar.json, --json Diagnostics, Guardrails & Starter Templates',
+      items: [
+        'Added root AGENTS.md, llms.txt, single-file lesil-lang/docs/STDLIB_INDEX.md (all 18 Lesil stdlib modules + Axil core libs), and machine-readable docs/grammar.json while preserving 100% zero-Python, zero-GC bare-metal self-hosting.',
+        'Added structured --json diagnostics on lesilc/lesilpkg check, compile-time hallucination guardrails (E006 else-if, E007 println!), and offending-token + line-number errors in axilc.exe.',
+        'Added self-documenting lesilpkg stdlib & lesilpkg targets CLI introspection plus CI-verified starter templates (lesilpkg new --template cli|android|mixed), verified 46/46 native checks, and synced every active version string to v10.2.0.'
+      ]
+    },
+    {
       version: '10.1.0',
       title: 'Real resources.arsc Icon Linking, Direct -> fn(a,b,c) Calls, Nested ?, Line-Number Errors & Mixed .axil Imports',
       items: [
