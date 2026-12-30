@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '8.0.0',
+      title: 'AAPCS64 CallVoidMethodA/NewObjectA, Real ui_render_tree, 16-Param Call Stack, JNI Signatures & 5-Entry Resource APK',
+      items: [
+        'Migrated axil-lang/lib/android_ui.axil to AAPCS64-safe CallVoidMethodA (504) / NewObjectA (240) / CallObjectMethodA (288) using a PIC jvalue* array (303 | $$ () + 0xE800), eliminating ARM64 C varargs float ABI bugs on setTextSize, setCornerRadius, and LayoutParams weight.',
+        'Wired lesil-lang/std/ui/compose.lesil ui_render_tree(env, activity) to instantiate real Android LinearLayout, TextView (with NewGlobalRef tracking), Button + DEX-emitted AxilClick, and Activity.setContentView, plus ui_destroy_tree(env) GlobalRef cleanup.',
+        'Added automatic ::nativeOnCreate(env, act, bundle) JNI parameter signatures and a recursion-safe 16-parameter .bss call stack (_asp) in lesilc.axil, PIC i64_to_str/str_concat/dec_mul in std/core.lesil, and 5-entry APK packaging (resources.arsc + PNG icon + --android-pkg/--label forwarding, 27/27 native checks).'
+      ]
+    },
+    {
       version: '7.0.0',
       title: 'Production Native Android Platform: ARM64 PIC .rodata/.bss, 16 KB ZIP Alignment, onDestroy Lifecycle & Nested-if Return Guard',
       items: [

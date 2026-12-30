@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v7.0.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v8.0.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -3305,13 +3305,39 @@
   -> patch_rel32
 ]
 
+::x64_parse_sub_params [
+  # Parse optional (p0, p1, ...) after ::name on x86-64 and register each param in SYM_TAB
+  -> next_tok
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> next_tok
+    t_type | ? [
+      24 : 0 > tmp
+      4  : -> x64_reg_sub_param
+      _  : 1 > tmp
+    ]
+    tmp
+  ]
+]
+::x64_reg_sub_param [
+  t_val > s_ptr
+  t_len > s_len
+  0 > stream_type
+  -> get_or_add_sym
+  1 > tmp
+]
+
 ::compile_subdef [
-  # :: name [ body ]
+  # :: name [(p0, p1, ...)] [ body ]
   -> next_tok
   t_type | ? [ != 4 : "Error: expected sub name after ::\n" | !$ | 0 ]
   t_val > s_ptr
   t_len > s_len
   -> find_or_add_sub
+  found_idx | -> push_pstk
+  -> peek_tok
+  t_type | ? [ == 23 : -> x64_parse_sub_params | 0 ]
+  -> pop_pstk > found_idx
   -> next_tok
   t_type | ? [ != 20 : "Error: expected '[' after ::name\n" | !$ | 0 ]
 
@@ -6267,16 +6293,45 @@
   0x69B280 | ]8 0x69B130
   -> write_zip_entry
   0 | ]8 0x69B14C
-  # Central Directory
+  # Entry 3: minimal resources.arsc (12B RES_TABLE_TYPE header) at 0x6B9900
+  0x0000000C000C0002 | ]8 0x6B9900
+  0 | ]4 0x6B9908
+  "resources.arsc" > p_a
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x6B9900 | ]8 0x69B120
+  12 | ]8 0x69B128
+  0x69B2C0 | ]8 0x69B130
+  -> write_zip_entry
+  # Entry 4: valid 67B 1x1 PNG launcher icon (res/mipmap-xxhdpi/ic_launcher.png) at 0x6B9800
+  0x0A1A0A0D474E5089 | ]8 0x6B9800
+  0x524448490D000000 | ]8 0x6B9808
+  0x0100000001000000 | ]8 0x6B9810
+  0x900000000208 | ]8 0x6B9818
+  0x0A00000053DE77 | ]8 0x6B981E
+  0x78016354414449 | ]8 0x6B9825
+  0x0000050001020060 | ]8 0x6B982C
+  0x0000000029D50200 | ]8 0x6B9832
+  0x826042AE444E4549 | ]8 0x6B983B
+  "res/mipmap-xxhdpi/ic_launcher.png" > p_a
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x6B9800 | ]8 0x69B120
+  67 | ]8 0x69B128
+  0x69B300 | ]8 0x69B130
+  -> write_zip_entry
+  # Central Directory (5 entries)
   pkg_ptr | - 0x6C0000 | ]8 0x69B140
   0x69B200 > e_addr | -> write_zip_cd
   0x69B240 > e_addr | -> write_zip_cd
   0x69B280 > e_addr | -> write_zip_cd
+  0x69B2C0 > e_addr | -> write_zip_cd
+  0x69B300 > e_addr | -> write_zip_cd
   # End of Central Directory (22B): PK\x05\x06
   0x06054B50 | -> pkg4
   0 | -> pkg4
-  3 | -> pkg2
-  3 | -> pkg2
+  5 | -> pkg2
+  5 | -> pkg2
   pkg_ptr | - 0x6C0000 > tmp3
   tmp3 | - 12 | -> pkg4
   0x69B140 | [8 | -> pkg4

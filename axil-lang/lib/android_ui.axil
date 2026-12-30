@@ -4,25 +4,33 @@
 # Import alongside `<< "lib/android.axil"`
 # ============================================================================
 
-# Low-level JNI vararg helpers (1-arg NewObject, CallVoidMethod, CallObjectMethod)
+# Low-level AAPCS64-safe JNI array-arg helpers (NewObjectA / CallVoidMethodA / CallObjectMethodA)
+# Uses a PIC jvalue[4] array at (303 | $$ () + 0xE800) so float/int/jobject args NEVER hit ARM64 FP varargs bugs!
 ::ui_new_obj_0(j_env, cls, mid) [
-  j_env | [8 | + JniEnv.NewObject | [8 > _fn
-  302 | $$ (_fn, j_env, cls, mid)
+  303 | $$ () | + 0xE800 > _jv
+  j_env | [8 | + JniEnv.NewObjectA | [8 > _fn
+  302 | $$ (_fn, j_env, cls, mid, _jv)
 ]
 
 ::ui_new_obj_1(j_env, cls, mid, a1) [
-  j_env | [8 | + JniEnv.NewObject | [8 > _fn
-  302 | $$ (_fn, j_env, cls, mid, a1)
+  303 | $$ () | + 0xE800 > _jv
+  a1 | ]8 _jv
+  j_env | [8 | + JniEnv.NewObjectA | [8 > _fn
+  302 | $$ (_fn, j_env, cls, mid, _jv)
 ]
 
 ::ui_call_void_1(j_env, obj, mid, a1) [
-  j_env | [8 | + JniEnv.CallVoidMethod | [8 > _fn
-  302 | $$ (_fn, j_env, obj, mid, a1)
+  303 | $$ () | + 0xE800 > _jv
+  a1 | ]8 _jv
+  j_env | [8 | + JniEnv.CallVoidMethodA | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid, _jv)
 ]
 
 ::ui_call_obj_1(j_env, obj, mid, a1) [
-  j_env | [8 | + JniEnv.CallObjectMethod | [8 > _fn
-  302 | $$ (_fn, j_env, obj, mid, a1)
+  303 | $$ () | + 0xE800 > _jv
+  a1 | ]8 _jv
+  j_env | [8 | + JniEnv.CallObjectMethodA | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid, _jv)
 ]
 
 # ---- Activity.setContentView(View) ----
@@ -124,20 +132,38 @@
   -> jni_delete_local_ref(j_env, wv_cls)
 ]
 
-# ---- Multi-arg JNI vararg helpers (2, 3, 4 args) ----
+# ---- Multi-arg AAPCS64-safe JNI jvalue* helpers (2, 3, 4 args via NewObjectA / CallVoidMethodA) ----
 ::ui_new_obj_2(j_env, cls, mid, a1, a2) [
-  j_env | [8 | + JniEnv.NewObject | [8 > _fn
-  302 | $$ (_fn, j_env, cls, mid, a1, a2)
+  303 | $$ () | + 0xE800 > _jv
+  a1 | ]8 _jv
+  _jv | + 8 > _jv1
+  a2 | ]8 _jv1
+  j_env | [8 | + JniEnv.NewObjectA | [8 > _fn
+  302 | $$ (_fn, j_env, cls, mid, _jv)
 ]
 
 ::ui_new_obj_3(j_env, cls, mid, a1, a2, a3) [
-  j_env | [8 | + JniEnv.NewObject | [8 > _fn
-  302 | $$ (_fn, j_env, cls, mid, a1, a2, a3)
+  303 | $$ () | + 0xE800 > _jv
+  a1 | ]8 _jv
+  _jv | + 8 > _jv1
+  a2 | ]8 _jv1
+  _jv | + 16 > _jv2
+  a3 | ]8 _jv2
+  j_env | [8 | + JniEnv.NewObjectA | [8 > _fn
+  302 | $$ (_fn, j_env, cls, mid, _jv)
 ]
 
 ::ui_call_void_4(j_env, obj, mid, a1, a2, a3, a4) [
-  j_env | [8 | + JniEnv.CallVoidMethod | [8 > _fn
-  302 | $$ (_fn, j_env, obj, mid, a1, a2, a3, a4)
+  303 | $$ () | + 0xE800 > _jv
+  a1 | ]8 _jv
+  _jv | + 8 > _jv1
+  a2 | ]8 _jv1
+  _jv | + 16 > _jv2
+  a3 | ]8 _jv2
+  _jv | + 24 > _jv3
+  a4 | ]8 _jv3
+  j_env | [8 | + JniEnv.CallVoidMethodA | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid, _jv)
 ]
 
 # ---- Create android.widget.Button(activity) with UTF-8 label ----
@@ -253,8 +279,12 @@
 
 # ---- Material 3 GradientDrawable with fill, corner radius, AND border stroke ----
 ::ui_call_void_2(j_env, obj, mid, a1, a2) [
-  j_env | [8 | + JniEnv.CallVoidMethod | [8 > _fn
-  302 | $$ (_fn, j_env, obj, mid, a1, a2)
+  303 | $$ () | + 0xE800 > _jv
+  a1 | ]8 _jv
+  _jv | + 8 > _jv1
+  a2 | ]8 _jv1
+  j_env | [8 | + JniEnv.CallVoidMethodA | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid, _jv)
 ]
 
 ::ui_set_rounded_bg_stroke(j_env, view, argb_fill, radius_f32_bits, stroke_px, argb_stroke) [

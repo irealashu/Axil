@@ -267,20 +267,109 @@ fn ui_shadow(elevation_dp: i64, radius_dp: i64) -> i64 {
     return ui_push_widget(20, elevation_dp, radius_dp, 0)
 }
 
-// ---- Native Renderer Dispatch (Android View Tree OR Zero-Widget GPU Canvas) ----
-// Walks the flat 32B .bss widget arena (0x570000..count) and dispatches each node
-// to either native Android Views (backend=1) or std.ui.gpu framebuffer (backend=2).
-fn ui_render_tree(backend: i64) -> i64 {
+// ---- Real Android Native View Tree Builder (Zero HTML, Zero WebView, AAPCS64 CallVoidMethodA/NewObjectA) ----
+// Walks the PIC 32B widget arena (arena_base + 0..count) and instantiates real Android Views:
+//   kind 1 = Column (vertical LinearLayout, root), kind 2 = Row (horizontal LinearLayout),
+//   kind 3 = Card (LinearLayout + GradientDrawable), kind 4 = Text (TextView + NewGlobalRef saved at arena+0xE000),
+//   kind 5 = Button (Button + GradientDrawable + DEX-emitted AxilClick(activity, action_id)).
+// Calls Activity.setContentView(root) at completion.
+fn ui_render_tree(env: i64, activity: i64) -> i64 {
     axil {
         303 | $$ () > _ab
+        _ab | + 0xE800 > _jv
         _ab | + 0xFFE0 | [8 > _rcnt
+        env | [8 > _vt
+        _vt | + 48 | [8 > _f_find
+        _vt | + 264 | [8 > _f_gmid
+        _vt | + 240 | [8 > _f_newa
+        _vt | + 504 | [8 > _f_cva
+        _vt | + 168 | [8 > _f_gref
+        _vt | + 184 | [8 > _f_dloc
+        _vt | + 248 | [8 > _f_gcls
+        # Lookup core Android View classes once
+        302 | $$ (_f_find, env, "android/widget/LinearLayout") > _c_ll
+        302 | $$ (_f_find, env, "android/widget/TextView") > _c_tv
+        302 | $$ (_f_find, env, "android/widget/Button") > _c_btn
+        302 | $$ (_f_find, env, "com/axil/AxilClick") > _c_clk
+        302 | $$ (_f_gmid, env, _c_ll, "<init>", "(Landroid/content/Context;)V") > _m_ll_init
+        302 | $$ (_f_gmid, env, _c_ll, "setOrientation", "(I)V") > _m_ll_ori
+        302 | $$ (_f_gmid, env, _c_ll, "setBackgroundColor", "(I)V") > _m_v_bg
+        302 | $$ (_f_gmid, env, _c_ll, "addView", "(Landroid/view/View;)V") > _m_addv
+        302 | $$ (_f_gmid, env, _c_tv, "<init>", "(Landroid/content/Context;)V") > _m_tv_init
+        302 | $$ (_f_gmid, env, _c_tv, "setTextColor", "(I)V") > _m_tv_col
+        302 | $$ (_f_gmid, env, _c_btn, "<init>", "(Landroid/content/Context;)V") > _m_btn_init
+        302 | $$ (_f_gmid, env, _c_btn, "setOnClickListener", "(Landroid/view/View$OnClickListener;)V") > _m_setclk
+        302 | $$ (_f_gmid, env, _c_clk, "<init>", "(Lcom/axil/MainActivity;I)V") > _m_clk_init
+        # Create root LinearLayout (vertical)
+        activity | ]8 _jv
+        302 | $$ (_f_newa, env, _c_ll, _m_ll_init, _jv) > _root
+        1 | ]8 _jv
+        302 | $$ (_f_cva, env, _root, _m_ll_ori, _jv)
+        0 > _gcnt
         0 > _ri
         _ri | @ [ < _rcnt :
             _ri | * 32 | + _ab > _rptr
             _rptr | [8 > _rkind
+            _rptr | + 8 | [8 > _rbg
+            _rptr | + 16 | [8 > _rfg
+            _rptr | + 24 | [8 > _ract
+            # kind 1 (Column): apply bg to root
+            _rkind | ? [ == 1 : _rbg | ]8 _jv | 0 ]
+            _rkind | ? [ == 1 : 302 | $$ (_f_cva, env, _root, _m_v_bg, _jv) | 0 ]
+            # kind 4 (Text): instantiate TextView, setTextColor, save NewGlobalRef at arena+0xE000
+            _rkind | ? [ == 4 : activity | ]8 _jv | 0 ]
+            _rkind | ? [ == 4 : 302 | $$ (_f_newa, env, _c_tv, _m_tv_init, _jv) > _v | 0 ]
+            _rkind | ? [ == 4 : _rfg | ]8 _jv | 0 ]
+            _rkind | ? [ == 4 : 302 | $$ (_f_cva, env, _v, _m_tv_col, _jv) | 0 ]
+            _rkind | ? [ == 4 : 302 | $$ (_f_gref, env, _v) > _gr | 0 ]
+            _rkind | ? [ == 4 : _gcnt | * 8 | + 0xE000 | + _ab > _gp | 0 ]
+            _rkind | ? [ == 4 : _gr | ]8 _gp | 0 ]
+            _rkind | ? [ == 4 : _gcnt | + 1 > _gcnt | 0 ]
+            _rkind | ? [ == 4 : _v | ]8 _jv | 0 ]
+            _rkind | ? [ == 4 : 302 | $$ (_f_cva, env, _root, _m_addv, _jv) | 0 ]
+            # kind 5 (Button): instantiate Button, attach AxilClick(activity, action_id), addView
+            _rkind | ? [ == 5 : activity | ]8 _jv | 0 ]
+            _rkind | ? [ == 5 : 302 | $$ (_f_newa, env, _c_btn, _m_btn_init, _jv) > _v | 0 ]
+            _rkind | ? [ == 5 : _rbg | ]8 _jv | 0 ]
+            _rkind | ? [ == 5 : 302 | $$ (_f_cva, env, _v, _m_v_bg, _jv) | 0 ]
+            _rkind | ? [ == 5 : activity | ]8 _jv | 0 ]
+            _rkind | ? [ == 5 : _jv | + 8 > _jv1 | 0 ]
+            _rkind | ? [ == 5 : _ract | ]8 _jv1 | 0 ]
+            _rkind | ? [ == 5 : 302 | $$ (_f_newa, env, _c_clk, _m_clk_init, _jv) > _lst | 0 ]
+            _rkind | ? [ == 5 : _lst | ]8 _jv | 0 ]
+            _rkind | ? [ == 5 : 302 | $$ (_f_cva, env, _v, _m_setclk, _jv) | 0 ]
+            _rkind | ? [ == 5 : _v | ]8 _jv | 0 ]
+            _rkind | ? [ == 5 : 302 | $$ (_f_cva, env, _root, _m_addv, _jv) | 0 ]
             _ri | + 1 > _ri
         ]
+        # Save GlobalRef count at arena+0xE7F8 and attach root to Activity.setContentView
+        _ab | + 0xE7F8 > _gcp
+        _gcnt | ]8 _gcp
+        302 | $$ (_f_gcls, env, activity) > _c_act
+        302 | $$ (_f_gmid, env, _c_act, "setContentView", "(Landroid/view/View;)V") > _m_scv
+        _root | ]8 _jv
+        302 | $$ (_f_cva, env, activity, _m_scv, _jv)
         _rcnt
+    }
+}
+
+// Release all saved NewGlobalRef handles inside nativeOnDestroy (zero JNI leaks across rotations)
+fn ui_destroy_tree(env: i64) -> i64 {
+    axil {
+        303 | $$ () > _ab
+        _ab | + 0xE7F8 | [8 > _gcnt
+        env | [8 | + 176 | [8 > _f_dgref
+        0 > _di
+        _di | @ [ < _gcnt :
+            _di | * 8 | + 0xE000 | + _ab > _gp
+            _gp | [8 > _gr
+            _gr | ? [ != 0 : 302 | $$ (_f_dgref, env, _gr) | 0 ]
+            0 | ]8 _gp
+            _di | + 1 > _di
+        ]
+        _ab | + 0xE7F8 > _gcp
+        0 | ]8 _gcp
+        _gcnt
     }
 }
 

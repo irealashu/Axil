@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v7.0.0
+# Native Zero-Python Verification Suite for Axil & Lesil v8.0.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -102,7 +102,7 @@ fn main() {
 
     # 7. Native lesilpkg.exe & lesil_lsp.exe
     $pkgVer = (& $Lesilpkg version | Out-String).Trim()
-    if ($pkgVer -notmatch 'lesilpkg [567]\.') { throw "Unexpected lesilpkg output: $pkgVer" }
+    if ($pkgVer -notmatch 'lesilpkg [5678]\.') { throw "Unexpected lesilpkg output: $pkgVer" }
     Pass "lesilpkg.exe version -> '$pkgVer'"
     $lspOut = (& $LesilLsp | Out-String).Trim()
     if ($lspOut -notmatch 'lesil-lsp') { throw "Unexpected lesil_lsp output: $lspOut" }
@@ -290,6 +290,45 @@ fn main() {
     & $Axilc $picSrc --target android-arm64-so --android-pkg com.axil.MainActivity -o $picSo
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $picSo)) { throw 'ARM64 PIC .rodata/.bss .so compile failed' }
     Pass "ARM64 PIC .rodata strings + 303 PIC RW- .bss arena -> $((Get-Item $picSo).Length) B"
+
+    # 18. 6-arg call-stack function + JNI (env, act, bundle) signature emission in lesilc.exe
+    $s6Src = Join-Path $Tmp 'sum6_jni.lesil'; $s6Exe = Join-Path $Tmp 'sum6_jni.exe'; $s6Ax = Join-Path $Tmp 'sum6_jni.axil'
+    @'
+fn sum6(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64) -> i64 {
+    let s1 = a + b
+    let s2 = c + d
+    let s3 = e + f
+    let s12 = s1 + s2
+    return s12 + s3
+}
+fn nativeOnCreate(env: i64, act: i64, bundle: i64) -> i64 {
+    return 0
+}
+fn main() {
+    let r = sum6(1, 2, 3, 4, 5, 6)
+    print(r)
+}
+'@ | Set-Content $s6Src -Encoding ASCII
+    Push-Location $Repo
+    & $Lesilc $s6Src -o $s6Ax
+    & $Lesilc build $s6Src -o $s6Exe
+    Pop-Location
+    if ($LASTEXITCODE -ne 0) { throw 'sum6_jni build failed' }
+    if ((Get-Content $s6Ax -Raw) -notmatch '::nativeOnCreate\(env, act, bundle\)') { throw 'JNI (env, act, bundle) signature missing!' }
+    if ((& $s6Exe | Out-String).Trim() -ne '21') { throw 'sum6 expected 21' }
+    Pass '6-arg _asp call stack (sum6 -> 21) + ARM64 JNI ::nativeOnCreate(env, act, bundle) signature'
+
+    # 19. 5-entry APK via lesilc.exe apk --android-pkg --label (resources.arsc + PNG icon + 16KB .so)
+    $v8Apk = Join-Path $Tmp 'v8_full.apk'
+    Push-Location $Repo
+    & $Lesilc apk (Join-Path $Repo 'lesil-lang\examples\compose_calculator.lesil') --android-pkg com.v8.app --label "Axil v8" -o $v8Apk
+    Pop-Location
+    if ($LASTEXITCODE -ne 0) { throw 'lesilc.exe apk --android-pkg/--label failed' }
+    $zv8 = [IO.Compression.ZipFile]::OpenRead($v8Apk)
+    $hasRes = ($null -ne $zv8.GetEntry('resources.arsc')) -and ($null -ne $zv8.GetEntry('res/mipmap-xxhdpi/ic_launcher.png'))
+    $zv8.Dispose()
+    if (-not $hasRes) { throw 'Missing resources.arsc or ic_launcher.png in APK!' }
+    Pass '5-entry lesilc.exe apk (--android-pkg/--label + resources.arsc + PNG icon + 16KB .so)'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {

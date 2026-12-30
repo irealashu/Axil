@@ -2,6 +2,14 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [8.0.0] — AAPCS64 `CallVoidMethodA`/`NewObjectA`, Real `ui_render_tree`, 16-Param Call Stack, JNI Signatures & 5-Entry Resource APK
+- **AAPCS64 Float-Safe JNI (`axil-lang/lib/android.axil`, `android_ui.axil`)**: Added `NewObjectA` (`240`), `CallObjectMethodA` (`288`), and `CallVoidMethodA` (`504`) and migrated all View helpers to pass `jvalue*` arrays in memory (`303 | $$ () + 0xE800`), eliminating ARM64 C varargs float ABI bugs on `setTextSize`, `setCornerRadius`, and `LayoutParams` weight.
+- **Real Zero-HTML Android View Builder (`lesil-lang/std/ui/compose.lesil`)**: Wired `ui_render_tree(env, activity)` to instantiate real `LinearLayout`, `TextView` (saving `NewGlobalRef` handles at `arena+0xE000`), and `Button` (attaching DEX-emitted `AxilClick(activity, action_id)`) and call `Activity.setContentView(root)`, plus `ui_destroy_tree(env)` releasing all `GlobalRef` handles in `nativeOnDestroy`.
+- **ARM64 JNI Entrypoints & Recursion-Safe 16-Param Call Stack (`lesil-lang/compiler/lesilc.axil`)**: Emits `::nativeOnCreate(env, act, bundle)` parameter signatures so ARM64 `a64_parse_params` binds AAPCS64 `x0/x1/x2` directly; replaced global `_fn_a1.._fn_a3` with a `.bss` argument stack (`_asp` at `0x57E000`) supporting up to 16 parameters safely across nested/recursive calls (`sum6(1..6) -> 21`).
+- **Zero-GC String Formatting & Decimal Math (`lesil-lang/std/core.lesil`)**: Added PIC `i64_to_str(val)`, `str_len_cstr`, `str_concat_cstr`, `dec_mul`, and `dec_div`.
+- **5-Entry APK Packaging & Flag Forwarding (`axilc.axil`, `lesilc.axil`)**: Added `resources.arsc` (`12 B` `RES_TABLE_TYPE`) and a valid 67 B PNG launcher icon (`res/mipmap-xxhdpi/ic_launcher.png`) to `write_android_apk` (preserving exact `16384`-byte 16 KB `.so` alignment) and forwarded `--android-pkg` / `--label` through `lesilc.exe apk`.
+- Synchronized every active version mention across Axil, Lesil, native tools, VS Code extension, docs, and Studio to `v8.0.0` (**27/27** native zero-Python checks passing).
+
 ## [7.0.0] — Production Native Android Platform: ARM64 PIC `.rodata`/`.bss`, 16 KB ZIP Alignment, `onDestroy` Lifecycle & Nested-`if` Return Guard
 - **Phase 1 — Android ARM64 PIE Memory & PIC ABI (`axil-lang/src/axilc.axil`, `lesil-lang/std/ui/compose.lesil`)**:
   - Added PC-relative `ADR` string literal loading (`t_type == 3`, appending `.rodata` directly after ARM64 `.text` so `FindClass`/`NewStringUTF` receive valid PIE C-string pointers).

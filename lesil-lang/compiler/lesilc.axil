@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v7.0.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v8.0.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -564,9 +564,9 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v7.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v8.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
-  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _fn_a1\n0 > _fn_a2\n0 > _fn_a3\n0 > _ret_v\n0 > _ret_done\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
+  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0x58F000 > _asp\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
   "::_lesil_region_alloc [\n  + 7 | & -8 > _ra_sz\n  0x57FFF8 | [8 > _ra_p\n  _ra_p | + _ra_sz | ]8 0x57FFF8\n  _ra_p\n]\n" > p_a
   -> emit_str
@@ -817,24 +817,64 @@
   1 > tmp
 ]
 ::fn_save_p0 [
-  a_cnt | ? [
-    0 : -> fn_rec_p0
-    1 : -> fn_rec_p1
-    2 : -> fn_rec_p2
-    3 : -> fn_rec_p3
-    _ : 0
-  ]
+  # Store param[a_cnt] (up to 16 params) at 0x628100 + a_cnt*16: {ptr, len}
+  a_cnt | ? [ == 0 : -> fn_rec_p0 | 0 ]
+  a_cnt | ? [ < 16 : -> fn_rec_pk | 0 ]
   a_cnt | + 1 > a_cnt
 ]
-::fn_rec_p0  [ t_ptr > v_ptr | t_len > v_len ]
-::fn_rec_p1  [ t_ptr | ]8 0x628010 | t_len | ]8 0x628018 ]
-::fn_rec_p2  [ t_ptr | ]8 0x628050 | t_len | ]8 0x628058 ]
-::fn_rec_p3  [ t_ptr | ]8 0x628060 | t_len | ]8 0x628068 ]
+::fn_rec_p0 [ t_ptr > v_ptr | t_len > v_len ]
+::fn_rec_pk [
+  a_cnt | * 16 | + 0x628100 > tmp3
+  t_ptr | ]8 tmp3
+  tmp3 | + 8 > tmp3
+  t_len | ]8 tmp3
+]
 ::fn_skip_ptype [ -> next_tok | -> next_tok ]
 ::fn_skip_ret   [ -> next_tok | -> next_tok ]
 ::fn_skip_err   [ -> next_tok | -> next_tok ]
 
 ::compile_main_body [ -> next_tok | -> compile_block_stmts | -> next_tok ]
+
+::chk_is_jni_native [
+  # Returns match_ok = 1 if fn_ptr starts with "native" (len >= 6)
+  0 > match_ok
+  fn_len | ? [ >= 6 : -> chk_jni_n1 | 0 ]
+]
+::chk_jni_n1 [ fn_ptr | [1 | ? [ == 110 : -> chk_jni_n2 | 0 ] ]
+::chk_jni_n2 [ fn_ptr | + 1 | [1 | ? [ == 97 : -> chk_jni_n3 | 0 ] ]
+::chk_jni_n3 [ fn_ptr | + 2 | [1 | ? [ == 116 : 1 > match_ok | 0 ] ]
+
+::emit_jni_param_sig [
+  "(" > p_a | -> emit_str
+  0 | ]8 0x628090
+  0x628090 | [8 | @ [ < a_cnt :
+    0x628090 | [8 | ? [ > 0 : -> emit_jni_comma | 0 ]
+    0x628090 | [8 | * 16 | + 0x628100 > tmp3
+    tmp3 | [8 > p_a
+    tmp3 | + 8 | [8 > tmp2
+    -> emit_slice
+    0x628090 | [8 | + 1 | ]8 0x628090
+    0x628090 | [8
+  ]
+  ")" > p_a | -> emit_str
+]
+::emit_jni_comma [ ", " > p_a | -> emit_str ]
+
+::emit_stack_params [
+  a_cnt | ? [ > 0 : -> emit_sub_p0 | 0 ]
+  a_cnt | - 1 | ]8 0x628090
+  0x628090 | [8 | @ [ >= 1 :
+    "  _asp | - 8 > _asp\n  _asp | [8 > " > p_a
+    -> emit_str
+    0x628090 | [8 | * 16 | + 0x628100 > tmp3
+    tmp3 | [8 > p_a
+    tmp3 | + 8 | [8 > tmp2
+    -> emit_slice
+    -> emit_nl
+    0x628090 | [8 | - 1 | ]8 0x628090
+    0x628090 | [8
+  ]
+]
 
 ::compile_sub_body [
   0 | ]8 0x628070
@@ -844,12 +884,8 @@
   fn_ptr > p_a
   fn_len > tmp2
   -> emit_slice
-  " [\n" > p_a
-  -> emit_str
-  a_cnt | ? [ > 0 : -> emit_sub_p0 | 0 ]
-  a_cnt | ? [ > 1 : -> emit_sub_p1 | 0 ]
-  a_cnt | ? [ > 2 : -> emit_sub_p2 | 0 ]
-  a_cnt | ? [ > 3 : -> emit_sub_p3 | 0 ]
+  -> chk_is_jni_native
+  match_ok | ? [ == 1 : -> emit_jni_hdr | -> emit_std_hdr ]
   "  0 > _ret_v\n  0 > _ret_done\n" > p_a
   -> emit_str
   -> next_tok
@@ -859,31 +895,15 @@
   "]\n" > p_a
   -> emit_str
 ]
+::emit_jni_hdr [
+  a_cnt | ? [ > 0 : -> emit_jni_param_sig | 0 ]
+  " [\n" > p_a | -> emit_str
+]
+::emit_std_hdr [
+  " [\n" > p_a | -> emit_str
+  -> emit_stack_params
+]
 ::emit_sub_retv [ "_ret_v\n" > p_a | -> emit_str ]
-::emit_sub_p1 [
-  "  _fn_a1 > " > p_a
-  -> emit_str
-  0x628010 | [8 > p_a
-  0x628018 | [8 > tmp2
-  -> emit_slice
-  -> emit_nl
-]
-::emit_sub_p2 [
-  "  _fn_a2 > " > p_a
-  -> emit_str
-  0x628050 | [8 > p_a
-  0x628058 | [8 > tmp2
-  -> emit_slice
-  -> emit_nl
-]
-::emit_sub_p3 [
-  "  _fn_a3 > " > p_a
-  -> emit_str
-  0x628060 | [8 > p_a
-  0x628068 | [8 > tmp2
-  -> emit_slice
-  -> emit_nl
-]
 ::emit_sub_p0 [
   "  > " > p_a
   -> emit_str
@@ -1527,15 +1547,16 @@
   -> emit_slice
 ]
 ::call_emit_with_args [
+  # Arbitrary-arity recursion-safe call: push args 1..N onto _asp stack, pass arg0 in RAX!
   -> next_tok
   t_ptr | ]8 0x628038
   t_len | ]8 0x628040
-  -> peek_tok
-  t_kind | ? [ == 9 : -> call_emit_arg2 | 0 ]
-  -> peek_tok
-  t_kind | ? [ == 9 : -> call_emit_arg3 | 0 ]
-  -> peek_tok
-  t_kind | ? [ == 9 : -> call_emit_arg4 | 0 ]
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [ == 9 : -> call_push_arg | 0 > tmp ]
+    tmp
+  ]
   -> next_tok
   0x628038 | [8 > t_ptr
   0x628040 | [8 > t_len
@@ -1546,26 +1567,13 @@
   0x628030 | [8 > tmp2
   -> emit_slice
 ]
-::call_emit_arg2 [
+::call_push_arg [
   -> next_tok
   -> next_tok
   -> emit_tok_val
-  " > _fn_a1\n" > p_a
+  " | ]8 _asp\n_asp | + 8 > _asp\n" > p_a
   -> emit_str
-]
-::call_emit_arg3 [
-  -> next_tok
-  -> next_tok
-  -> emit_tok_val
-  " > _fn_a2\n" > p_a
-  -> emit_str
-]
-::call_emit_arg4 [
-  -> next_tok
-  -> next_tok
-  -> emit_tok_val
-  " > _fn_a3\n" > p_a
-  -> emit_str
+  1 > tmp
 ]
 
 ::chk_soa_or_val_pipe [
@@ -1792,7 +1800,21 @@
   k | + 2 > k
 ]
 ::flag_long [
-  p_a | + 2 | [1 | ? [ == 116 : -> flag_target | k | + 1 > k ]
+  # --target (t=116), --android-pkg (a=97), --label (l=108)
+  p_a | + 2 | [1 | ? [
+    116 : -> flag_target
+    97  : -> flag_apkg
+    108 : -> flag_label
+    _   : k | + 1 > k
+  ]
+]
+::flag_apkg [
+  k | + 1 | * 8 | + 0x69FE00 | [8 | ]8 0x628080
+  k | + 2 > k
+]
+::flag_label [
+  k | + 1 | * 8 | + 0x69FE00 | [8 | ]8 0x628088
+  k | + 2 > k
 ]
 ::flag_target [
   k | + 1 | * 8 | + 0x69FE00 | [8 > p_b
@@ -1838,6 +1860,8 @@
     3 : -> cmd_tgt_apk
     _ : 0
   ]
+  0x628080 | [8 | ? [ != 0 : -> cmd_add_apkg | 0 ]
+  0x628088 | [8 | ? [ != 0 : -> cmd_add_label | 0 ]
   " -o \"" > p_a
   -> cmd_str
   out_path > p_a
@@ -1854,6 +1878,8 @@
 ::cmd_tgt_linux [ " --target linux-x86_64" > p_a | -> cmd_str ]
 ::cmd_tgt_and   [ " --target android-arm64-so" > p_a | -> cmd_str ]
 ::cmd_tgt_apk   [ " --target android-apk" > p_a | -> cmd_str ]
+::cmd_add_apkg  [ " --android-pkg " > p_a | -> cmd_str | 0x628080 | [8 > p_a | -> cmd_cstr ]
+::cmd_add_label [ " --label \"" > p_a | -> cmd_str | 0x628088 | [8 > p_a | -> cmd_cstr | "\"" > p_a | -> cmd_str ]
 
 ::write_out_file [
   257 | $$ (-100, out_path, 577, 420) > k

@@ -1,4 +1,4 @@
-// std/core.lesil — Core Lesil math & generic helpers
+// std/core.lesil — Core Lesil math, zero-GC UTF-8 string formatting & fixed-point decimal helpers
 
 fn abs_i64(x: i64) -> i64 {
     if x < 0 {
@@ -19,4 +19,84 @@ fn min_val<T>(a: T, b: T) -> T {
         return a
     }
     return b
+}
+
+// ---- Fixed-Point Decimal Math (3 decimal places, x1000, zero-GC) ----
+fn dec_mul(a_x1000: i64, b_x1000: i64) -> i64 {
+    axil {
+        a_x1000 | * b_x1000 | / 1000
+    }
+}
+
+fn dec_div(a_x1000: i64, b_x1000: i64) -> i64 {
+    if b_x1000 == 0 {
+        return 0
+    }
+    axil {
+        a_x1000 | * 1000 | / b_x1000
+    }
+}
+
+// ---- Zero-GC PIC UTF-8 String Helpers (arena_base + 0x10000) ----
+// Formats signed i64 into a null-terminated UTF-8 C-string inside the PIC .bss arena
+// and returns its pointer (ready for Android JNI NewStringUTF / TextView.setText).
+fn i64_to_str(val: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x10000 > _buf
+        _buf | + 31 > _p
+        0 | ]1 _p
+        0 > _neg
+        val > _v
+        _v | ? [ < 0 : 1 > _neg | 0 ]
+        _neg | ? [ == 1 : 0 | - _v > _v | 0 ]
+        _v | ? [ == 0 : _p | - 1 > _p | 0 ]
+        _v | ? [ == 0 : 48 | ]1 _p | 0 ]
+        _v | @ [ > 0 :
+            _v | % 10 | + 48 > _d
+            _p | - 1 > _p
+            _d | ]1 _p
+            _v | / 10 > _v
+        ]
+        _neg | ? [ == 1 : _p | - 1 > _p | 0 ]
+        _neg | ? [ == 1 : 45 | ]1 _p | 0 ]
+        _p
+    }
+}
+
+fn str_len_cstr(ptr: i64) -> i64 {
+    axil {
+        0 > _n
+        ptr | [1 | @ [ != 0 :
+            _n | + 1 > _n
+            ptr | + _n | [1
+        ]
+        _n
+    }
+}
+
+fn str_concat_cstr(dst: i64, a: i64, b: i64) -> i64 {
+    axil {
+        0 > _di
+        0 > _si
+        a | [1 | @ [ != 0 :
+            a | + _si | [1 > _ch
+            dst | + _di > _dp
+            _ch | ]1 _dp
+            _si | + 1 > _si
+            _di | + 1 > _di
+            a | + _si | [1
+        ]
+        0 > _si
+        b | [1 | @ [ != 0 :
+            b | + _si | [1 > _ch
+            dst | + _di > _dp
+            _ch | ]1 _dp
+            _si | + 1 > _si
+            _di | + 1 > _di
+            b | + _si | [1
+        ]
+        dst | + _di > _dp
+        0 | ]1 _dp
+        dst
+    }
 }

@@ -237,7 +237,8 @@ fn sh_copy_axil_blk() -> i64 {
         sh_pos > sh_ab_s
         -> sh_skip_braces
         sh_pos | - 1 | - sh_ab_s > sh_ab_l
-        sh_ab_l > _fn_a1
+        sh_ab_l | ]8 _asp
+        _asp | + 8 > _asp
         sh_ab_p | -> sh_emit_slice
         10 | -> sh_emit_byte
         0
@@ -307,7 +308,8 @@ fn sh_do_print() -> i64 {
         -> sh_skip_ws
         sh_pos | + 1 > sh_pos
         -> sh_read_ident
-        sh_id_l > _fn_a1
+        sh_id_l | ]8 _asp
+        _asp | + 8 > _asp
         sh_id_p | -> sh_emit_slice
         " | $\n" | -> sh_emit_str
         -> sh_skip_ws
@@ -331,10 +333,12 @@ fn sh_do_let() -> i64 {
         -> sh_skip_ws
         sh_pos | + 1 > sh_pos
         -> sh_read_ident
-        sh_id_l > _fn_a1
+        sh_id_l | ]8 _asp
+        _asp | + 8 > _asp
         sh_id_p | -> sh_emit_slice
         " > " | -> sh_emit_str
-        sh_vl > _fn_a1
+        sh_vl | ]8 _asp
+        _asp | + 8 > _asp
         sh_vp | -> sh_emit_slice
         10 | -> sh_emit_byte
         0
@@ -411,7 +415,8 @@ fn sh_p_type() -> i64 { axil { sh_pos | + 1 > sh_pos | -> sh_read_ident } }
 fn sh_emit_sub_fn() -> i64 {
     axil {
         "::" | -> sh_emit_str
-        sh_fnl > _fn_a1
+        sh_fnl | ]8 _asp
+        _asp | + 8 > _asp
         sh_fnp | -> sh_emit_slice
         " [\n" | -> sh_emit_str
         sh_pcnt | ? [ > 0 : -> sh_emit_p0 | 0 ]
@@ -424,15 +429,17 @@ fn sh_emit_sub_fn() -> i64 {
 fn sh_emit_p0() -> i64 {
     axil {
         "  > " | -> sh_emit_str
-        sh_p0l > _fn_a1
+        sh_p0l | ]8 _asp
+        _asp | + 8 > _asp
         sh_p0p | -> sh_emit_slice
         10 | -> sh_emit_byte
     }
 }
 fn sh_emit_p1() -> i64 {
     axil {
-        "  _fn_a1 > " | -> sh_emit_str
-        sh_p1l > _fn_a1
+        "  _asp | - 8 > _asp\n  _asp | [8 > " | -> sh_emit_str
+        sh_p1l | ]8 _asp
+        _asp | + 8 > _asp
         sh_p1p | -> sh_emit_slice
         10 | -> sh_emit_byte
     }
@@ -440,7 +447,7 @@ fn sh_emit_p1() -> i64 {
 
 fn sh_compile_all() -> i64 {
     axil {
-        "# Compiled by lesilc.lesil (Self-Hosted Lesil Compiler, Zero Python!)\n0x580000 | ]8 0x57FFF8\n0 > _tbl_len\n0 > _fn_a1\n0 > sh_pos\n0 > sh_len\n0 > sh_out\n0 > sh_k\n0 > sh_sl\n0 > sh_sp\n0 > sh_ok\n0 > sh_go\n0 > sh_ch\n0 > sh_lc\n0 > sh_id_p\n0 > sh_id_s\n0 > sh_id_l\n0 > sh_ig\n0 > sh_eq\n0 > sh_c1\n0 > sh_c2\n0 > sh_d\n0 > sh_ab_p\n0 > sh_ab_s\n0 > sh_ab_l\n0 > sh_ug\n0 > sh_bg\n0 > sh_vp\n0 > sh_vl\n0 > sh_ss\n0 > sh_fnp\n0 > sh_fnl\n0 > sh_is_main\n0 > sh_pcnt\n0 > sh_pg\n0 > sh_p0p\n0 > sh_p0l\n0 > sh_p1p\n0 > sh_p1l\n0 > sh_top\n0 > sh_fd\n" | -> sh_emit_str
+        "# Compiled by lesilc.lesil (Self-Hosted Lesil Compiler, Zero Python!)\n0x580000 | ]8 0x57FFF8\n0x58F000 > _asp\n0 > _tbl_len\n0 > sh_pos\n0 > sh_len\n0 > sh_out\n0 > sh_k\n0 > sh_sl\n0 > sh_sp\n0 > sh_ok\n0 > sh_go\n0 > sh_ch\n0 > sh_lc\n0 > sh_id_p\n0 > sh_id_s\n0 > sh_id_l\n0 > sh_ig\n0 > sh_eq\n0 > sh_c1\n0 > sh_c2\n0 > sh_d\n0 > sh_ab_p\n0 > sh_ab_s\n0 > sh_ab_l\n0 > sh_ug\n0 > sh_bg\n0 > sh_vp\n0 > sh_vl\n0 > sh_ss\n0 > sh_fnp\n0 > sh_fnl\n0 > sh_is_main\n0 > sh_pcnt\n0 > sh_pg\n0 > sh_p0p\n0 > sh_p0l\n0 > sh_p1p\n0 > sh_p1l\n0 > sh_top\n0 > sh_fd\n" | -> sh_emit_str
         0 > sh_pos
         1 > sh_top
         sh_top | @ [ == 1 :
