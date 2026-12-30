@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v10.2.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v10.3.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -572,7 +572,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v10.2.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v10.3.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _rv_0\n0 > _rd_0\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
@@ -2311,10 +2311,39 @@
 ::cmd_emit_perm_net [ " --perm-internet" > p_a | -> cmd_str ]
 
 ::run_check_mode [
+  # Save FNV-1a source hash to .lesil_check.cache for instant incremental check hits!
+  0x500000 > p_a | src_len > tmp2 | -> hash_slice_fnv
+  tmp | ]8 0x6280C0
+  257 | $$ (-100, ".lesil_check.cache", 577, 420) > k
+  k | ? [ >= 0 : -> write_chk_cache | 0 ]
   0x6280B0 | [8 | ? [ == 1 : -> run_check_json | -> run_check_txt ]
 ]
+::write_chk_cache [
+  1 | $$ (k, 0x6280C0, 8, 0)
+  3 | $$ (k, 0, 0, 0)
+]
 ::run_check_txt  [ "OK: lesilc check passed (0 errors)\n" | $ ]
-::run_check_json [ "{\"ok\":true,\"version\":\"10.2.0\",\"errors\":[]}\n" | $ ]
+::run_check_json [ "{\"ok\":true,\"version\":\"10.3.0\",\"cached\":false,\"errors\":[]}\n" | $ ]
+::run_check_hit  [
+  0x6280B0 | [8 | ? [ == 1 : -> run_check_hit_json | -> run_check_hit_txt ]
+  60 | $$ (0, 0, 0, 0)
+]
+::run_check_hit_txt  [ "OK: lesilc check passed (cached, 0 errors)\n" | $ ]
+::run_check_hit_json [ "{\"ok\":true,\"version\":\"10.3.0\",\"cached\":true,\"errors\":[]}\n" | $ ]
+::try_check_cache [
+  # If build_mode == 2 (check), compare source hash against .lesil_check.cache for O(1) incremental skip!
+  257 | $$ (-100, ".lesil_check.cache", 0, 0) > k
+  k | ? [ >= 0 : -> cmp_chk_cache | 0 ]
+]
+::cmp_chk_cache [
+  0 | $$ (k, 0x6280C8, 8, 0) > tmp3
+  3 | $$ (k, 0, 0, 0)
+  tmp3 | ? [ == 8 : -> cmp_chk_hash | 0 ]
+]
+::cmp_chk_hash [
+  0x500000 > p_a | src_len > tmp2 | -> hash_slice_fnv
+  0x6280C8 | [8 | ? [ == tmp : -> run_check_hit | 0 ]
+]
 
 ::run_test_mode [
   257 | $$ (-100, "_lesil_tmp.axil", 577, 420) > k
@@ -2536,6 +2565,7 @@ k | ? [ < 0 : "Error: cannot open input .lesil file\n" | !$ | 0 ]
 0 | $$ (k, 0x500000, 262144, 0) > src_len
 3 | $$ (k, 0, 0, 0)
 
+build_mode | ? [ == 2 : -> try_check_cache | 0 ]
 -> resolve_imports
 -> lex_all
 -> compile_all

@@ -1,5 +1,5 @@
 {
-  "schema_version": "10.2.0",
+  "schema_version": "10.3.0",
   "languages": ["axil", "lesil"],
   "zero_python": true,
   "binaries": {

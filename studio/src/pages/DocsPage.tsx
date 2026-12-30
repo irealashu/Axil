@@ -63,7 +63,7 @@ export function DocsPage({ onLoadExampleToPlayground }: DocsPageProps) {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#16202e]">Documentation</h1>
           <p className="mt-1 text-xs sm:text-sm text-[#52637a]">
-            Axil &amp; Lesil v10.2.0 specification, operator reference, and runnable examples.
+            Axil &amp; Lesil v10.3.0 specification, operator reference, and runnable examples.
           </p>
         </div>
 

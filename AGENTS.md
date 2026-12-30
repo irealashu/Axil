@@ -1,4 +1,4 @@
-# AGENTS.md — AI Agent Guide for Axil & Lesil (v10.2.0)
+# AGENTS.md — AI Agent Guide for Axil & Lesil (v10.3.0)
 
 > **STRICT ZERO-PYTHON RULE:** This monorepo contains **0 `.py` files**. Never create Python scripts or invoke `python`/`python3`. Use exclusively the self-hosted native binaries (`axilc.exe`, `lesilc.exe`, `lesilpkg.exe`) and PowerShell/Bash.
 
@@ -46,9 +46,9 @@
 - **`studio/`** — Dual-Language Browser Studio (Vite + React + TypeScript).
 - **Machine-readable grammar & error codes:** `docs/grammar.json`.
 
-## 3. Modern v10.2.0 Idioms (Do vs. Don't)
+## 3. Modern v10.3.0 Idioms (Do vs. Don't)
 
-| Goal | DO (Modern v10.2.0) | DON'T (Obsolete / Broken) |
+| Goal | DO (Modern v10.3.0) | DON'T (Obsolete / Broken) |
 |---|---|---|
 | Reactive app state | `@derive(State) struct App { count: i64 }` → `App_set_count(v)`, `App_get_count()`, `App_dirty()` | Hardcoded `.bss` offsets like `0x57FFE0` |
 | Mixed Lesil + Axil | `import core from "core.axil"` in `.lesil` | Manually concatenating `.axil` files |

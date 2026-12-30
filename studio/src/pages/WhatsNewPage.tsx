@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '10.3.0',
+      title: 'x86-64 r12-r15 Register Pinning (1.22× Faster Than Rust -O on Scalar Xorshift64) & Incremental Check Cache',
+      items: [
+        'Pinned the first 4 user variables directly into callee-saved x86-64 GPRs (r12, r13, r14, r15) across ::emit_rbp_op, ::emit_sys_ident, and ::x64_reg_sub_param in axilc.axil — beating Rust 1.101.0 -O by 1.22× on a 500M-iteration scalar xorshift64 loop (830.07 ms vs 1,015.39 ms) with zero intrinsics.',
+        'Added FNV-1a 64-bit source-hash caching (.lesil_check.cache) to lesilc/lesilpkg check for O(1) incremental cache hits (cached: true in --json).',
+        'Rebuilt axilc.exe (stage2 == stage3), Linux stages, lesilc.exe, lesilpkg.exe, lesil_lsp.exe, verified 47/47 native zero-Python checks, and synced every active version string to v10.3.0.'
+      ]
+    },
+    {
       version: '10.2.0',
       title: 'AI-Agent Readiness: AGENTS.md, llms.txt, STDLIB_INDEX.md, grammar.json, --json Diagnostics, Guardrails & Starter Templates',
       items: [

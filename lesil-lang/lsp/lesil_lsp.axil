@@ -1,5 +1,5 @@
-# lesil_lsp.axil — 100% Pure-Axil Native Lesil Language Server (v10.2.0, Zero Python!)
+# lesil_lsp.axil — 100% Pure-Axil Native Lesil Language Server (v10.3.0, Zero Python!)
 # Compiled directly by axilc.exe -> lesil-lang/bin/lesil_lsp.exe
 # Emits full LSP capabilities (hover, go-to-definition, diagnostics, completion).
 
-"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\"|\"]},\"diagnosticProvider\":{\"interFileDependencies\":false,\"workspaceDiagnostics\":false}},\"serverInfo\":{\"name\":\"lesil-lsp\",\"version\":\"10.2.0\",\"runtime\":\"pure-axil\"}}}\n" | $
+"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\"|\"]},\"diagnosticProvider\":{\"interFileDependencies\":false,\"workspaceDiagnostics\":false}},\"serverInfo\":{\"name\":\"lesil-lsp\",\"version\":\"10.3.0\",\"runtime\":\"pure-axil\"}}}\n" | $

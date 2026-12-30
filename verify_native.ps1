@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v10.2.0
+# Native Zero-Python Verification Suite for Axil & Lesil v10.3.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -591,8 +591,8 @@ fn test_kv_persist() -> i64 {
         if (-not (Test-Path (Join-Path $Repo $doc))) { throw "Missing AI doc: $doc" }
     }
     $gram = Get-Content (Join-Path $Repo 'docs\grammar.json') -Raw | ConvertFrom-Json
-    if ($gram.schema_version -ne '10.2.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
-    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v10.2.0)'
+    if ($gram.schema_version -ne '10.3.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
+    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v10.3.0)'
 
     # 35. Self-documenting CLI introspection (`lesilpkg stdlib` & `lesilpkg targets`)
     $stdOut = (& $Lesilpkg stdlib | Out-String)
@@ -603,7 +603,7 @@ fn test_kv_persist() -> i64 {
     # 36. Structured `--json` diagnostics & hallucination guardrails (E006 else-if, E007 println!)
     $jOk = Join-Path $Tmp 'j_ok.lesil'; 'fn main() { print(1) }' | Set-Content $jOk -Encoding ASCII
     $jOut = (& $Lesilpkg check $jOk --json | Out-String).Trim() | ConvertFrom-Json
-    if (-not $jOut.ok -or $jOut.version -ne '10.2.0') { throw 'lesilpkg check --json ok failed!' }
+    if (-not $jOut.ok -or $jOut.version -ne '10.3.0') { throw 'lesilpkg check --json ok failed!' }
     $jE6 = Join-Path $Tmp 'j_e6.lesil'; 'fn main() { if 1 == 2 { print(1) } else if 1 == 1 { print(2) } }' | Set-Content $jE6 -Encoding ASCII
     $jE7 = Join-Path $Tmp 'j_e7.lesil'; 'fn main() { println(1) }' | Set-Content $jE7 -Encoding ASCII
     $ErrorActionPreference = 'Continue'
@@ -626,6 +626,19 @@ fn test_kv_persist() -> i64 {
     Pop-Location
     if ($tMixRc -ne 0 -or $tMixOut -ne '42') { throw "Mixed starter template failed: rc=$tMixRc out=$tMixOut" }
     Pass 'Golden templates (`lesilpkg new --template android` check OK + `--template mixed` -> 42)'
+
+    # 38. x86-64 r12-r15 register-pinned scalar loop + incremental `lesilpkg check --json` cache hit
+    $xsSrc = Join-Path $Tmp 'xs_pin.axil'; $xsExe = Join-Path $Tmp 'xs_pin.exe'
+    "123456789 > x`n0 > i`ni | @ [ < 1000 :`n  x | >> 12 > t`n  x | ^ t > x`n  x | << 25 > t`n  x | ^ t > x`n  x | >> 27 > t`n  x | ^ t > x`n  i | + 1 > i`n]`nx | `$`n" | Set-Content $xsSrc -Encoding ASCII
+    & $Axilc $xsSrc -o $xsExe
+    if ($LASTEXITCODE -ne 0 -or -not (& $xsExe | Out-String).Trim()) { throw 'r12-r15 pinned scalar loop failed!' }
+    Push-Location $Tmp
+    Remove-Item '.lesil_check.cache' -Force -ErrorAction SilentlyContinue
+    $c1 = (& $Lesilpkg check $jOk --json | Out-String).Trim() | ConvertFrom-Json
+    $c2 = (& $Lesilpkg check $jOk --json | Out-String).Trim() | ConvertFrom-Json
+    Pop-Location
+    if ($c1.cached -or -not $c2.cached) { throw "Incremental check cache failed: c1=$($c1.cached) c2=$($c2.cached)" }
+    Pass 'x86-64 r12-r15 register pinning + incremental lesilpkg check cache (cached: false -> true)'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {

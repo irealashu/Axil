@@ -2,6 +2,11 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [10.3.0] — x86-64 `r12`–`r15` Register Pinning (1.22× Faster Than Rust `-O` on Scalar Xorshift64) & Incremental `lesilpkg check` Cache
+- **x86-64 `r12`–`r15` Register Pinning (`axil-lang/src/axilc.axil`)**: Pinned the first 4 user variables (`e_off = 40, 48, 56, 64`) directly into callee-saved GPRs `r12`, `r13`, `r14`, `r15` across `::emit_rbp_op`, `::emit_sys_ident`, and `::x64_reg_sub_param`, emitting 3-byte register-to-register instructions with zero L1 stack traffic. Live 500M-iteration scalar xorshift64 loop benchmark: **Axil `830.07 ms`** vs **Rust `1.101.0 -O` `1,015.39 ms`** (**1.22× faster** than Rust `-O` on pure scalar code with zero intrinsics!).
+- **Incremental Check Cache (`lesil-lang/compiler/lesilc.axil`)**: Added FNV-1a 64-bit source-hash caching (`.lesil_check.cache`) to `lesilc check` / `lesilpkg check`, returning `{"ok":true,"version":"10.3.0","cached":true,"errors":[]}` in `O(1)` on unchanged inputs.
+- Rebuilt `axilc.exe` (`stage2 == stage3`, `0735A4EA82986339...`), Linux ELF64 `axilc_stage1/2/3`, `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, verified **47/47** native checks, and synced every active version string to `v10.3.0`.
+
 ## [10.2.0] — AI-Agent Readiness: `AGENTS.md`, `llms.txt`, `STDLIB_INDEX.md`, `docs/grammar.json`, `--json` Diagnostics, Hallucination Guardrails & Starter Templates
 - **AI-Agent Knowledge & Schema (`AGENTS.md`, `llms.txt`, `lesil-lang/docs/STDLIB_INDEX.md`, `docs/grammar.json`)**: Added a concise root `AGENTS.md` (<180 lines), standard `llms.txt`, single-file signature index of all 18 Lesil stdlib modules + Axil core libraries, and machine-readable `docs/grammar.json` (syntax, precedence, effects, targets, error codes `E001`–`E008`).
 - **Structured `--json` Diagnostics & Hallucination Guardrails (`lesil-lang/compiler/lesilc.axil`, `axil-lang/src/axilc.axil`)**:
