@@ -1,8 +1,8 @@
 {
   "name": "lesil-lang",
   "displayName": "Lesil Programming Language",
-  "description": "Syntax highlighting and lesil-lsp integration for Lesil (.lesil), powered by Axil v8.0.1.",
-  "version": "8.0.1",
+  "description": "Syntax highlighting and lesil-lsp integration for Lesil (.lesil), powered by Axil v9.0.0.",
+  "version": "9.0.0",
   "publisher": "irealashu",
   "license": "Apache-2.0",
   "engines": {

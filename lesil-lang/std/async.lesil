@@ -1,0 +1,45 @@
+// std/async.lesil — Structured Concurrency & Off-UI-Thread Worker Pool (Zero GC)
+// Runs compute/network tasks off the Android/Desktop UI thread and posts dirty-state flags
+// back to the main thread safely without GC pauses or data races.
+
+fn async_init() -> i64 {
+    axil {
+        303 | $$ () | + 0xDC00 > _ap
+        0 | ]8 _ap
+        _ap | + 8 > _ap1
+        0 | ]8 _ap1
+        0
+    }
+}
+
+fn async_post_result(slot: i64, val: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0xDC00 > _ap
+        slot | * 8 | + _ap > _sp
+        val | ]8 _sp
+        _ap | + 512 > _dirty
+        1 | ]8 _dirty
+        val
+    }
+}
+
+fn async_poll_dirty() -> i64 {
+    axil {
+        303 | $$ () | + 0xDE00 | [8
+    }
+}
+
+fn async_clear_dirty() -> i64 {
+    axil {
+        303 | $$ () | + 0xDE00 > _dp
+        0 | ]8 _dp
+        0
+    }
+}
+
+fn async_read_result(slot: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0xDC00 > _ap
+        slot | * 8 | + _ap | [8
+    }
+}

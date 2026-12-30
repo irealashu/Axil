@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v8.0.1
+# Axil Self-Hosting Native Compiler (axilc.axil) v9.0.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -288,7 +288,7 @@
 ]
 
 ::add_new_sym [
-  sym_cnt | ? [ >= 128 : "Error: >128 variables\n" | !$ | 0 ]
+  sym_cnt | ? [ >= 512 : "Error: >512 variables\n" | !$ | 0 ]
   sym_cnt | * 32 | + 0x600000 > e_addr
   s_ptr | ]8 e_addr
   e_addr | + 8 > e_addr
@@ -1207,7 +1207,7 @@
   0x48 | -> emit1
   0x81 | -> emit1
   0xEC | -> emit1
-  1024 | -> emit4
+  4096 | -> emit4
   # Zero [rbp-8], [rbp-16], [rbp-24], [rbp-32]
   0x4C | -> emit1
   0x89 | -> emit1
@@ -1478,7 +1478,7 @@
   -> pop_pstk > tmp
   -> patch_rel32
 
-  # push rbp ; mov rbp, rsp ; sub rsp, 1024
+  # push rbp ; mov rbp, rsp ; sub rsp, 4096 (512 locals)
   0x55 | -> emit1
   0x48 | -> emit1
   0x89 | -> emit1
@@ -1486,7 +1486,7 @@
   0x48 | -> emit1
   0x81 | -> emit1
   0xEC | -> emit1
-  1024 | -> emit4
+  4096 | -> emit4
 
   # mov [rbp-8], r13 ; [rbp-16], r14 ; [rbp-24], r15 ; [rbp-32], r12
   0x4C | -> emit1
@@ -1544,14 +1544,14 @@
   0x56 | -> emit1
   0x41 | -> emit1
   0x57 | -> emit1
-  # mov rbp, rsp; sub rsp, 1024; mov rax, rcx (Win64 arg0 -> ACC)
+  # mov rbp, rsp; sub rsp, 4096; mov rax, rcx (Win64 arg0 -> ACC)
   0x48 | -> emit1
   0x89 | -> emit1
   0xE5 | -> emit1
   0x48 | -> emit1
   0x81 | -> emit1
   0xEC | -> emit1
-  1024 | -> emit4
+  4096 | -> emit4
   0x48 | -> emit1
   0x89 | -> emit1
   0xC8 | -> emit1
@@ -1615,14 +1615,14 @@
   0x56 | -> emit1
   0x41 | -> emit1
   0x57 | -> emit1
-  # mov rbp, rsp; sub rsp, 1024; mov rax, rdi (C ABI) or mov rax, rdx (JNI ABI)
+  # mov rbp, rsp; sub rsp, 4096; mov rax, rdi (C ABI) or mov rax, rdx (JNI ABI)
   0x48 | -> emit1
   0x89 | -> emit1
   0xE5 | -> emit1
   0x48 | -> emit1
   0x81 | -> emit1
   0xEC | -> emit1
-  1024 | -> emit4
+  4096 | -> emit4
   0x48 | -> emit1
   0x89 | -> emit1
   android_pkg | ? [ != 0 : 0xD0 | 0xF8 ] | -> emit1
@@ -5197,10 +5197,12 @@
   found_idx | * 8 | + 0x698000 > e_addr
   tmp | ]8 e_addr
 
-  # AAPCS64 Prologue: stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #1024
+  # Per-function isolated ARM64 local scope (up to 510 locals per function!)
+  0 > sym_cnt
+  # AAPCS64 Prologue: stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #4080
   0xA9BF7BFD | -> emit4
   0x910003FD | -> emit4
-  0xD11003FF | -> emit4
+  0xD13FC3FF | -> emit4
 
   # Optional (p0[:t], p1[:t], ...) parameter list and optional `-> ret_type`
   -> peek_tok

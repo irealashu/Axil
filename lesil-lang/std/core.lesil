@@ -2,7 +2,7 @@
 
 fn abs_i64(x: i64) -> i64 {
     if x < 0 {
-        return -x
+        return 0 - x
     }
     return x
 }

@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '9.0.0',
+      title: '512-Local Stack Frames, Multi-File import Resolution, String-Labeled Compose UI, std/async.lesil & Filtered logcat',
+      items: [
+        'Raised axilc.axil symbol capacity from 128 to 512 locals (sub rsp, 4096 on x86-64; sub sp, sp, #4080 on ARM64) with isolated per-function ARM64 local scopes (0 > sym_cnt per ::a64_compile_subdef).',
+        'Added native multi-file import resolution (::resolve_imports) in lesilc.axil to inline import std.* modules into SRC_BUF prior to lexing, plus string-labeled declarative Compose helpers (ui_text_labeled, ui_button_labeled, ui_set_text_str) in std/ui/compose.lesil.',
+        'Added std/async.lesil (16th stdlib module) for zero-GC off-UI-thread result slots & dirty-flag polling, upgraded lesilpkg run with filtered logcat streaming, verified 30/30 native zero-Python checks, and synced every active version string to v9.0.0.'
+      ]
+    },
+    {
       version: '8.0.1',
       title: 'Real-Hardware ARM64 .so Shared PIC Arg-Stack Counter & Win64 303 | $$ () Fix',
       items: [

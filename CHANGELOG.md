@@ -2,6 +2,14 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [9.0.0] — 512-Local Stack Frames, Multi-File `import` Resolution, String-Labeled Compose UI, `std/async.lesil` & Filtered `logcat`
+- **512-Local Stack Frames & Isolated ARM64 Scopes (`axil-lang/src/axilc.axil`)**: Raised symbol capacity from `128` → **`512`** locals (`sub rsp, 4096` on x86-64, `sub sp, sp, #4080` on ARM64) and reset `sym_cnt` per `::a64_compile_subdef` so every ARM64 function has its own isolated local scope (up to 510 locals per function).
+- **Multi-File `import` Resolution (`lesil-lang/compiler/lesilc.axil`)**: Added `::resolve_imports` scanning `import a.b.c` statements and inlining `lesil-lang/a/b/c.lesil` natively into `SRC_BUF` prior to lexing, plus fixed unary `-x` in `lesil-lang/std/core.lesil`.
+- **String-Labeled Declarative Compose UI (`lesil-lang/std/ui/compose.lesil`)**: Added `ui_push_labeled`, `ui_text_labeled(label_ptr, fg, font_sp)`, `ui_button_labeled(label_ptr, bg, fg, action_id)`, and reactive `ui_set_text_str(env, text_idx, cstr_ptr)`.
+- **Structured Off-UI-Thread Async Primitives (`lesil-lang/std/async.lesil`)**: Added 16th stdlib module (`async_init`, `async_post_result`, `async_poll_dirty`, `async_clear_dirty`, `async_read_result`) backed by PIC `.bss` result slots (`arena+0xDC00`) and dirty-flag polling (`arena+0xDE00`).
+- **Filtered `logcat` Streaming (`lesil-lang/tools/lesilpkg.axil`)**: Upgraded `lesilpkg run <app.apk>` to clear logcat, launch the activity, and stream `adb logcat -d -s AndroidRuntime:E DEBUG:F Axil:I`.
+- Rebuilt `axilc.exe` (`stage2 == stage3`, `68,608 B`), Linux ELF64 `axilc_stage1/2/3` (`66,181 B`), `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, verified **30/30** native zero-Python checks, and synced every active version string to `v9.0.0`.
+
 ## [8.0.1] — Real-Hardware ARM64 `.so` Shared PIC Arg-Stack Counter & Win64 `303 | $$ ()` Fix
 - **Shared PIC `.bss` Argument Stack Counter (`lesil-lang/compiler/lesilc.axil` & `lesilc.lesil`)**: Replaced per-function `_asp` stack local with a zero-initialized shared PIC `.bss` counter at `0x57EFF8` indexing `0x58F000 + idx * 8` — eliminating `SIGSEGV` at `0x31` on real Android ARM64 `.so` hardware where module top-level init never runs.
 - **Win64 `303 | $$ ()` Fix (`axil-lang/src/axilc.axil`)**: Fixed scratch-slot collision (`0x69B030` → `0x69B068`) in `write_win_syscall` so `303 | $$ ()` returns `0x570000` (`5701632`) identically on Windows x86-64 (matching PIC RW- `.bss` on Android ARM64).

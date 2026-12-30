@@ -223,6 +223,62 @@ fn ui_button(bg: i64, fg: i64, action_id: i64) -> i64 {
     return ui_push_widget(5, bg, fg, action_id)
 }
 
+// String-labeled Compose widgets (pass UTF-8 string literals directly — zero ASCII codes!)
+fn ui_push_labeled(kind: i64, bg: i64, fg: i64, action_id: i64, label_ptr: i64) -> i64 {
+    axil {
+        303 | $$ () > _ab
+        _ab | + 0xFFE0 > _cp
+        _cp | [8 > _ucnt
+        _ucnt | * 32 | + _ab > _uptr
+        kind | ]8 _uptr
+        _uptr | + 8 > _u1
+        bg | ]8 _u1
+        _uptr | + 16 > _u2
+        fg | ]8 _u2
+        _uptr | + 24 > _u3
+        action_id | ]8 _u3
+        _ucnt | * 8 | + 0xD000 | + _ab > _lp
+        label_ptr | ]8 _lp
+        _ucnt | + 1 | ]8 _cp
+        _ucnt
+    }
+}
+
+fn ui_text_labeled(label_ptr: i64, fg: i64, font_sp: i64) -> i64 {
+    return ui_push_labeled(4, 0, fg, font_sp, label_ptr)
+}
+
+fn ui_button_labeled(label_ptr: i64, bg: i64, fg: i64, action_id: i64) -> i64 {
+    return ui_push_labeled(5, bg, fg, action_id, label_ptr)
+}
+
+// Reactive dirty-update: update any saved NewGlobalRef TextView (by index) with a UTF-8 C-string!
+fn ui_set_text_str(env: i64, text_idx: i64, cstr_ptr: i64) -> i64 {
+    axil {
+        303 | $$ () > _ab
+        text_idx | * 8 | + 0xE000 | + _ab | [8 > _tv
+        _tv | ? [ == 0 : 0 | 1 ] > _ok
+        _ok | @ [ == 1 :
+            env | [8 > _vt
+            _vt | + 1336 | [8 > _f_nstr
+            _vt | + 248 | [8 > _f_gcls
+            _vt | + 264 | [8 > _f_gmid
+            _vt | + 504 | [8 > _f_cva
+            _vt | + 184 | [8 > _f_dloc
+            302 | $$ (_f_nstr, env, cstr_ptr) > _js
+            302 | $$ (_f_gcls, env, _tv) > _cls
+            302 | $$ (_f_gmid, env, _cls, "setText", "(Ljava/lang/CharSequence;)V") > _mid
+            _ab | + 0xE800 > _jv
+            _js | ]8 _jv
+            302 | $$ (_f_cva, env, _tv, _mid, _jv)
+            302 | $$ (_f_dloc, env, _js)
+            302 | $$ (_f_dloc, env, _cls)
+            0 > _ok
+        ]
+        text_idx
+    }
+}
+
 fn ui_icon_button(bg: i64, icon_id: i64, action_id: i64) -> i64 {
     return ui_push_widget(12, bg, icon_id, action_id)
 }

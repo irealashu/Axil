@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v8.0.1 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v9.0.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -564,7 +564,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v8.0.1 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v9.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
@@ -1908,11 +1908,85 @@ argc | ? [ < 2 : "Usage: lesilc [build] <input.lesil> [-o <out>] [--target <linu
 -> parse_cli
 in_path | ? [ == 0 : arg1 > in_path | 0 ]
 
+::resolve_imports [
+  # Scan 0x500000..orig_len for `import a.b.c` lines and inline `lesil-lang/a/b/c.lesil` into SRC_BUF!
+  src_len > v_len
+  0 > cur_pos
+  cur_pos | @ [ < v_len :
+    -> imp_chk_line
+    1 > tmp
+    tmp | @ [ == 1 :
+      cur_pos | ? [ >= v_len : 0 > tmp | -> imp_eol_step ]
+      tmp
+    ]
+    cur_pos
+  ]
+  0 > cur_pos
+]
+::imp_eol_step [
+  0x500000 | + cur_pos | [1 > cur_ch
+  cur_pos | + 1 > cur_pos
+  cur_ch | ? [ == 10 : 0 > tmp | 0 ]
+]
+::imp_chk_line [
+  1 > tmp
+  tmp | @ [ == 1 :
+    cur_pos | ? [ >= v_len : 0 > tmp | -> imp_skip_sp ]
+    tmp
+  ]
+  cur_pos | + 7 | ? [ < v_len : -> imp_chk_kw | 0 ]
+]
+::imp_skip_sp [
+  0x500000 | + cur_pos | [1 | ? [ == 32 : cur_pos | + 1 > cur_pos | 0 > tmp ]
+]
+::imp_chk_kw  [ 0x500000 | + cur_pos | [1 | ? [ == 105 : -> imp_chk_kw2 | 0 ] ]
+::imp_chk_kw2 [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 109 : -> imp_chk_kw3 | 0 ] ]
+::imp_chk_kw3 [ 0x500000 | + cur_pos | + 5 | [1 | ? [ == 116 : -> imp_chk_kw4 | 0 ] ]
+::imp_chk_kw4 [ 0x500000 | + cur_pos | + 6 | [1 | ? [ == 32 : -> imp_load_mod | 0 ] ]
+::imp_load_mod [
+  cur_pos | + 7 > cur_pos
+  0x628200 > cmd_ptr
+  "lesil-lang/" > p_a | -> cmd_str
+  1 > tmp
+  tmp | @ [ == 1 :
+    cur_pos | ? [ >= v_len : 0 > tmp | -> imp_copy_ch ]
+    tmp
+  ]
+  ".lesil" > p_a | -> cmd_str
+  0 | -> cmd_ch
+  257 | $$ (-100, 0x628200, 0, 0) > k
+  k | ? [ >= 0 : -> imp_append_fd | 0 ]
+]
+::imp_copy_ch [
+  0x500000 | + cur_pos | [1 > cur_ch
+  cur_ch | ? [
+    10 : 0 > tmp
+    13 : 0 > tmp
+    32 : 0 > tmp
+    59 : 0 > tmp
+    46 : -> imp_emit_slash
+    _  : -> imp_emit_raw
+  ]
+]
+::imp_emit_slash [ 47 | -> cmd_ch | cur_pos | + 1 > cur_pos ]
+::imp_emit_raw   [ cur_ch | -> cmd_ch | cur_pos | + 1 > cur_pos ]
+::imp_append_fd [
+  0x500000 | + src_len > p_a
+  10 | ]1 p_a
+  src_len | + 1 > src_len
+  0x500000 | + src_len > p_a
+  262140 | - src_len > tmp2
+  0 | $$ (k, p_a, tmp2, 0) > tmp3
+  3 | $$ (k, 0, 0, 0)
+  tmp3 | ? [ > 0 : src_len | + tmp3 > src_len | 0 ]
+]
+
 257 | $$ (-100, in_path, 0, 0) > k
 k | ? [ < 0 : "Error: cannot open input .lesil file\n" | !$ | 0 ]
 0 | $$ (k, 0x500000, 262144, 0) > src_len
 3 | $$ (k, 0, 0, 0)
 
+-> resolve_imports
 -> lex_all
 -> compile_all
 build_mode | ? [ == 1 : -> run_build_mode | -> finish_axil_out ]

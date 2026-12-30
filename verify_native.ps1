@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v8.0.1
+# Native Zero-Python Verification Suite for Axil & Lesil v9.0.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -102,7 +102,7 @@ fn main() {
 
     # 7. Native lesilpkg.exe & lesil_lsp.exe
     $pkgVer = (& $Lesilpkg version | Out-String).Trim()
-    if ($pkgVer -notmatch 'lesilpkg [5678]\.') { throw "Unexpected lesilpkg output: $pkgVer" }
+    if ($pkgVer -notmatch 'lesilpkg [5-9]\.') { throw "Unexpected lesilpkg output: $pkgVer" }
     Pass "lesilpkg.exe version -> '$pkgVer'"
     $lspOut = (& $LesilLsp | Out-String).Trim()
     if ($lspOut -notmatch 'lesil-lsp') { throw "Unexpected lesil_lsp output: $lspOut" }
@@ -123,7 +123,7 @@ fn main() {
     if ($h2a -ne $h3a -or $h2e -ne $h3e) { throw 'stage2 != stage3!' }
     Pass "lesilc.lesil 3-stage bootstrap fixed point (stage2 == stage3: $($h2e.Substring(0,16))...)"
 
-    # 9. All 14 Lesil stdlib modules compile cleanly
+    # 9. All 16 Lesil stdlib modules compile cleanly
     $stdFiles = Get-ChildItem -Recurse (Join-Path $Repo 'lesil-lang\std') -Filter '*.lesil'
     foreach ($sf in $stdFiles) {
         $outA = Join-Path $Tmp ($sf.BaseName + '.axil')
@@ -336,6 +336,43 @@ fn main() {
     & $Axilc $a303Src -o $a303Exe
     if ($LASTEXITCODE -ne 0 -or (& $a303Exe | Out-String).Trim() -ne '5701632') { throw 'Win64 303 | $$ () did not return 0x570000!' }
     Pass 'Win64 303 | $$ () PIC arena base -> 5701632 (0x570000)'
+
+    # 21. Multi-file import resolution (std.core + std.async + std.ui.compose) on Win64 & Android APK
+    $impSrc = Join-Path $Tmp 'imp_v9.lesil'; $impExe = Join-Path $Tmp 'imp_v9.exe'; $impApk = Join-Path $Tmp 'imp_v9.apk'
+    @'
+import std.core
+import std.async
+import std.ui.compose
+
+fn main() {
+    let d = dec_mul(250, 200)
+    let a = async_init()
+    let p = async_post_result(0, d)
+    let u = ui_node_count_init()
+    let t = ui_text_labeled("OK", 0xFFFFFFFF, 24)
+    let b = ui_button_labeled("Go", 0xFF2563EB, 0xFFFFFFFF, 1)
+    print(async_read_result(0))
+    print(b)
+}
+'@ | Set-Content $impSrc -Encoding ASCII
+    Push-Location $Repo
+    & $Lesilc build $impSrc -o $impExe
+    $impRc = $LASTEXITCODE
+    & $Lesilc apk $impSrc -o $impApk
+    $impApkRc = $LASTEXITCODE
+    Pop-Location
+    if ($impRc -ne 0 -or $impApkRc -ne 0) { throw "Multi-file import failed: win=$impRc apk=$impApkRc" }
+    $impOut = ((& $impExe | Out-String) -replace '\r\n', ',').Trim(',')
+    if ($impOut -ne '50,1') { throw "Multi-file import expected 50,1, got '$impOut'" }
+    Pass 'Multi-file import (std.core + std.async + std.ui.compose) -> Win64 50,1 & valid Android APK'
+
+    # 22. 512-local stack frame ceiling (160 live variables, > previous 128 cap)
+    $v160Src = Join-Path $Tmp 'vars160.axil'; $v160Exe = Join-Path $Tmp 'vars160.exe'
+    $v160Code = ((1..160 | ForEach-Object { "$_ > v$_" }) -join "`n") + "`nv1 | + v80 | + v160 | `$`n"
+    $v160Code | Set-Content $v160Src -Encoding ASCII
+    & $Axilc $v160Src -o $v160Exe
+    if ($LASTEXITCODE -ne 0 -or (& $v160Exe | Out-String).Trim() -ne '241') { throw '160-variable stack frame check failed!' }
+    Pass 'axilc.exe 512-local stack frame ceiling (160 variables -> 241)'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {
