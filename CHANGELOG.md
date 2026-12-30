@@ -2,6 +2,11 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [5.6.2] — Android PackageParser-Compliant Binary AXML Manifest (`aapt2`-Verified) & Unified Version Sync
+- Repaired binary `AndroidManifest.xml` emission in `axil-lang/src/axilc.axil` (`write_android_axml`) to emit a complete, `aapt2`-verified Android Binary XML document: 23-string UTF-8 `RES_STRING_POOL`, 7-entry `RES_XML_RESOURCE_MAP` (`versionCode`, `versionName`, `minSdkVersion`, `targetSdkVersion`, `name`, `exported`, `label`), `xmlns:android` namespace, `<manifest package="com.axil.app" android:versionCode="1" android:versionName="1.0">`, `<uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>`, `<application android:label="Axil App">`, `<activity android:name="com.axil.MainActivity" android:exported="true">`, and `<intent-filter>` (`MAIN`/`LAUNCHER`) — fixing Android `PackageParser` `NullPointerException` on `packageName.length()`.
+- Verified pure-Axil `lesilc.exe apk` output directly with Android SDK 36 `aapt2 dump badging` and `aapt2 dump xmltree` (`exit 0`, zero warnings, zero Java, zero aapt2 at build time) and added automated `aapt2` verification to `verify_native.ps1`.
+- Synchronized every active version mention across Axil, Lesil, tools, docs, and Studio to `v5.6.2`.
+
 ## [5.6.1] — Unified v5.6.1 Versioning Across Axil & Lesil, Studio Editor Alignment Fix & Analytics Tab Fix
 - Synchronized **every** active version string across both Axil and Lesil (`axilc.axil`, `lesilc.axil`, `lesilpkg.axil`, `lesil_lsp.axil`, VS Code extension, `README.md`, `lesil-lang/README.md`, `verify_native.ps1`, `studio/index.html`, `studio/src/utils/seo.ts`, `specificationChapters.ts`, and every Studio page/component) to unified `v5.6.1`.
 - Fixed editor line-number/code vertical drift (pixel-locked 24px line-height + 14px padding overriding `prism-tomorrow.css`), fixed clipped status bar, replaced irregular preset chip rows with symmetric single-row `AXIL`/`LESIL` dropdown headers, and reset output tab to `stdout` when switching presets (`09_analytics.lesil` → `1204`, `10_material3_ui.lesil` → `10/42/90/35`).

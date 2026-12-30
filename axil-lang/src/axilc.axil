@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v5.6.1
+# Axil Self-Hosting Native Compiler (axilc.axil) v5.6.2
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so.
 # ============================================================================
 #
@@ -5851,21 +5851,116 @@
   ]
 ]
 
+::axml_add_str [
+  pkg_ptr | - 0x6B7880 > tmp
+  tmp3 | * 4 | + 0x6B7824 > e_addr
+  tmp | ]4 e_addr
+  tmp3 | + 1 > tmp3
+  -> pkg_axml_u8
+]
+::axml_elem_start [
+  0x00100102 | -> pkg4
+  tmp2 | * 20 | + 36 | -> pkg4
+  0xFFFFFFFF00000001 | -> pkg8
+  0xFFFFFFFF | -> pkg4 | tmp | -> pkg4
+  0x00140014 | -> pkg4 | tmp2 | -> pkg2 | 0 | -> pkg2 | 0 | -> pkg4
+]
+::axml_elem_end [
+  0x0000001800100103 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0xFFFFFFFF | -> pkg4 | tmp | -> pkg4
+]
+::axml_attr_s [
+  p_a | -> pkg4 | tmp | -> pkg4 | tmp3 | -> pkg4 | 0x03000008 | -> pkg4 | tmp3 | -> pkg4
+]
+::axml_attr_i [
+  p_a | -> pkg4 | tmp | -> pkg4 | -1 | -> pkg4 | tmp2 | -> pkg4 | tmp3 | -> pkg4
+]
+
+::write_android_axml [
+  # Full Android PackageParser-compliant binary AXML AndroidManifest.xml at 0x6B7800:
+  # StringPool(23 UTF-8 strings) + ResourceMap(7 android: attrs) + Namespace + <manifest> + <uses-sdk> + <application> + <activity exported=true> + <intent-filter MAIN/LAUNCHER>
+  0x6B7800 > pkg_ptr
+  0x6B7880 | -> pkg_zero_to
+  0x00080003 | ]4 0x6B7800
+  0x001C0001 | ]4 0x6B7808
+  23 | ]4 0x6B7810
+  0x100 | ]4 0x6B7818
+  120 | ]4 0x6B781C
+  0x6B7880 > pkg_ptr
+  0 > tmp3
+  "versionCode" > p_a | -> axml_add_str
+  "versionName" > p_a | -> axml_add_str
+  "minSdkVersion" > p_a | -> axml_add_str
+  "targetSdkVersion" > p_a | -> axml_add_str
+  "name" > p_a | -> axml_add_str
+  "exported" > p_a | -> axml_add_str
+  "label" > p_a | -> axml_add_str
+  "android" > p_a | -> axml_add_str
+  "http://schemas.android.com/apk/res/android" > p_a | -> axml_add_str
+  "package" > p_a | -> axml_add_str
+  "manifest" > p_a | -> axml_add_str
+  "uses-sdk" > p_a | -> axml_add_str
+  "application" > p_a | -> axml_add_str
+  "activity" > p_a | -> axml_add_str
+  "intent-filter" > p_a | -> axml_add_str
+  "action" > p_a | -> axml_add_str
+  "category" > p_a | -> axml_add_str
+  "com.axil.app" > p_a | -> axml_add_str
+  "1.0" > p_a | -> axml_add_str
+  "Axil App" > p_a | -> axml_add_str
+  "com.axil.MainActivity" > p_a | -> axml_add_str
+  "android.intent.action.MAIN" > p_a | -> axml_add_str
+  "android.intent.category.LAUNCHER" > p_a | -> axml_add_str
+  pkg_ptr | + 3 | & -4 | -> pkg_zero_to
+  pkg_ptr | - 0x6B7808 | ]4 0x6B780C
+  # RES_XML_RESOURCE_MAP_TYPE (0x0180, 36B): maps string indices 0..6 to android framework attr IDs
+  0x0000002400080180 | -> pkg8
+  0x0101021C0101021B | -> pkg8
+  0x010102700101020C | -> pkg8
+  0x0101001001010003 | -> pkg8
+  0x01010001 | -> pkg4
+  # RES_XML_START_NAMESPACE (xmlns:android="http://schemas.android.com/apk/res/android")
+  0x0000001800100100 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x0000000800000007 | -> pkg8
+  # <manifest android:versionCode="1" android:versionName="1.0" package="com.axil.app">
+  10 > tmp | 3 > tmp2 | -> axml_elem_start
+  8 > p_a | 0 > tmp | 0x10000008 > tmp2 | 1 > tmp3 | -> axml_attr_i
+  8 > p_a | 1 > tmp | 18 > tmp3 | -> axml_attr_s
+  -1 > p_a | 9 > tmp | 17 > tmp3 | -> axml_attr_s
+  # <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+  11 > tmp | 2 > tmp2 | -> axml_elem_start
+  8 > p_a | 2 > tmp | 0x10000008 > tmp2 | 24 > tmp3 | -> axml_attr_i
+  8 > p_a | 3 > tmp | 0x10000008 > tmp2 | 35 > tmp3 | -> axml_attr_i
+  11 > tmp | -> axml_elem_end
+  # <application android:label="Axil App">
+  12 > tmp | 1 > tmp2 | -> axml_elem_start
+  8 > p_a | 6 > tmp | 19 > tmp3 | -> axml_attr_s
+  # <activity android:name="com.axil.MainActivity" android:exported="true">
+  13 > tmp | 2 > tmp2 | -> axml_elem_start
+  8 > p_a | 4 > tmp | 20 > tmp3 | -> axml_attr_s
+  8 > p_a | 5 > tmp | 0x12000008 > tmp2 | -1 > tmp3 | -> axml_attr_i
+  # <intent-filter><action MAIN/><category LAUNCHER/></intent-filter>
+  14 > tmp | 0 > tmp2 | -> axml_elem_start
+  15 > tmp | 1 > tmp2 | -> axml_elem_start | 8 > p_a | 4 > tmp | 21 > tmp3 | -> axml_attr_s | 15 > tmp | -> axml_elem_end
+  16 > tmp | 1 > tmp2 | -> axml_elem_start | 8 > p_a | 4 > tmp | 22 > tmp3 | -> axml_attr_s | 16 > tmp | -> axml_elem_end
+  14 > tmp | -> axml_elem_end
+  13 > tmp | -> axml_elem_end
+  12 > tmp | -> axml_elem_end
+  10 > tmp | -> axml_elem_end
+  # RES_XML_END_NAMESPACE
+  0x0000001800100101 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x0000000800000007 | -> pkg8
+  pkg_ptr | - 0x6B7800 > tmp
+  tmp | ]4 0x6B7804
+  tmp | ]8 0x69B148
+]
+
 ::write_android_apk [
   # Pure-Axil Android APK packer (zero Python, zero Java, zero Gradle!):
   # 1) Build ARM64 16KB-aligned .so at 0x6A0000 (len saved to 0x69B108)
   -> write_android_so
   pkg_len | ]8 0x69B108
-  # 2) Build Dalvik classes.dex at 0x6B8000 (len=320 at 0x69B100)
+  # 2) Build Dalvik classes.dex at 0x6B8000 (len=452 at 0x69B100)
   -> write_android_dex
-  # 3) Build binary AndroidManifest.xml (224B AXML: UTF-8 string pool + <manifest></manifest>) at 0x6B7800
-  0x6B7800 > pkg_ptr
-  0x000000E000080003 | -> pkg8 | 0x0000009C001C0001 | -> pkg8 | 6 | -> pkg8 | 0x0000003400000100 | -> pkg8 | 0 | -> pkg4
-  0x0000000B00000000 | -> pkg8 | 0x0000002400000019 | -> pkg8 | 0x0000004B00000033 | -> pkg8
-  "manifest" > p_a | -> pkg_axml_u8 | "application" > p_a | -> pkg_axml_u8 | "activity" > p_a | -> pkg_axml_u8
-  "com.axil.app" > p_a | -> pkg_axml_u8 | "com.axil.MainActivity" > p_a | -> pkg_axml_u8 | "android.intent.action.MAIN" > p_a | -> pkg_axml_u8
-  0x0000002400100102 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x00000000FFFFFFFF | -> pkg8 | 0x0000000000140014 | -> pkg8 | 0 | -> pkg4
-  0x0000001800100103 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x00000000FFFFFFFF | -> pkg8
+  # 3) Build complete PackageParser-valid binary AndroidManifest.xml at 0x6B7800 (len at 0x69B148)
+  -> write_android_axml
   # 4) Pack ZIP/APK at 0x6C0000
   0x6C0000 > pkg_ptr
   # Entry 0: AndroidManifest.xml
@@ -5873,7 +5968,7 @@
   p_a | + 8 | ]8 0x69B110
   p_a | [8 | ]8 0x69B118
   0x6B7800 | ]8 0x69B120
-  224 | ]8 0x69B128
+  0x69B148 | [8 | ]8 0x69B128
   0x69B200 | ]8 0x69B130
   -> write_zip_entry
   # Entry 1: classes.dex

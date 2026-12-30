@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.6.2',
+      title: 'Android PackageParser-Compliant Binary AXML Manifest (aapt2-Verified) & Unified v5.6.2 Sync',
+      items: [
+        'Repaired binary AndroidManifest.xml emission in axil-lang/src/axilc.axil (write_android_axml) to emit a complete Android Binary XML document: 23-string UTF-8 RES_STRING_POOL, 7-entry RES_XML_RESOURCE_MAP, xmlns:android namespace, <manifest package="com.axil.app" versionCode="1" versionName="1.0">, <uses-sdk minSdk="24" targetSdk="35"/>, <application label="Axil App">, <activity name="com.axil.MainActivity" exported="true">, and <intent-filter MAIN/LAUNCHER>.',
+        'Verified pure-Axil lesilc.exe apk output directly with Android SDK 36 aapt2 dump badging and aapt2 dump xmltree (exit 0, zero warnings, zero Java, zero aapt2 at build time) and added automated aapt2 validation to verify_native.ps1.',
+        'Synchronized every active version mention across Axil, Lesil, native tools, VS Code extension, docs, and Studio to v5.6.2.'
+      ]
+    },
+    {
       version: '5.6.1',
       title: 'Unified v5.6.1 Versioning Across Axil & Lesil, Studio Editor Alignment Fix & Analytics Tab Fix',
       items: [

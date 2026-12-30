@@ -47,7 +47,7 @@ export function Navbar({ currentPage, onNavigate }: NavbarProps) {
           <span className="font-bold text-base tracking-tight text-[#16202e] font-mono">Axil</span>
           <span className="text-slate-400 font-mono text-xs">+</span>
           <span className="font-bold text-base tracking-tight text-[#047857] font-mono">Lesil</span>
-          <span className="text-[11px] font-mono text-[#52637a]">5.6.1</span>
+          <span className="text-[11px] font-mono text-[#52637a]">5.6.2</span>
         </a>
 
         <nav aria-label="Primary" className="hidden md:flex items-center gap-1.5 text-xs font-medium ml-auto">

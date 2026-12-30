@@ -3,7 +3,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.md)
 [![Trademark Policy](https://img.shields.io/badge/Trademark-Policy-047857.svg)](TRADEMARK.md)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-irealashu%2FAxil-181717.svg?logo=github)](https://github.com/irealashu/Axil)
-[![Version: v5.6.1](https://img.shields.io/badge/Version-v5.6.1%20Zero%20Python-0369a1.svg)](https://github.com/irealashu/Axil)
+[![Version: v5.6.2](https://img.shields.io/badge/Version-v5.6.2%20Zero%20Python-0369a1.svg)](https://github.com/irealashu/Axil)
 [![Targets: Linux | Windows | Android | WASM](https://img.shields.io/badge/Targets-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20WASM-cyan.svg)](https://github.com/irealashu/Axil)
 [![Native Checks: 21/21 Passing](https://img.shields.io/badge/Native%20Checks-21%2F21%20Passing-emerald.svg)](https://github.com/irealashu/Axil)
 [![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero%20(No%20Python%20%7C%20No%20libc)-purple.svg)](https://github.com/irealashu/Axil)
@@ -14,7 +14,7 @@
 
 ---
 
-## Key Highlights (v5.6.1 — 100% Zero Python)
+## Key Highlights (v5.6.2 — 100% Zero Python)
 
 - **Faster Than Rust `-O` & C++ GCC `-O3 -march=native` in Pure Native Axil & Lesil**:
   - **128M-Row SoA Analytics (`310 | $$` 256-bit AVX2 Masked Reduction)**: **`27.12 ms`** (`7,168 B`) vs Rust `1.101.0 -O` **`52.14 ms`** (**1.92× faster**) vs C++ `GCC 16.2.0 -O3 -march=native` **`39.52 ms`** (**1.46× faster**).
