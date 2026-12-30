@@ -1,18 +1,18 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v5.6.3
-# Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so.
+# Axil Self-Hosting Native Compiler (axilc.axil) v5.7.0
+# Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
-# Memory Arena Layout (0x500000 - 0x6FFFFF, 2 MB zero-initialized .bss):
+# Memory Arena Layout (0x500000 - 0x8FFFFF, 4 MB zero-initialized .bss):
 #   0x500000 : SRC_BUF     (256 KB) Input .axil source text
-#   0x540000 : OUT_BUF     (128 KB) Output ELF64 binary (header=128B, .text at +128)
-#   0x560000 : TOK_BUF     (640 KB) Lexed token array (24B/tok: type, val, len)
+#   0x540000 : OUT_BUF     (768 KB) Output ELF64/PE32+ code buffer (header=128B, .text at +128)
 #   0x600000 : SYM_TAB     ( 64 KB) Symbol table (32B/sym: ptr, len, stk_off, type)
 #   0x610000 : SUB_TAB     ( 64 KB) Sub table    (32B/sub: ptr, len, code_off, defined)
 #   0x620000 : FIXUP_TAB   (256 KB) Fixup table  (24B/fix: patch_addr, kind, target)
 #   0x660000 : RODATA_BUF  (128 KB) String literals ([8B len][bytes][0x00])
 #   0x680000 : PATCH_STK   ( 64 KB) Control-flow nesting stack (8B/slot)
-#   0x690000 : STR_SCRATCH ( 64 KB) Built-in identifier names (arg1..argc)
+#   0x690000 : STR_SCRATCH ( 64 KB) Built-in identifier names & scratch
+#   0x700000 : TOK_BUF     (  2 MB) Lexed token array (24B/tok -> 87,381 tokens!)
 
 # ---- Global state initialization (hottest vars first -> 4-byte disp8!) ----
 0x5400C0 > out_ptr
@@ -151,7 +151,7 @@
 
 ::add_tok [
   # Adds token (t_type, t_val, t_len) to TOK_BUF
-  tok_cnt | * 24 | + 0x560000 > e_addr
+  tok_cnt | * 24 | + 0x700000 > e_addr
   t_type | ]8 e_addr
   e_addr | + 8 > e_addr
   t_val | ]8 e_addr
@@ -163,7 +163,7 @@
 
 ::load_tok [
   # Loads token at index RAX into t_type, t_val, t_len
-  * 24 | + 0x560000 > e_addr
+  * 24 | + 0x700000 > e_addr
   e_addr | [8 > t_type
   e_addr | + 8 | [8 > t_val
   e_addr | + 16 | [8 > t_len
@@ -356,7 +356,7 @@
 ]
 
 # ============================================================================
-# Lexer: scans SRC_BUF (0x500000..src_len) into TOK_BUF (0x560000)
+# Lexer: scans SRC_BUF (0x500000..src_len) into TOK_BUF (0x700000, 2 MB / 87,381 tokens)
 # ============================================================================
 
 ::is_digit [
@@ -483,7 +483,7 @@
   cur_pos | + 1 > cur_pos
 ]
 ::lex_nl_chk [
-  tok_cnt | - 1 | * 24 | + 0x560000 | [8 | ? [ == 1 : 0 | -> lex_nl_emit ]
+  tok_cnt | - 1 | * 24 | + 0x700000 | [8 | ? [ == 1 : 0 | -> lex_nl_emit ]
 ]
 ::lex_nl_emit [
   1 > t_type
@@ -3495,7 +3495,7 @@
   0x540098 > e_addr
   0 | ]8 e_addr
   0x5400A0 > e_addr
-  0x200000 | ]8 e_addr
+  0x400000 | ]8 e_addr
   0x5400A8 > e_addr
   0x1000 | ]8 e_addr
 ]
@@ -4151,7 +4151,7 @@
   6 | -> pkg2
   0 | -> pkg2
   0 | -> pkg4
-  0x300000 | -> pkg4
+  0x500000 | -> pkg4
   0x200 | -> pkg4
   0 | -> pkg4
   3 | -> pkg2
@@ -4196,7 +4196,7 @@
   # Section 2: .bss (40 bytes)
   0x7373622E | -> pkg4
   0x00000073 | -> pkg4
-  0x200000 | -> pkg4
+  0x400000 | -> pkg4
   0x100000 | -> pkg4
   0 | -> pkg4
   0 | -> pkg4
@@ -5397,7 +5397,7 @@
   6 | -> pkg2
   0 | -> pkg2
   0 | -> pkg4
-  0x300000 | -> pkg4
+  0x500000 | -> pkg4
   0x200 | -> pkg4
   0 | -> pkg4
   3 | -> pkg2
@@ -5443,7 +5443,7 @@
   # Section 2: .bss
   0x7373622E | -> pkg4
   0x00000073 | -> pkg4
-  0x200000 | -> pkg4
+  0x400000 | -> pkg4
   0x100000 | -> pkg4
   0 | -> pkg4
   0 | -> pkg4

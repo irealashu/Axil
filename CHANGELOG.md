@@ -2,6 +2,12 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [5.7.0] — Expanded 4 MB `.bss` Arena, 2 MB `TOK_BUF` (87,381 Tokens) & 768 KB `OUT_BUF`
+- Expanded the native `.bss` memory arena in `axil-lang/src/axilc.axil` from `2 MB` (`0x500000..0x700000`) to **`4 MB` (`0x500000..0x900000`)** across Linux W^X ELF64, Windows PE32+ `.exe`, and Windows PE32+ `.dll` (`SizeOfImage = 0x500000`, `.bss VirtualSize = 0x400000`).
+- Relocated `TOK_BUF` to `0x700000..0x900000` (**2 MB = `87,381` tokens**, 3.2× capacity, eliminating the 27,306-token ceiling and `0xC0000005` overflow during self-compilation of larger compiler passes) and expanded `OUT_BUF` (`0x540000..0x600000`) from 128 KB to **768 KB** (6× capacity).
+- Verified via 2-step bridge bootstrap + bit-for-bit fixed-point self-compilation (`stage2 == stage3` SHA-256 `217D4F8BF04937DF...`), Linux ELF64 cross-compilation (`axilc_stage1/2/3`), and a new **42,000-token stress test** in `verify_native.ps1` (**22/22** checks passing).
+- Synchronized every active version mention across Axil, Lesil, native tools, VS Code extension, docs, and Studio to `v5.7.0`.
+
 ## [5.6.3] — Real-Device Launchable Dalvik `MainActivity.<init>()V` Bytecode (`512 B` `classes.dex`) & Unified Version Sync
 - Upgraded `write_android_dex` in `axil-lang/src/axilc.axil` (`452 B` → `512 B` valid `dex\n035`): added a 24-byte `code_item` at `0x160` (`invoke-direct {v0}, Landroid/app/Activity;-><init>()V; return-void`), a `class_data_item` at `0x178` binding `Lcom/axil/MainActivity;-><init>()V` (`ACC_PUBLIC | ACC_CONSTRUCTOR`), `class_defs[0].class_data_off = 376`, 10-item `map_list` at `0x184`, and recomputed Adler-32 checksum.
 - Verified on a real Android device: `com.axil.app/com.axil.MainActivity` (`19,078 B` pure-Axil APK, zero Java/Kotlin/Gradle/`aapt2`) cold-launched cleanly in **124 ms** (`Status: ok`, `LaunchState: COLD`) with zero `AndroidRuntime` crashes.

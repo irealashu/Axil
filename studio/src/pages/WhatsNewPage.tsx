@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.7.0',
+      title: 'Expanded 4 MB .bss Arena, 2 MB TOK_BUF (87,381 Tokens) & 768 KB OUT_BUF',
+      items: [
+        'Expanded the native .bss memory arena in axil-lang/src/axilc.axil from 2 MB (0x500000..0x700000) to 4 MB (0x500000..0x900000) across Linux W^X ELF64, Windows PE32+ .exe, and Windows PE32+ .dll.',
+        'Relocated TOK_BUF to 0x700000..0x900000 (2 MB = 87,381 tokens — 3.2× capacity, eliminating the 27,306-token ceiling) and expanded OUT_BUF from 128 KB to 768 KB (6× capacity), verified via bit-for-bit stage2 == stage3 fixed-point self-compilation and a 42,000-token stress test (22/22 native checks).',
+        'Synchronized every active version mention across Axil, Lesil, native tools, VS Code extension, docs, and Studio to v5.7.0.'
+      ]
+    },
+    {
       version: '5.6.3',
       title: 'Real-Device Launchable Android Activity (512 B Dalvik DEX <init>()V Bytecode, 124 ms Cold Launch)',
       items: [

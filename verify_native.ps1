@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v5.6.3
+# Native Zero-Python Verification Suite for Axil & Lesil v5.7.0
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
 $Axilc = Join-Path $Repo 'axil-lang\bin\axilc.exe'
@@ -223,6 +223,15 @@ fn main() {
         if ($LASTEXITCODE -ne 0 -or $badging -notmatch "package: name='com\.axil\.app'") { throw "aapt2 badging failed: $badging" }
     }
     Pass "Material 3 compose_calculator.lesil: Win64 -> 11/42/90, APK -> AXML ${manLen}B (aapt2-valid) + DEX ${dexLen}B + ARM64 .so ${soLen}B"
+
+    # 14. Expanded 4 MB .bss + 2 MB TOK_BUF (87,381 tokens) stress test (~42,000 tokens)
+    $stSrc = Join-Path $Tmp 'stress42k.axil'; $stExe = Join-Path $Tmp 'stress42k.exe'
+    ("0 > x`n" + ("x | + 1 > x`n" * 6000) + "x | `$`n") | Set-Content $stSrc -Encoding ASCII
+    & $Axilc $stSrc -o $stExe
+    if ($LASTEXITCODE -ne 0) { throw '42k-token stress compile failed' }
+    $stOut = (& $stExe | Out-String).Trim()
+    if ($stOut -ne '6000') { throw "42k-token stress expected 6000, got '$stOut'" }
+    Pass 'axilc.exe 4 MB .bss / 87k TOK_BUF stress test (~42k tokens) -> 6000'
 
     Write-Host "`nALL $Passed NATIVE ZERO-PYTHON CHECKS PASSED!" -ForegroundColor Cyan
 } finally {
