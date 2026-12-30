@@ -2,6 +2,17 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [9.1.0] — Operator Precedence & `(...)`, Per-Function `_rd_<N>`, Safe `while`, 2048-Sub Table, Separated APK Buffers & `--icon <png>`
+- **Selective ARM64 JNI Shift (`axil-lang/src/axilc.axil`)**: Fixed `::a64_no_params` so `mov x0, x2` is only emitted for exported JNI entrypoints (`native*` / `jni_*`), never clobbering `x0` on internal Axil/Lesil helper subroutines.
+- **ARM64 String Literals in `?` / `@` & Expressions (`axil-lang/src/axilc.axil`)**: Added `3 : -> a64_tok_str` in `::a64_stmt_tok` so string literals emit valid PIC `ADR x0` addresses in every branch, loop, and assignment context.
+- **Non-Overlapping `.so` / Icon / APK Buffers & 2,048-Subroutine Hash Table (`axil-lang/src/axilc.axil`)**: Relocated Android `.so` output to `0x700000` (768 KB), custom `--icon <png>` buffer to `0x6C0000` (256 KB), and APK ZIP packer to `0x7C0000` (1.25 MB), eliminating `.dynamic`/`.shstrtab` corruption on large `.so` files (>96 KB); expanded `SUB_HT` from 512 → **2,048** subroutines (`& 2047`).
+- **Custom `--icon <png>` Packaging (`axilc.axil`, `lesilc.axil`, `lesilpkg.axil`)**: Added `--icon <png>` CLI support end-to-end across `axilc`, `lesilc`, and `lesilpkg apk` (packing real PNG files into `res/mipmap-xxhdpi/ic_launcher.png` with zero `aapt2`).
+- **Lesil Expression Precedence, `(...)`, Safe `while`, and Per-Function `_rd_<N>` (`lesil-lang/compiler/lesilc.axil`)**:
+  - Added precedence-aware lowering (`* / %` before `+ -`) and parenthesized grouping `(...)` (`2 + 3 * 4 == 14`, `(2 + 3) * 4 == 20`, `10 - (2 + 3) == 5`).
+  - Saved/restored `while` condition variables on a compile-time loop stack (`0x629000`) so `let` statements and nested loops never corrupt the loop condition.
+  - Replaced global `_ret_done` / `_ret_v` with per-function `_rd_<N>` / `_rv_<N>` so calling helpers inside `if` blocks never clobbers the caller's return state.
+- Rebuilt `axilc.exe` (`stage2 == stage3`, `DAC9F01E6FD612A7...`), Linux ELF64 `axilc_stage1/2/3`, `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, verified **34/34** native checks, and synced every active version string to `v9.1.0`.
+
 ## [9.0.1] — Real-Hardware ARM64 & Multi-Module Audit Fixes (All 10 Resolved)
 - **ARM64 Symbol Hash Table Reset (`axil-lang/src/axilc.axil`)**: Added `::a64_clear_sym_ht` zeroing `0x6A0000..0x6A1000` right after `0 > sym_cnt` in `::a64_compile_subdef`, eliminating stale hash-table aliasing (`SIGSEGV` at `0x0` on `RMX5061`).
 - **ARM64 Multi-Stage `?` Pipelines (`axil-lang/src/axilc.axil`)**: Added `::a64_find_else_pipe` scanning to the LAST top-level `|` before `]` (with `pstk` save/restore for nested `?`), and rewrote `i64_to_str` (`std/core.lesil`) and `ui_render_tree` (`std/ui/compose.lesil`) without `|` inside `?`.

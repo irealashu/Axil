@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v9.0.1
+# Axil Self-Hosting Native Compiler (axilc.axil) v9.1.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -253,7 +253,7 @@
 ::find_sym [
   # Input: s_ptr, s_len. Output: found_idx (-1 if not found), h_slot = slot
   -> hash_str
-  h_val | & 255 > h_slot
+  h_val | & 1023 > h_slot
   -1 > found_idx
   1 > probe_ok
   probe_ok | @ [ == 1 :
@@ -278,7 +278,7 @@
 ]
 
 ::find_sym_next [
-  h_slot | + 1 | & 255 > h_slot
+  h_slot | + 1 | & 1023 > h_slot
 ]
 
 ::get_or_add_sym [
@@ -309,13 +309,13 @@
 ]
 
 ::find_or_add_sub [
-  # Input: s_ptr, s_len. Output: found_idx
+  # Input: s_ptr, s_len. Output: found_idx (2,048-slot hash table at 0x6A2000..0x6A6000!)
   -> hash_str
-  h_val | & 511 > h_slot
+  h_val | & 2047 > h_slot
   -1 > found_idx
   1 > probe_ok
   probe_ok | @ [ == 1 :
-    h_slot | * 8 | + 0x6A1000 | [8 > k
+    h_slot | * 8 | + 0x6A2000 | [8 > k
     k | ? [ == 0 : 0 > probe_ok | -> find_sub_chk ]
     probe_ok
   ]
@@ -337,7 +337,7 @@
 ]
 
 ::find_sub_next [
-  h_slot | + 1 | & 511 > h_slot
+  h_slot | + 1 | & 2047 > h_slot
 ]
 
 ::add_new_sub [
@@ -351,7 +351,7 @@
   0 | ]8 e_addr
   sub_cnt > found_idx
   sub_cnt | + 1 > sub_cnt
-  h_slot | * 8 | + 0x6A1000 > e_addr
+  h_slot | * 8 | + 0x6A2000 > e_addr
   sub_cnt | ]8 e_addr
 ]
 
@@ -2680,6 +2680,8 @@
   t_type | ? [ != 4 : "Error: expected sub name\n" | !$ | 0 ]
   t_val > s_ptr
   t_len > s_len
+  s_ptr | ]8 0x69B1C0
+  s_len | ]8 0x69B1C8
   -> find_or_add_sub
   0xE8 | -> emit1
   out_ptr > tmp
@@ -3333,6 +3335,8 @@
   t_type | ? [ != 4 : "Error: expected sub name after ::\n" | !$ | 0 ]
   t_val > s_ptr
   t_len > s_len
+  s_ptr | ]8 0x69B1C0
+  s_len | ]8 0x69B1C8
   -> find_or_add_sub
   found_idx | -> push_pstk
   -> peek_tok
@@ -4424,7 +4428,7 @@
 ]
 
 ::write_android_so [
-  # Package .text+.rodata (0x5400C0..out_ptr) into Android 14-16 Bionic 16 KB ELF64 .so at 0x6A0000
+  # Package .text+.rodata (0x5400C0..out_ptr) into Android 14-16 Bionic 16 KB ELF64 .so at 0x700000 (768 KB dedicated buffer!)
   out_ptr | - 0x5400C0 > s_len
   # Compute layout offsets inside PT_LOAD[0]
   0x120 > so_hash_off
@@ -4449,7 +4453,7 @@
   so_rw_off | + 128 > so_shstr_off
   so_shstr_off | + 48 > so_sh_off
 
-  0x6A0000 > pkg_ptr
+  0x700000 > pkg_ptr
   # ELF64 Header (64B): ET_DYN=3, EM_AARCH64=0xB7 (out_mode==4) or EM_X86_64=0x3E, e_phnum=4, e_shentsize=64, e_shnum=7, e_shstrndx=6
   0x464C457F | -> pkg4
   0x00010102 | -> pkg4
@@ -4505,7 +4509,7 @@
   16 | -> pkg8
 
   # .hash (nbucket=1, nchain=sub_cnt+1; buckets[0]=sub_cnt; chains[k]=k-1)
-  0x6A0000 | + so_hash_off | -> pkg_zero_to
+  0x700000 | + so_hash_off | -> pkg_zero_to
   1 | -> pkg4
   sub_cnt | + 1 | -> pkg4
   sub_cnt | -> pkg4
@@ -4517,7 +4521,7 @@
   ]
 
   # .dynsym (STN_UNDEF + sub_cnt global STT_FUNC symbols)
-  0x6A0000 | + so_sym_off | -> pkg_zero_to
+  0x700000 | + so_sym_off | -> pkg_zero_to
   0 | -> pkg8
   0 | -> pkg8
   0 | -> pkg8
@@ -4536,7 +4540,7 @@
   ]
 
   # .dynstr ("\0libaxil.so\0" + each exported symbol name + "\0")
-  0x6A0000 | + so_str_off | -> pkg_zero_to
+  0x700000 | + so_str_off | -> pkg_zero_to
   0 | -> pkg1
   0x6162696C | -> pkg4
   0x2E6C6978 | -> pkg4
@@ -4557,7 +4561,7 @@
     e_addr | + 8 | [8 | ? [ == 7 : -> a64_res_bss_adr | 0 ]
     k | + 1 > k
   ]
-  0x6A0000 | + so_txt_off | -> pkg_zero_to
+  0x700000 | + so_txt_off | -> pkg_zero_to
   0 > k
   k | @ [ < s_len :
     0x5400C0 | + k | [1 | -> pkg1
@@ -4565,7 +4569,7 @@
   ]
 
   # .dynamic at 16 KB boundary (8 entries = 128B)
-  0x6A0000 | + so_rw_off | -> pkg_zero_to
+  0x700000 | + so_rw_off | -> pkg_zero_to
   14 | -> pkg8
   1 | -> pkg8
   4 | -> pkg8
@@ -4602,7 +4606,7 @@
 
   # 7-Entry ELF64 Section Header Table (7 * 64 = 448 bytes)
   # [0] SHT_NULL
-  0x6A0000 | + so_sh_off | + 64 | -> pkg_zero_to
+  0x700000 | + so_sh_off | + 64 | -> pkg_zero_to
   # [1] .hash
   1 | -> pkg4
   5 | -> pkg4
@@ -4669,7 +4673,7 @@
   0 | -> pkg4
   1 | -> pkg8
   0 | -> pkg8
-  pkg_ptr | - 0x6A0000 > pkg_len
+  pkg_ptr | - 0x700000 > pkg_len
 ]
 
 # ============================================================================
@@ -4857,6 +4861,8 @@
   t_type | ? [ != 4 : "Error: ARM64 expected sub name after ->\n" | !$ | 0 ]
   t_val > s_ptr
   t_len > s_len
+  s_ptr | ]8 0x69B1C0
+  s_len | ]8 0x69B1C8
   -> find_or_add_sub
   -1 > a64_last_int
   # Emit BL placeholder and record fixup kind=5 (ARM64 BL to sub_idx)
@@ -5115,6 +5121,7 @@
     1 : 0
     5 : 0
     2 : -> a64_tok_int
+    3 : -> a64_tok_str
     4 : -> a64_tok_ident
     6 : -> a64_tok_store
     8 : -> a64_binop
@@ -5132,6 +5139,11 @@
 ::a64_tok_int [
   0 > a64_rd
   -> a64_load_int_rd
+]
+
+::a64_tok_str [
+  0 > a64_rd
+  -> a64_load_str_rd
 ]
 
 ::a64_tok_ident [
@@ -5221,6 +5233,8 @@
   t_type | ? [ != 4 : "Error: ARM64 expected sub name after ::\n" | !$ | 0 ]
   t_val > s_ptr
   t_len > s_len
+  s_ptr | ]8 0x69B1C0
+  s_len | ]8 0x69B1C8
   -> find_or_add_sub
   # Record sub offset in SUB_TAB and in export table (0x698000 + found_idx*8)
   out_ptr | - 0x5400C0 > tmp
@@ -5271,8 +5285,20 @@
 ]
 
 ::a64_no_params [
-  # If --android-pkg is set on a 1-arg stream-head sub, shift JNI arg0 (x2) -> x0
-  android_pkg | ? [ != 0 : -> a64_emit_mov_x0_x2 | 0 ]
+  # Only shift JNI arg0 (x2 -> x0) for exported JNI entrypoints (native* or jni_*), NEVER internal helpers!
+  0 > match_ok
+  android_pkg | ? [ != 0 : -> a64_chk_jni_export_name | 0 ]
+  match_ok | ? [ == 1 : -> a64_emit_mov_x0_x2 | 0 ]
+]
+::a64_chk_jni_export_name [
+  0x69B1C0 | [8 > p_a
+  0x69B1C8 | [8 > tmp2
+  tmp2 | ? [ >= 4 : -> a64_chk_jni_pfx4 | 0 ]
+]
+::a64_chk_jni_pfx4 [
+  p_a | [4 > tmp3
+  tmp3 | ? [ == 0x6974616E : 1 > match_ok | 0 ]
+  tmp3 | ? [ == 0x5F696E6A : 1 > match_ok | 0 ]
 ]
 
 ::a64_resolve_fixups [
@@ -5298,7 +5324,7 @@
 
 ::a64_clear_sym_ht [
   0 > k
-  k | @ [ < 512 :
+  k | @ [ < 1024 :
     k | * 8 | + 0x6A0000 > e_addr
     0 | ]8 e_addr
     k | + 1 > k
@@ -5417,13 +5443,19 @@
 ]
 
 ::parse_flag_long [
-  # --target (t=116), --android-pkg (a=97), --label (l=108)
+  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105)
   p_a | + 2 | [1 | ? [
     116 : -> parse_flag_target
     97 : -> parse_flag_apkg
     108 : -> parse_flag_label
+    105 : -> parse_flag_icon
     _ : k | + 1 > k
   ]
+]
+
+::parse_flag_icon [
+  k | + 1 | * 8 | + 0x69FE00 | [8 | ]8 0x69B1B8
+  k | + 2 > k
 ]
 
 ::parse_flag_label [
@@ -5846,7 +5878,7 @@
   -> write_android_so
   -> open_custom_out
   k | ? [ < 0 : "Error: cannot open output file\n" | !$ | 0 ]
-  1 | $$ (k, 0x6A0000, pkg_len, 0)
+  1 | $$ (k, 0x700000, pkg_len, 0)
   3 | $$ (k, 0, 0, 0)
 ]
 
@@ -6091,7 +6123,7 @@
   0x69B128 | [8 > tmp2
   -> zip_crc32
   tmp | ]8 0x69B138
-  pkg_ptr | - 0x6C0000 > tmp3
+  pkg_ptr | - 0x7C0000 > tmp3
   0x69B130 | [8 > e_addr
   tmp3 | ]8 e_addr
   e_addr | + 8 > e_addr
@@ -6142,7 +6174,7 @@
 ]
 
 ::zip_calc_16k_pad [
-  pkg_ptr | - 0x6C0000 | + 30 > tmp
+  pkg_ptr | - 0x7C0000 | + 30 > tmp
   0x69B118 | [8 | + tmp | & 16383 > tmp2
   16384 | - tmp2 | & 16383 | ]8 0x69B1BC
 ]
@@ -6313,9 +6345,10 @@
 
 ::write_android_apk [
   # Pure-Axil Android APK packer (zero Python, zero Java, zero Gradle!):
+  # Dedicated non-overlapping buffers: .so @ 0x700000 (768KB), icon @ 0x6C0000 (256KB), APK @ 0x7C0000 (1.25MB)!
   android_pkg | ]8 0x69B158
   android_pkg | ? [ == 0 : -> apk_default_jni_pkg | 0 ]
-  # 1) Build ARM64 16KB-aligned .so at 0x6A0000 (len saved to 0x69B108)
+  # 1) Build ARM64 16KB-aligned .so at 0x700000 (len saved to 0x69B108)
   -> write_android_so
   pkg_len | ]8 0x69B108
   0x69B158 | [8 > android_pkg
@@ -6323,8 +6356,8 @@
   -> write_android_dex
   # 3) Build complete PackageParser-valid binary AndroidManifest.xml at 0x6B7800 (len at 0x69B148)
   -> write_android_axml
-  # 4) Pack ZIP/APK at 0x6C0000
-  0x6C0000 > pkg_ptr
+  # 4) Pack ZIP/APK at 0x7C0000 (up to 1.25 MB!)
+  0x7C0000 > pkg_ptr
   # Entry 0: AndroidManifest.xml (unpadded)
   0 | ]8 0x69B14C
   "AndroidManifest.xml" > p_a
@@ -6348,7 +6381,7 @@
   "lib/arm64-v8a/libaxil_app.so" > p_a
   p_a | + 8 | ]8 0x69B110
   p_a | [8 | ]8 0x69B118
-  0x6A0000 | ]8 0x69B120
+  0x700000 | ]8 0x69B120
   0x69B108 | [8 | ]8 0x69B128
   0x69B280 | ]8 0x69B130
   -> write_zip_entry
@@ -6363,7 +6396,9 @@
   12 | ]8 0x69B128
   0x69B2C0 | ]8 0x69B130
   -> write_zip_entry
-  # Entry 4: valid 67B 1x1 PNG launcher icon (res/mipmap-xxhdpi/ic_launcher.png) at 0x6B9800
+  # Entry 4: launcher icon (custom --icon <png> loaded at 0x6C0000, or built-in 67B 1x1 PNG at 0x6B9800)
+  0x6B9800 | ]8 0x69B120
+  67 | ]8 0x69B128
   0x0A1A0A0D474E5089 | ]8 0x6B9800
   0x524448490D000000 | ]8 0x6B9808
   0x0100000001000000 | ]8 0x6B9810
@@ -6373,15 +6408,14 @@
   0x0000050001020060 | ]8 0x6B982C
   0x0000000029D50200 | ]8 0x6B9832
   0x826042AE444E4549 | ]8 0x6B983B
+  0x69B1B8 | [8 | ? [ != 0 : -> apk_load_custom_icon | 0 ]
   "res/mipmap-xxhdpi/ic_launcher.png" > p_a
   p_a | + 8 | ]8 0x69B110
   p_a | [8 | ]8 0x69B118
-  0x6B9800 | ]8 0x69B120
-  67 | ]8 0x69B128
   0x69B300 | ]8 0x69B130
   -> write_zip_entry
   # Central Directory (5 entries)
-  pkg_ptr | - 0x6C0000 | ]8 0x69B140
+  pkg_ptr | - 0x7C0000 | ]8 0x69B140
   0x69B200 > e_addr | -> write_zip_cd
   0x69B240 > e_addr | -> write_zip_cd
   0x69B280 > e_addr | -> write_zip_cd
@@ -6392,17 +6426,29 @@
   0 | -> pkg4
   5 | -> pkg2
   5 | -> pkg2
-  pkg_ptr | - 0x6C0000 > tmp3
+  pkg_ptr | - 0x7C0000 > tmp3
   tmp3 | - 12 | -> pkg4
   0x69B140 | [8 | -> pkg4
   0 | -> pkg2
   # Fix exact CD size in EOCD
   0x69B140 | [8 > tmp2
-  pkg_ptr | - 0x6C0000 | - 22 | - tmp2 > tmp3
+  pkg_ptr | - 0x7C0000 | - 22 | - tmp2 > tmp3
   pkg_ptr | - 10 > e_addr
   tmp3 | ]4 e_addr
-  pkg_ptr | - 0x6C0000 > pkg_len
+  pkg_ptr | - 0x7C0000 > pkg_len
 ]
+
+::apk_load_custom_icon [
+  0x69B1B8 | [8 > p_a
+  257 | $$ (-100, p_a, 0, 0) > k
+  k | ? [ < 0 : -> apk_err_icon | 0 ]
+  0 | $$ (k, 0x6C0000, 262144, 0) > tmp2
+  3 | $$ (k, 0, 0, 0)
+  tmp2 | ? [ <= 0 : -> apk_err_icon | 0 ]
+  0x6C0000 | ]8 0x69B120
+  tmp2 | ]8 0x69B128
+]
+::apk_err_icon [ "Error: cannot read --icon PNG file\n" | !$ ]
 
 ::finish_dex [
   -> write_android_dex
@@ -6417,7 +6463,7 @@
   -> write_android_apk
   -> open_custom_out
   k | ? [ < 0 : "Error: cannot open output file\n" | !$ | 0 ]
-  1 | $$ (k, 0x6C0000, pkg_len, 0)
+  1 | $$ (k, 0x7C0000, pkg_len, 0)
   3 | $$ (k, 0, 0, 0)
 ]
 

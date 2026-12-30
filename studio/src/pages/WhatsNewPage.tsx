@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '9.1.0',
+      title: 'Operator Precedence & (...), Per-Function _rd_<N>, Safe while, 2048-Sub Table, Separated APK Buffers & --icon <png>',
+      items: [
+        'Fixed ::a64_no_params in axilc.axil so JNI x2 -> x0 shift only runs on exported native*/jni_* entrypoints (never internal helpers), added ARM64 string-literal support inside ? / @ blocks (3 : -> a64_tok_str), expanded SUB_HT to 2,048 subroutines, and separated Android .so (0x700000, 768 KB), --icon PNG (0x6C0000, 256 KB), and APK ZIP (0x7C0000, 1.25 MB) buffers.',
+        'Upgraded lesilc.axil with full operator precedence (* / % before + -) and (...) grouping, compile-time while loop condition stack (0x629000), and per-function _rd_<N> / _rv_<N> return guards.',
+        'Added end-to-end --icon <png> launcher icon support across axilc, lesilc, and lesilpkg apk, verified 34/34 native zero-Python checks, and synced every active version string to v9.1.0.'
+      ]
+    },
+    {
       version: '9.0.1',
       title: 'Real-Hardware ARM64 & Multi-Module Audit Fixes (All 10 Resolved)',
       items: [

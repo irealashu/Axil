@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v9.0.1 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v9.1.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -568,9 +568,9 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v9.0.1 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v9.1.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
-  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
+  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _rv_0\n0 > _rd_0\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
   "::_lesil_region_alloc [\n  + 7 | & -8 > _ra_sz\n  0x57FFF8 | [8 > _ra_p\n  _ra_p | + _ra_sz | ]8 0x57FFF8\n  _ra_p\n]\n" > p_a
   -> emit_str
@@ -880,7 +880,17 @@
   ]
 ]
 
+::emit_rv [
+  "_rv_" > p_a | -> emit_str
+  0x628098 | [8 > tmp | -> emit_u64
+]
+::emit_rd [
+  "_rd_" > p_a | -> emit_str
+  0x628098 | [8 > tmp | -> emit_u64
+]
+
 ::compile_sub_body [
+  0x628098 | [8 | + 1 | ]8 0x628098
   0 | ]8 0x628070
   0 | ]8 0x628078
   "::" > p_a
@@ -890,8 +900,8 @@
   -> emit_slice
   -> chk_is_jni_native
   match_ok | ? [ == 1 : -> emit_jni_hdr | -> emit_std_hdr ]
-  "  0 > _ret_v\n  0 > _ret_done\n" > p_a
-  -> emit_str
+  "  0 > " > p_a | -> emit_str | -> emit_rv | -> emit_nl
+  "  0 > " > p_a | -> emit_str | -> emit_rd | -> emit_nl
   -> next_tok
   -> compile_block_stmts
   -> next_tok
@@ -907,7 +917,7 @@
   " [\n" > p_a | -> emit_str
   -> emit_stack_params
 ]
-::emit_sub_retv [ "_ret_v\n" > p_a | -> emit_str ]
+::emit_sub_retv [ -> emit_rv | -> emit_nl ]
 ::emit_sub_p0 [
   "  > " > p_a
   -> emit_str
@@ -1049,13 +1059,13 @@
   -> emit_nl
 ]
 ::compile_guarded_ret [
-  # Guarded one-shot @ block: if a nested `if` already returned (_ret_done == 1),
-  # trailing expressions (e.g. `return a / b` after `if b == 0 { return 0 }`) NEVER execute!
-  "  _ret_done | @ [ == 0 :\n    " > p_a
-  -> emit_str
+  # Per-function guarded one-shot @ block: calling helpers never clobbers caller's _rd_<N> / _rv_<N>!
+  "  " > p_a | -> emit_str | -> emit_rd
+  " | @ [ == 0 :\n    " > p_a | -> emit_str
   -> compile_expr
-  " > _ret_v\n    1 > _ret_done\n  ]\n" > p_a
-  -> emit_str
+  " > " > p_a | -> emit_str | -> emit_rv | -> emit_nl
+  "    1 > " > p_a | -> emit_str | -> emit_rd
+  "\n  ]\n" > p_a | -> emit_str
   1 | ]8 0x628078
 ]
 ::chk_ret_escape [
@@ -1120,8 +1130,9 @@
   t_ptr > p_a
   t_len > tmp2
   -> emit_slice
-  " : 1 > _if_t | 0 ]\n_ret_done | ? [ == 1 : 0 > _if_t | 0 ]\n_if_t | ? [ == 1 : 0 > _if_e | 0 ]\n_ret_done | ? [ == 1 : 0 > _if_e | 0 ]\n_if_t | @ [ == 1 :\n" > p_a
-  -> emit_str
+  " : 1 > _if_t | 0 ]\n" > p_a | -> emit_str
+  -> emit_rd | " | ? [ == 1 : 0 > _if_t | 0 ]\n_if_t | ? [ == 1 : 0 > _if_e | 0 ]\n" > p_a | -> emit_str
+  -> emit_rd | " | ? [ == 1 : 0 > _if_e | 0 ]\n_if_t | @ [ == 1 :\n" > p_a | -> emit_str
   0x628070 | [8 | + 1 | ]8 0x628070
   -> next_tok
   -> compile_block_stmts
@@ -1158,6 +1169,13 @@
   -> next_tok
   t_ptr > rhs_ptr
   t_len > rhs_len
+  # Push (v_ptr, v_len) on compile-time while stack at 0x629000 so body statements never overwrite condition var!
+  0x628FF8 | [8 > tmp3
+  tmp3 | * 16 | + 0x629000 > e_addr
+  v_ptr | ]8 e_addr
+  e_addr | + 8 > e_addr
+  v_len | ]8 e_addr
+  tmp3 | + 1 | ]8 0x628FF8
   v_ptr > p_a
   v_len > tmp2
   -> emit_slice
@@ -1175,8 +1193,12 @@
   -> next_tok
   -> compile_block_stmts
   -> next_tok
-  v_ptr > p_a
-  v_len > tmp2
+  # Pop saved condition variable (v_ptr, v_len)
+  0x628FF8 | [8 | - 1 > tmp3
+  tmp3 | ]8 0x628FF8
+  tmp3 | * 16 | + 0x629000 > e_addr
+  e_addr | [8 > p_a
+  e_addr | + 8 | [8 > tmp2
   -> emit_slice
   "\n]\n" > p_a
   -> emit_str
@@ -1420,11 +1442,20 @@
 
 ::compile_expr [
   -> next_tok
+  # 0. Parenthesized grouping `( expr )`
+  t_kind | ? [ == 6 : -> compile_paren_inner | -> compile_expr_non_paren ]
+  -> compile_binop_chain
+]
+::compile_paren_inner [
+  -> compile_expr
+  -> peek_tok
+  t_kind | ? [ == 7 : -> next_tok | 0 ]
+]
+::compile_expr_non_paren [
   # 1. `comptime (a op b)` -> compile-time integer fold!
   "comptime" > p_b
   -> str_eq
   match_ok | ? [ == 1 : -> compile_comptime | -> chk_expr_reg_alloc ]
-  -> compile_binop_chain
 ]
 
 ::compile_comptime [
@@ -1719,16 +1750,113 @@
 ]
 
 ::emit_binop_step [
+  # Precedence-aware binary op: if op is +/- and RHS is followed by * / %, OR RHS starts with `(`,
+  # save LHS to _e<d>, evaluate high-prec RHS to _r<d>, and emit `_e<d> | <op> _r<d>`!
   -> next_tok
+  t_ptr > op_ptr
+  t_len > op_len
+  0 > match_ok
+  -> peek_tok
+  # Case A: RHS starts with `(` (t_kind == 6)
+  t_kind | ? [ == 6 : 1 > match_ok | -> chk_rhs_high_prec ]
+  match_ok | ? [ == 1 : -> emit_prec_rhs | -> emit_flat_rhs ]
+  1 > tmp
+]
+::chk_rhs_high_prec [
+  # Check if op is '+' (43) or '-' (45) AND token after RHS atom is '*' (42), '/' (47), or '%' (37)
+  op_ptr | [1 > b_a
+  b_a | ? [ == 43 : -> chk_after_rhs_mul | 0 ]
+  b_a | ? [ == 45 : -> chk_after_rhs_mul | 0 ]
+]
+::chk_after_rhs_mul [
+  tok_pos | + 1 | ? [ < tok_cnt : -> chk_after_rhs_mul2 | 0 ]
+]
+::chk_after_rhs_mul2 [
+  tok_pos | + 1 | -> load_tok
+  t_kind | ? [ == 15 : -> chk_after_rhs_mul3 | 0 ]
+]
+::chk_after_rhs_mul3 [
+  t_ptr | [1 > b_b
+  b_b | ? [ == 42 : 1 > match_ok | 0 ]
+  b_b | ? [ == 47 : 1 > match_ok | 0 ]
+  b_b | ? [ == 37 : 1 > match_ok | 0 ]
+]
+::emit_flat_rhs [
   -> emit_pipe
-  t_ptr > p_a
-  t_len > tmp2
+  op_ptr > p_a
+  op_len > tmp2
   -> emit_slice
   -> emit_sp
   -> next_tok
   t_ptr > p_a
   t_len > tmp2
   -> emit_slice
+]
+::emit_prec_rhs [
+  # Save (op_ptr, op_len) on expr stack 0x629200[depth]
+  0x6280A8 | [8 > tmp3
+  tmp3 | * 16 | + 0x629200 > e_addr
+  op_ptr | ]8 e_addr
+  e_addr | + 8 > e_addr
+  op_len | ]8 e_addr
+  # Emit ` > _e<d>\n`
+  " > _e" > p_a | -> emit_str
+  tmp3 > tmp | -> emit_u64
+  -> emit_nl
+  tmp3 | + 1 | ]8 0x6280A8
+  # Evaluate RHS: if `(`, compile parenthesized expr (plus any trailing * / %); else compile mul-chain!
+  -> peek_tok
+  t_kind | ? [ == 6 : -> emit_prec_paren_rhs | -> emit_prec_mul_rhs ]
+  # Pop depth and emit ` > _r<d>\n_e<d> | <op> _r<d>`
+  0x6280A8 | [8 | - 1 > tmp3
+  tmp3 | ]8 0x6280A8
+  " > _r" > p_a | -> emit_str
+  tmp3 > tmp | -> emit_u64
+  -> emit_nl
+  "_e" > p_a | -> emit_str
+  tmp3 > tmp | -> emit_u64
+  -> emit_pipe
+  tmp3 | * 16 | + 0x629200 > e_addr
+  e_addr | [8 > p_a
+  e_addr | + 8 | [8 > tmp2
+  -> emit_slice
+  " _r" > p_a | -> emit_str
+  tmp3 > tmp | -> emit_u64
+]
+::emit_prec_paren_rhs [
+  -> next_tok
+  -> compile_paren_inner
+  -> compile_mul_tail
+]
+::emit_prec_mul_rhs [
+  -> next_tok
+  t_ptr > p_a
+  t_len > tmp2
+  -> emit_slice
+  -> compile_mul_tail
+]
+::compile_mul_tail [
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [ == 15 : -> chk_mul_tail_op | 0 > tmp ]
+    tmp
+  ]
+]
+::chk_mul_tail_op [
+  t_ptr | [1 > b_b
+  0 > match_ok
+  b_b | ? [ == 42 : 1 > match_ok | 0 ]
+  b_b | ? [ == 47 : 1 > match_ok | 0 ]
+  b_b | ? [ == 37 : 1 > match_ok | 0 ]
+  match_ok | ? [ == 1 : -> emit_mul_tail_step | 0 > tmp ]
+]
+::emit_mul_tail_step [
+  -> next_tok
+  t_ptr > op_ptr
+  t_len > op_len
+  -> peek_tok
+  t_kind | ? [ == 6 : -> emit_prec_rhs | -> emit_flat_rhs ]
   1 > tmp
 ]
 
@@ -1764,7 +1892,7 @@
   -> init_argv
   1 > k
   k | @ [ < argc :
-    k | ? [ < 8 : -> parse_one_arg | argc > k ]
+    k | ? [ < 16 : -> parse_one_arg | argc > k ]
   ]
 ]
 
@@ -1809,13 +1937,18 @@
   k | + 2 > k
 ]
 ::flag_long [
-  # --target (t=116), --android-pkg (a=97), --label (l=108)
+  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105)
   p_a | + 2 | [1 | ? [
     116 : -> flag_target
     97  : -> flag_apkg
     108 : -> flag_label
+    105 : -> flag_icon
     _   : k | + 1 > k
   ]
+]
+::flag_icon [
+  k | + 1 | * 8 | + 0x69FE00 | [8 | ]8 0x6280A0
+  k | + 2 > k
 ]
 ::flag_apkg [
   k | + 1 | * 8 | + 0x69FE00 | [8 | ]8 0x628080
@@ -1875,6 +2008,7 @@
   ]
   0x628080 | [8 | ? [ != 0 : -> cmd_add_apkg | 0 ]
   0x628088 | [8 | ? [ != 0 : -> cmd_add_label | 0 ]
+  0x6280A0 | [8 | ? [ != 0 : -> cmd_add_icon | 0 ]
   " -o \"" > p_a
   -> cmd_str
   out_path > p_a
@@ -1924,6 +2058,7 @@
 ::cmd_tgt_apk   [ " --target android-apk" > p_a | -> cmd_str ]
 ::cmd_add_apkg  [ " --android-pkg " > p_a | -> cmd_str | 0x628080 | [8 > p_a | -> cmd_cstr ]
 ::cmd_add_label [ " --label \"" > p_a | -> cmd_str | 0x628088 | [8 > p_a | -> cmd_cstr | "\"" > p_a | -> cmd_str ]
+::cmd_add_icon  [ " --icon \"" > p_a | -> cmd_str | 0x6280A0 | [8 > p_a | -> cmd_cstr | "\"" > p_a | -> cmd_str ]
 
 ::write_out_file [
   257 | $$ (-100, out_path, 577, 420) > k

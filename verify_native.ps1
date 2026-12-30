@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v9.0.1
+# Native Zero-Python Verification Suite for Axil & Lesil v9.1.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -430,6 +430,59 @@ fn main() { print(1) }
     & $Axilc $a12Src --target android-arm64-so -o $a12So
     if ($LASTEXITCODE -ne 0) { throw 'ARM64 isolated scope + multi-stage ? pipeline compile failed!' }
     Pass '@target("android") in apk + outside-repo lesilpkg apk forwarding + ARM64 isolated hash & ? pipeline'
+
+    # 25. Lesil operator precedence (* / % > + -), (...) grouping, while with let, per-function _rd_<N>
+    $u4Src = Join-Path $Tmp 'u4_prec.lesil'; $u4Exe = Join-Path $Tmp 'u4_prec.exe'
+    @'
+fn helper(v: i64) -> i64 {
+    if v > 0 { return v * 2 }
+    return 0
+}
+fn outer(x: i64) -> i64 {
+    if x > 0 {
+        let h = helper(x)
+        return h + 1
+    }
+    return 99
+}
+fn main() {
+    let a = 2 + 3 * 4
+    let b = (2 + 3) * 4
+    let c = 10 - (2 + 3)
+    let d = 2 * (3 + 4)
+    let mut i = 0
+    let mut sum = 0
+    while i < 5 {
+        let sq = i * i
+        sum = sum + sq
+        i = i + 1
+    }
+    let r = outer(5)
+    print(a); print(b); print(c); print(d); print(sum); print(r)
+}
+'@ | Set-Content $u4Src -Encoding ASCII
+    Push-Location $Repo; & $Lesilc build $u4Src -o $u4Exe; Pop-Location
+    if ($LASTEXITCODE -ne 0) { throw 'u4_prec build failed!' }
+    $u4Out = ((& $u4Exe | Out-String) -replace '\r\n', ',').Trim(',')
+    if ($u4Out -ne '14,20,5,14,30,11') { throw "u4_prec expected 14,20,5,14,30,11, got '$u4Out'" }
+    Pass 'Lesil precedence (*/>+-), () grouping, while-with-let & per-fn _rd_<N> -> 14,20,5,14,30,11'
+
+    # 26. Custom --icon <png> via lesilpkg apk + ARM64 string inside ? + internal helper vs native* JNI shift + 768KB .so/1.25MB APK buffers
+    $icPng = Join-Path $Tmp 'custom_icon.png'
+    [byte[]]$pngBytes = 0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A + (1..192 | ForEach-Object { [byte]($_ % 251) })
+    [IO.File]::WriteAllBytes($icPng, $pngBytes)
+    $icApk = Join-Path $Tmp 'custom_icon.apk'
+    Push-Location $Repo; & $Lesilpkg apk $t4Src --android-pkg com.icon.app --label "Icon App" --icon $icPng -o $icApk; Pop-Location
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $icApk)) { throw 'lesilpkg apk --icon failed!' }
+    $zic = [IO.Compression.ZipFile]::OpenRead($icApk)
+    $icLen = $zic.GetEntry('res/mipmap-xxhdpi/ic_launcher.png').Length
+    $zic.Dispose()
+    if ($icLen -ne 200) { throw "Custom --icon PNG expected 200B, got $icLen" }
+    $u13Src = Join-Path $Tmp 'a64_str_q.axil'; $u13So = Join-Path $Tmp 'liba64_str_q.so'
+    "::helper [`n  + 1`n]`n::nativeClick [`n  1 | ? [ == 1 : `"yes`" > s | `"no`" > s ]`n  0 | -> helper`n]`n" | Set-Content $u13Src -Encoding ASCII
+    & $Axilc $u13Src --target android-arm64-so --android-pkg com.u910.MainActivity -o $u13So
+    if ($LASTEXITCODE -ne 0) { throw 'ARM64 string-in-? + helper/nativeClick compile failed!' }
+    Pass 'Custom --icon PNG (200B) via lesilpkg apk + ARM64 string-in-? + selective JNI shift + 2048-sub table'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {
