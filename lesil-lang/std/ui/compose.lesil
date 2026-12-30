@@ -369,33 +369,45 @@ fn ui_render_tree(env: i64, activity: i64) -> i64 {
             _rptr | + 8 | [8 > _rbg
             _rptr | + 16 | [8 > _rfg
             _rptr | + 24 | [8 > _ract
-            # kind 1 (Column): apply bg to root
-            _rkind | ? [ == 1 : _rbg | ]8 _jv | 0 ]
-            _rkind | ? [ == 1 : 302 | $$ (_f_cva, env, _root, _m_v_bg, _jv) | 0 ]
+            # kind 1 (Column): apply bg to root (no `|` inside `?`!)
+            _rkind | ? [ == 1 : 1 > _m | 0 > _m ]
+            _m | @ [ == 1 :
+                _rbg | ]8 _jv
+                302 | $$ (_f_cva, env, _root, _m_v_bg, _jv)
+                0 > _m
+            ]
             # kind 4 (Text): instantiate TextView, setTextColor, save NewGlobalRef at arena+0xE000
-            _rkind | ? [ == 4 : activity | ]8 _jv | 0 ]
-            _rkind | ? [ == 4 : 302 | $$ (_f_newa, env, _c_tv, _m_tv_init, _jv) > _v | 0 ]
-            _rkind | ? [ == 4 : _rfg | ]8 _jv | 0 ]
-            _rkind | ? [ == 4 : 302 | $$ (_f_cva, env, _v, _m_tv_col, _jv) | 0 ]
-            _rkind | ? [ == 4 : 302 | $$ (_f_gref, env, _v) > _gr | 0 ]
-            _rkind | ? [ == 4 : _gcnt | * 8 | + 0xE000 | + _ab > _gp | 0 ]
-            _rkind | ? [ == 4 : _gr | ]8 _gp | 0 ]
-            _rkind | ? [ == 4 : _gcnt | + 1 > _gcnt | 0 ]
-            _rkind | ? [ == 4 : _v | ]8 _jv | 0 ]
-            _rkind | ? [ == 4 : 302 | $$ (_f_cva, env, _root, _m_addv, _jv) | 0 ]
+            _rkind | ? [ == 4 : 1 > _m | 0 > _m ]
+            _m | @ [ == 1 :
+                activity | ]8 _jv
+                302 | $$ (_f_newa, env, _c_tv, _m_tv_init, _jv) > _v
+                _rfg | ]8 _jv
+                302 | $$ (_f_cva, env, _v, _m_tv_col, _jv)
+                302 | $$ (_f_gref, env, _v) > _gr
+                _gcnt | * 8 | + 0xE000 | + _ab > _gp
+                _gr | ]8 _gp
+                _gcnt | + 1 > _gcnt
+                _v | ]8 _jv
+                302 | $$ (_f_cva, env, _root, _m_addv, _jv)
+                0 > _m
+            ]
             # kind 5 (Button): instantiate Button, attach AxilClick(activity, action_id), addView
-            _rkind | ? [ == 5 : activity | ]8 _jv | 0 ]
-            _rkind | ? [ == 5 : 302 | $$ (_f_newa, env, _c_btn, _m_btn_init, _jv) > _v | 0 ]
-            _rkind | ? [ == 5 : _rbg | ]8 _jv | 0 ]
-            _rkind | ? [ == 5 : 302 | $$ (_f_cva, env, _v, _m_v_bg, _jv) | 0 ]
-            _rkind | ? [ == 5 : activity | ]8 _jv | 0 ]
-            _rkind | ? [ == 5 : _jv | + 8 > _jv1 | 0 ]
-            _rkind | ? [ == 5 : _ract | ]8 _jv1 | 0 ]
-            _rkind | ? [ == 5 : 302 | $$ (_f_newa, env, _c_clk, _m_clk_init, _jv) > _lst | 0 ]
-            _rkind | ? [ == 5 : _lst | ]8 _jv | 0 ]
-            _rkind | ? [ == 5 : 302 | $$ (_f_cva, env, _v, _m_setclk, _jv) | 0 ]
-            _rkind | ? [ == 5 : _v | ]8 _jv | 0 ]
-            _rkind | ? [ == 5 : 302 | $$ (_f_cva, env, _root, _m_addv, _jv) | 0 ]
+            _rkind | ? [ == 5 : 1 > _m | 0 > _m ]
+            _m | @ [ == 1 :
+                activity | ]8 _jv
+                302 | $$ (_f_newa, env, _c_btn, _m_btn_init, _jv) > _v
+                _rbg | ]8 _jv
+                302 | $$ (_f_cva, env, _v, _m_v_bg, _jv)
+                activity | ]8 _jv
+                _jv | + 8 > _jv1
+                _ract | ]8 _jv1
+                302 | $$ (_f_newa, env, _c_clk, _m_clk_init, _jv) > _lst
+                _lst | ]8 _jv
+                302 | $$ (_f_cva, env, _v, _m_setclk, _jv)
+                _v | ]8 _jv
+                302 | $$ (_f_cva, env, _root, _m_addv, _jv)
+                0 > _m
+            ]
             _ri | + 1 > _ri
         ]
         # Save GlobalRef count at arena+0xE7F8 and attach root to Activity.setContentView

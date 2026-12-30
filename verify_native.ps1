@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v9.0.0
+# Native Zero-Python Verification Suite for Axil & Lesil v9.0.1
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -373,6 +373,63 @@ fn main() {
     & $Axilc $v160Src -o $v160Exe
     if ($LASTEXITCODE -ne 0 -or (& $v160Exe | Out-String).Trim() -ne '241') { throw '160-variable stack frame check failed!' }
     Pass 'axilc.exe 512-local stack frame ceiling (160 variables -> 241)'
+
+    # 23. INT64_MIN i64_to_str + str_to_cstr + dedup/missing imports + outside-repo lesilc build
+    $t5Src = Join-Path $Tmp 'audit_core.lesil'; $t5Exe = Join-Path $Tmp 'audit_core.exe'
+    @'
+import std.core
+import std.core
+fn main() {
+    let mn = 0 - 9223372036854775807
+    let imin = mn - 1
+    let p = i64_to_str(imin)
+    let p0 = i64_to_str(0)
+    let p2 = str_to_cstr("hi")
+    print(str_len_cstr(p))
+    print(str_len_cstr(p0))
+    print(str_len_cstr(p2))
+}
+'@ | Set-Content $t5Src -Encoding ASCII
+    Push-Location $Tmp
+    & $Lesilc build $t5Src -o $t5Exe
+    $t5Rc = $LASTEXITCODE
+    $t5Bad = Join-Path $Tmp 'audit_bad_imp.lesil'
+    "import std.nonexistent_mod`nfn main() { print(1) }" | Set-Content $t5Bad -Encoding ASCII
+    $ErrorActionPreference = 'Continue'
+    & $Lesilc $t5Bad -o (Join-Path $Tmp 'audit_bad_imp.axil') 2>&1 | Out-Null
+    $t5BadRc = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    Pop-Location
+    if ($t5Rc -ne 0) { throw 'Outside-repo dedup import / INT64_MIN build failed!' }
+    if ($t5BadRc -eq 0) { throw 'Missing import was NOT rejected!' }
+    $t5Out = ((& $t5Exe | Out-String) -replace '\r\n', ',').Trim(',')
+    if ($t5Out -ne '20,1,2') { throw "INT64_MIN/str_to_cstr expected 20,1,2, got '$t5Out'" }
+    Pass 'INT64_MIN i64_to_str (20) + str_to_cstr (2) + import dedup/missing-error + outside-repo build'
+
+    # 24. @target("android") in apk + outside-repo lesilpkg apk flag forwarding + ARM64 isolated scope & ? pipeline
+    $t4Src = Join-Path $Tmp 'audit_and.lesil'; $t4Apk = Join-Path $Tmp 'audit_and.apk'
+    @'
+fn nativeOnCreate(env: i64, act: i64, bundle: i64) -> i64 {
+    @target("android") { return 77 }
+    return 0
+}
+fn main() { print(1) }
+'@ | Set-Content $t4Src -Encoding ASCII
+    Push-Location $Tmp
+    & $Lesilpkg apk $t4Src --android-pkg com.audit.app --label "Audit App" -o $t4Apk
+    $t4Rc = $LASTEXITCODE
+    Pop-Location
+    if ($t4Rc -ne 0 -or -not (Test-Path $t4Apk)) { throw 'Outside-repo lesilpkg apk failed!' }
+    $bt36a = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0\aapt2.exe"
+    if (Test-Path $bt36a) {
+        $ab = (& $bt36a dump badging $t4Apk | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $ab -notmatch "name='com\.audit\.app'" -or $ab -notmatch "label='Audit App'") { throw "Outside-repo lesilpkg apk badging failed: $ab" }
+    }
+    $a12Src = Join-Path $Tmp 'a64_scope_q.axil'; $a12So = Join-Path $Tmp 'liba64_scope_q.so'
+    "::f1(env, act) [`n  1 > x`n  x | ? [ == 1 : x | + 41 > y | 0 ]`n  y`n]`n::f2(env, act) [`n  2 > x`n  x | ? [ == 2 : x | + 98 > y | 0 ]`n  y`n]`n" | Set-Content $a12Src -Encoding ASCII
+    & $Axilc $a12Src --target android-arm64-so -o $a12So
+    if ($LASTEXITCODE -ne 0) { throw 'ARM64 isolated scope + multi-stage ? pipeline compile failed!' }
+    Pass '@target("android") in apk + outside-repo lesilpkg apk forwarding + ARM64 isolated hash & ? pipeline'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {

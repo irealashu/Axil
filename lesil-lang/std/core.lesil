@@ -37,9 +37,22 @@ fn dec_div(a_x1000: i64, b_x1000: i64) -> i64 {
     }
 }
 
+// ---- Cross-Platform C-String Normalization (x86-64 [8B len][bytes\0] vs ARM64 [bytes\0]) ----
+fn str_to_cstr(lit: i64) -> i64 {
+    @target("android") {
+        return lit
+    }
+    @target("windows") {
+        return lit + 8
+    }
+    @target("linux") {
+        return lit + 8
+    }
+}
+
 // ---- Zero-GC PIC UTF-8 String Helpers (arena_base + 0x10000) ----
-// Formats signed i64 into a null-terminated UTF-8 C-string inside the PIC .bss arena
-// and returns its pointer (ready for Android JNI NewStringUTF / TextView.setText).
+// Formats signed i64 (including INT64_MIN = -9223372036854775808!) into a null-terminated
+// UTF-8 C-string inside the PIC .bss arena without overflow and without `|` inside `?`.
 fn i64_to_str(val: i64) -> i64 {
     axil {
         303 | $$ () | + 0x10000 > _buf
@@ -48,17 +61,29 @@ fn i64_to_str(val: i64) -> i64 {
         0 > _neg
         val > _v
         _v | ? [ < 0 : 1 > _neg | 0 ]
-        _neg | ? [ == 1 : 0 | - _v > _v | 0 ]
-        _v | ? [ == 0 : _p | - 1 > _p | 0 ]
-        _v | ? [ == 0 : 48 | ]1 _p | 0 ]
-        _v | @ [ > 0 :
-            _v | % 10 | + 48 > _d
+        _v | ? [ == 0 : 1 > _is_z | 0 > _is_z ]
+        _is_z | @ [ == 1 :
+            _p | - 1 > _p
+            48 | ]1 _p
+            0 > _is_z
+        ]
+        _v | @ [ != 0 :
+            _v | % 10 > _rem
+            _rem | ? [ < 0 : 1 > _rneg | 0 > _rneg ]
+            _rneg | @ [ == 1 :
+                0 | - _rem > _rem
+                0 > _rneg
+            ]
+            _rem | + 48 > _d
             _p | - 1 > _p
             _d | ]1 _p
             _v | / 10 > _v
         ]
-        _neg | ? [ == 1 : _p | - 1 > _p | 0 ]
-        _neg | ? [ == 1 : 45 | ]1 _p | 0 ]
+        _neg | @ [ == 1 :
+            _p | - 1 > _p
+            45 | ]1 _p
+            0 > _neg
+        ]
         _p
     }
 }

@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v9.0.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v9.0.1
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -4985,16 +4985,13 @@
   out_ptr | -> push_pstk
   tmp3 | -> push_pstk
   0xD503201F | -> emit4
-  # Compile true arm until top-level '|' (5) or ']' (21)
+  # Scan ahead to find the LAST top-level '|' before matching ']' so multi-stage pipelines in true-arm work!
+  -> a64_find_else_pipe
+  # Compile true arm until split_pos (if >= 0) or ']' (21)
   1 > tmp
   tmp | @ [ == 1 :
     -> peek_tok
-    t_type | ? [
-      5 : 0 > tmp
-      21 : 0 > tmp
-      99 : 0 > tmp
-      _ : -> a64_stmt_tok
-    ]
+    tok_pos | ? [ == split_pos : 0 > tmp | -> a64_br_true_step ]
     tmp
   ]
   # Emit B -> end
@@ -5015,6 +5012,43 @@
   out_ptr > tmp2
   -> a64_patch_b
 ]
+
+::a64_br_true_step [
+  t_type | ? [
+    21 : 0 > tmp
+    99 : 0 > tmp
+    _  : -> a64_br_true_exec
+  ]
+]
+
+::a64_br_true_exec [
+  split_pos | -> push_pstk
+  -> a64_stmt_tok
+  -> pop_pstk > split_pos
+]
+
+::a64_find_else_pipe [
+  tok_pos > saved_tp
+  -1 > split_pos
+  0 > br_depth
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_type | ? [
+      99 : 0 > tmp
+      20 : -> a64_fep_inc
+      21 : -> a64_fep_dec
+      5  : -> a64_fep_pipe
+      _  : tok_pos | + 1 > tok_pos
+    ]
+    tmp
+  ]
+  saved_tp > tok_pos
+]
+::a64_fep_inc  [ br_depth | + 1 > br_depth | tok_pos | + 1 > tok_pos ]
+::a64_fep_dec  [ br_depth | ? [ == 0 : 0 > tmp | -> a64_fep_dec2 ] ]
+::a64_fep_dec2 [ br_depth | - 1 > br_depth | tok_pos | + 1 > tok_pos ]
+::a64_fep_pipe [ br_depth | ? [ == 0 : tok_pos > split_pos | 0 ] | tok_pos | + 1 > tok_pos ]
 
 ::a64_branch_false [
   -> next_tok
@@ -5197,8 +5231,9 @@
   found_idx | * 8 | + 0x698000 > e_addr
   tmp | ]8 e_addr
 
-  # Per-function isolated ARM64 local scope (up to 510 locals per function!)
+  # Per-function isolated ARM64 local scope (up to 510 locals per function!) + zero hash table 0x6A0000..0x6A1000
   0 > sym_cnt
+  -> a64_clear_sym_ht
   # AAPCS64 Prologue: stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #4080
   0xA9BF7BFD | -> emit4
   0x910003FD | -> emit4
@@ -5261,11 +5296,26 @@
   p_a | - tmp | >> 2 | & 0x3FFFFFF | || 0x94000000 | ]4 tmp
 ]
 
+::a64_clear_sym_ht [
+  0 > k
+  k | @ [ < 512 :
+    k | * 8 | + 0x6A0000 > e_addr
+    0 | ]8 e_addr
+    k | + 1 > k
+  ]
+]
+
+::a64_adr_oom [
+  "Error: ARM64 ADR offset out of +-1MB range\n" | !$
+]
+
 ::a64_res_str_adr [
   # ADR Xd, #(ro_base + ro_off + 8 - pc) -> points to null-terminated C-string inside .so
   tmp3 | & 31 > a64_rd
   0x69B1B0 | [8 > tmp2
   tmp3 | >> 5 | + 8 | + tmp2 | - tmp > p_a
+  p_a | ? [ >= 1048576 : -> a64_adr_oom | 0 ]
+  p_a | ? [ < -1048576 : -> a64_adr_oom | 0 ]
   p_a | & 3 | << 29 | || 0x10000000 > tmp2
   p_a | >> 2 | & 0x7FFFF | << 5 | || tmp2 | || a64_rd | ]4 tmp
 ]
@@ -5278,6 +5328,8 @@
   tmp3 | >> 5 | + so_rw_off | + 256 > p_a
   tmp | - 0x5400C0 | + so_txt_off > tmp2
   p_a | - tmp2 > p_a
+  p_a | ? [ >= 1048576 : -> a64_adr_oom | 0 ]
+  p_a | ? [ < -1048576 : -> a64_adr_oom | 0 ]
   p_a | & 3 | << 29 | || 0x10000000 > tmp2
   p_a | >> 2 | & 0x7FFFF | << 5 | || tmp2 | || a64_rd | ]4 tmp
 ]

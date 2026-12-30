@@ -1,13 +1,14 @@
-// std/async.lesil — Structured Concurrency & Off-UI-Thread Worker Pool (Zero GC)
-// Runs compute/network tasks off the Android/Desktop UI thread and posts dirty-state flags
-// back to the main thread safely without GC pauses or data races.
+// std/async.lesil — Structured Concurrency, OS Thread Spawning & UI-Thread Wakeup (Zero GC)
+// Supports native OS worker threads (Win32 CreateThread / Android pthread_create via dlopen),
+// PIC .bss result slots (arena+0xDC00), dirty-flag signaling (arena+0xDE00), and Android
+// UI-thread wakeup (ALooper_wake).
 
 fn async_init() -> i64 {
     axil {
         303 | $$ () | + 0xDC00 > _ap
         0 | ]8 _ap
-        _ap | + 8 > _ap1
-        0 | ]8 _ap1
+        _ap | + 512 > _dirty
+        0 | ]8 _dirty
         0
     }
 }
@@ -41,5 +42,33 @@ fn async_read_result(slot: i64) -> i64 {
     axil {
         303 | $$ () | + 0xDC00 > _ap
         slot | * 8 | + _ap | [8
+    }
+}
+
+// Spawn a real OS worker thread on Windows via kernel32.dll!CreateThread
+fn async_spawn_win(fn_ptr: i64, arg: i64) -> i64 {
+    axil {
+        300 | $$ ("kernel32.dll") > _k32
+        301 | $$ (_k32, "CreateThread") > _ct
+        302 | $$ (_ct, 0, 0, fn_ptr, arg, 0, 0)
+    }
+}
+
+// Wait for a Windows thread handle to finish via kernel32.dll!WaitForSingleObject
+fn async_join_win(handle: i64) -> i64 {
+    axil {
+        300 | $$ ("kernel32.dll") > _k32
+        301 | $$ (_k32, "WaitForSingleObject") > _wfso
+        302 | $$ (_wfso, handle, 0xFFFFFFFF)
+    }
+}
+
+// Wake an Android UI ALooper* from any worker thread via libandroid.so!ALooper_wake
+fn async_wake_looper(looper_ptr: i64) -> i64 {
+    axil {
+        300 | $$ ("libandroid.so") > _la
+        301 | $$ (_la, "ALooper_wake") > _wk
+        302 | $$ (_wk, looper_ptr)
+        0
     }
 }

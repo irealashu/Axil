@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v9.0.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v9.0.1 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -83,7 +83,9 @@
 ::emit_ch [
   ]1 out_ptr
   out_ptr | + 1 > out_ptr
+  out_ptr | ? [ >= 0x600000 : -> err_out_ovf | 0 ]
 ]
+::err_out_ovf [ "Error: lesilc OUT_BUF (768 KB) overflow\n" | !$ ]
 
 ::emit_nl [ 10 | -> emit_ch ]
 ::emit_sp [ 32 | -> emit_ch ]
@@ -150,7 +152,8 @@
 # ---- Token buffer helpers ----
 
 ::add_tok [
-  tok_cnt | * 24 | + 0x580000 > e_addr
+  tok_cnt | ? [ >= 87000 : -> err_tok_ovf | 0 ]
+  tok_cnt | * 24 | + 0x700000 > e_addr
   t_kind | ]8 e_addr
   e_addr | + 8 > e_addr
   t_ptr | ]8 e_addr
@@ -158,9 +161,10 @@
   t_len | ]8 e_addr
   tok_cnt | + 1 > tok_cnt
 ]
+::err_tok_ovf [ "Error: lesilc TOK_BUF (87000 tokens) overflow\n" | !$ ]
 
 ::load_tok [
-  * 24 | + 0x580000 > e_addr
+  * 24 | + 0x700000 > e_addr
   e_addr | [8 > t_kind
   e_addr | + 8 | [8 > t_ptr
   e_addr | + 16 | [8 > t_len
@@ -564,7 +568,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v9.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v9.0.1 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
@@ -955,7 +959,10 @@
 ]
 ::chk_tgt_linux [ tgt_os | ? [ == 0 : 1 > match_ok | 0 ] ]
 ::chk_tgt_win   [ tgt_os | ? [ == 1 : 1 > match_ok | 0 ] ]
-::chk_tgt_and   [ tgt_os | ? [ == 2 : 1 > match_ok | 0 ] ]
+::chk_tgt_and   [
+  tgt_os | ? [ == 2 : 1 > match_ok | 0 ]
+  tgt_os | ? [ == 3 : 1 > match_ok | 0 ]
+]
 ::compile_tgt_taken [ -> next_tok | -> compile_block_stmts | -> next_tok ]
 ::skip_brace_grp [
   -> next_tok
@@ -1854,7 +1861,11 @@
   3 | $$ (k, 0, 0, 0)
 
   0x610000 > cmd_ptr
-  "axil-lang\\bin\\axilc.exe _lesil_tmp.axil" > p_a
+  34 | -> cmd_ch
+  # Resolve axilc.exe: try CWD axil-lang\bin\axilc.exe, else <dir_of_lesilc.exe>\..\..\axil-lang\bin\axilc.exe
+  257 | $$ (-100, "axil-lang\\bin\\axilc.exe", 0, 0) > k
+  k | ? [ >= 0 : -> cmd_axilc_cwd | -> cmd_axilc_rel ]
+  " _lesil_tmp.axil" > p_a
   -> cmd_str
   tgt_os | ? [
     0 : -> cmd_tgt_linux
@@ -1868,7 +1879,7 @@
   -> cmd_str
   out_path > p_a
   -> cmd_cstr
-  "\" && del _lesil_tmp.axil" > p_a
+  "\" && del _lesil_tmp.axil\"" > p_a
   -> cmd_str
   0 | -> cmd_ch
 
@@ -1876,6 +1887,37 @@
   301 | $$ (tmp, "system") > tmp2
   302 | $$ (tmp2, 0x610000) > k
   k | ? [ != 0 : "Error: axilc.exe build failed\n" | !$ | 0 ]
+]
+::cmd_axilc_cwd [
+  3 | $$ (k, 0, 0, 0)
+  "axil-lang\\bin\\axilc.exe" > p_a | -> cmd_str
+]
+::cmd_axilc_rel [
+  34 | -> cmd_ch
+  -> emit_exe_dir
+  "..\\..\\axil-lang\\bin\\axilc.exe\"" > p_a | -> cmd_str
+]
+::emit_exe_dir [
+  # Copies arg0 directory prefix (including trailing slash) to cmd_ptr
+  0x69FE00 | [8 > p_a
+  -1 > tmp3
+  0 > j
+  p_a | + j | [1 | @ [ != 0 :
+    p_a | + j | [1 > b_a
+    b_a | ? [ == 92 : j > tmp3 | 0 ]
+    b_a | ? [ == 47 : j > tmp3 | 0 ]
+    j | + 1 > j
+    p_a | + j | [1
+  ]
+  tmp3 | ? [ >= 0 : -> emit_exe_dir_copy | 0 ]
+]
+::emit_exe_dir_copy [
+  tmp3 | + 1 > tmp2
+  0 > j
+  j | @ [ < tmp2 :
+    p_a | + j | [1 | -> cmd_ch
+    j | + 1 > j
+  ]
 ]
 ::cmd_tgt_linux [ " --target linux-x86_64" > p_a | -> cmd_str ]
 ::cmd_tgt_and   [ " --target android-arm64-so" > p_a | -> cmd_str ]
@@ -1909,14 +1951,14 @@ argc | ? [ < 2 : "Usage: lesilc [build] <input.lesil> [-o <out>] [--target <linu
 in_path | ? [ == 0 : arg1 > in_path | 0 ]
 
 ::resolve_imports [
-  # Scan 0x500000..orig_len for `import a.b.c` lines and inline `lesil-lang/a/b/c.lesil` into SRC_BUF!
-  src_len > v_len
+  # Scan 0x500000..src_len (including transitive imports!) with deduplication + arg0-relative lookup + missing-module error!
+  0 | ]8 0x6285F8
   0 > cur_pos
-  cur_pos | @ [ < v_len :
+  cur_pos | @ [ < src_len :
     -> imp_chk_line
     1 > tmp
     tmp | @ [ == 1 :
-      cur_pos | ? [ >= v_len : 0 > tmp | -> imp_eol_step ]
+      cur_pos | ? [ >= src_len : 0 > tmp | -> imp_eol_step ]
       tmp
     ]
     cur_pos
@@ -1931,10 +1973,10 @@ in_path | ? [ == 0 : arg1 > in_path | 0 ]
 ::imp_chk_line [
   1 > tmp
   tmp | @ [ == 1 :
-    cur_pos | ? [ >= v_len : 0 > tmp | -> imp_skip_sp ]
+    cur_pos | ? [ >= src_len : 0 > tmp | -> imp_skip_sp ]
     tmp
   ]
-  cur_pos | + 7 | ? [ < v_len : -> imp_chk_kw | 0 ]
+  cur_pos | + 7 | ? [ < src_len : -> imp_chk_kw | 0 ]
 ]
 ::imp_skip_sp [
   0x500000 | + cur_pos | [1 | ? [ == 32 : cur_pos | + 1 > cur_pos | 0 > tmp ]
@@ -1945,17 +1987,58 @@ in_path | ? [ == 0 : arg1 > in_path | 0 ]
 ::imp_chk_kw4 [ 0x500000 | + cur_pos | + 6 | [1 | ? [ == 32 : -> imp_load_mod | 0 ] ]
 ::imp_load_mod [
   cur_pos | + 7 > cur_pos
-  0x628200 > cmd_ptr
-  "lesil-lang/" > p_a | -> cmd_str
+  # Build relative module subpath at 0x628300 (e.g. "std/core.lesil")
+  0x628300 > cmd_ptr
   1 > tmp
   tmp | @ [ == 1 :
-    cur_pos | ? [ >= v_len : 0 > tmp | -> imp_copy_ch ]
+    cur_pos | ? [ >= src_len : 0 > tmp | -> imp_copy_ch ]
     tmp
   ]
   ".lesil" > p_a | -> cmd_str
   0 | -> cmd_ch
+  # Deduplicate by hashing 0x628300 into 0x628600..0x628800 (up to 64 unique imports)
+  1469598103934665603 > tmp2
+  0 > j
+  0x628300 | + j | [1 | @ [ != 0 :
+    0x628300 | + j | [1 > b_a
+    tmp2 | ^ b_a | * 1099511628211 > tmp2
+    j | + 1 > j
+    0x628300 | + j | [1
+  ]
+  0 > match_ok
+  0x6285F8 | [8 > tmp3
+  0 > j
+  j | @ [ < tmp3 :
+    j | * 8 | + 0x628600 | [8 | ? [ == tmp2 : 1 > match_ok | 0 ]
+    j | + 1 > j
+  ]
+  match_ok | ? [ == 0 : -> imp_open_new | 0 ]
+]
+::imp_open_new [
+  # Record hash in dedup table
+  tmp3 | * 8 | + 0x628600 > e_addr
+  tmp2 | ]8 e_addr
+  tmp3 | + 1 | ]8 0x6285F8
+  # 1. Try CWD: lesil-lang/<subpath>
+  0x628200 > cmd_ptr
+  "lesil-lang/" > p_a | -> cmd_str
+  0x628300 > p_a | -> cmd_cstr
+  0 | -> cmd_ch
   257 | $$ (-100, 0x628200, 0, 0) > k
-  k | ? [ >= 0 : -> imp_append_fd | 0 ]
+  k | ? [ < 0 : -> imp_try_exe_rel | 0 ]
+  k | ? [ < 0 : -> imp_err_missing | -> imp_append_fd ]
+]
+::imp_try_exe_rel [
+  # 2. Fallback: <dir_of_lesilc.exe>/../<subpath>
+  0x628400 > cmd_ptr
+  -> emit_exe_dir
+  "../" > p_a | -> cmd_str
+  0x628300 > p_a | -> cmd_cstr
+  0 | -> cmd_ch
+  257 | $$ (-100, 0x628400, 0, 0) > k
+]
+::imp_err_missing [
+  "Error: imported Lesil module not found\n" | !$
 ]
 ::imp_copy_ch [
   0x500000 | + cur_pos | [1 > cur_ch

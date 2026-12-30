@@ -2,6 +2,17 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [9.0.1] — Real-Hardware ARM64 & Multi-Module Audit Fixes (All 10 Resolved)
+- **ARM64 Symbol Hash Table Reset (`axil-lang/src/axilc.axil`)**: Added `::a64_clear_sym_ht` zeroing `0x6A0000..0x6A1000` right after `0 > sym_cnt` in `::a64_compile_subdef`, eliminating stale hash-table aliasing (`SIGSEGV` at `0x0` on `RMX5061`).
+- **ARM64 Multi-Stage `?` Pipelines (`axil-lang/src/axilc.axil`)**: Added `::a64_find_else_pipe` scanning to the LAST top-level `|` before `]` (with `pstk` save/restore for nested `?`), and rewrote `i64_to_str` (`std/core.lesil`) and `ui_render_tree` (`std/ui/compose.lesil`) without `|` inside `?`.
+- **ARM64 `ADR` ±1 MB Range Guard (`axil-lang/src/axilc.axil`)**: Added compile-time bounds checks (`±1048576`) in `a64_res_str_adr` and `a64_res_bss_adr` to prevent silent 21-bit offset wrap-around.
+- **`@target("android")` in `lesilc.exe apk` (`lesil-lang/compiler/lesilc.axil`)**: Fixed `::chk_tgt_and` to accept both `tgt_os == 2` (`--target android`) and `tgt_os == 3` (`apk`), preventing `UnsatisfiedLinkError`.
+- **Hardened `resolve_imports` & `TOK_BUF` Relocation (`lesil-lang/compiler/lesilc.axil`)**: Relocated `TOK_BUF` from `0x580000` → **`0x700000`** with `OUT_BUF`/`TOK_BUF` overflow guards; upgraded `::resolve_imports` with 64-entry FNV-1a deduplication, transitive import scanning, `arg0`-relative stdlib & `axilc.exe` resolution (works outside repo root and with spaces in paths), and hard errors on missing modules.
+- **`INT64_MIN` `i64_to_str` & Cross-Platform `str_to_cstr` (`lesil-lang/std/core.lesil`)**: Fixed `i64_to_str` to format `-9223372036854775808` without signed negation overflow (`20` chars) and added `@target`-aware `str_to_cstr(lit)`.
+- **Real OS Threading & Wakeup (`lesil-lang/std/async.lesil`)**: Added `async_spawn_win` (`CreateThread`), `async_join_win` (`WaitForSingleObject`), and `async_wake_looper` (`libandroid.so!ALooper_wake`).
+- **Outside-Repo `lesilpkg.exe` & Full Flag Forwarding (`lesil-lang/tools/lesilpkg.axil`)**: Resolved `lesilc.exe` via `arg0` directory with `cmd.exe` outer-quote safety and forwarded all CLI flags (`--android-pkg`, `--label`, `--target`, `-o`) verbatim.
+- Rebuilt `axilc.exe` (`stage2 == stage3`), Linux ELF64 `axilc_stage1/2/3`, `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, verified **32/32** native checks, and synced every active version string to `v9.0.1`.
+
 ## [9.0.0] — 512-Local Stack Frames, Multi-File `import` Resolution, String-Labeled Compose UI, `std/async.lesil` & Filtered `logcat`
 - **512-Local Stack Frames & Isolated ARM64 Scopes (`axil-lang/src/axilc.axil`)**: Raised symbol capacity from `128` → **`512`** locals (`sub rsp, 4096` on x86-64, `sub sp, sp, #4080` on ARM64) and reset `sym_cnt` per `::a64_compile_subdef` so every ARM64 function has its own isolated local scope (up to 510 locals per function).
 - **Multi-File `import` Resolution (`lesil-lang/compiler/lesilc.axil`)**: Added `::resolve_imports` scanning `import a.b.c` statements and inlining `lesil-lang/a/b/c.lesil` natively into `SRC_BUF` prior to lexing, plus fixed unary `-x` in `lesil-lang/std/core.lesil`.

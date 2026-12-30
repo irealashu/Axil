@@ -26,9 +26,9 @@ const FAQ_ITEMS: { question: string; answer: string }[] = [
       'On 5 interleaved native Windows x86-64 runs against Rust 1.101.0 (rustc -O) with bit-for-bit identical outputs, Axil beats Rust across all 6 compute fronts: 500k × 9^81 (36.2 ms vs 250.7 ms — 6.93× faster), 2,000 × 1000! (263.8 ms vs 445.9 ms — 1.69×), 4-thread parallel 2,000 × 1000! (109.7 ms vs 156.4 ms — 1.43× in 3.5 KB), 2B i64 array sum (1.42×), 2B series (1.27×), and 10-live-var irregular kernel (1.03×), with 22.3× faster compile latency.'
   },
   {
-    question: 'What is included in v9.0.0 across both Axil and Lesil?',
+    question: 'What is included in v9.0.1 across both Axil and Lesil?',
     answer:
-      'v9.0.0 is 100% zero-Python across the entire monorepo (0 .py files), shipping self-compiled axilc.exe (61.4 KB), axilc_stage2 (58.9 KB Linux ELF64), lesilc.exe (25.6 KB), lesilpkg.exe, lesil_lsp.exe, 256-bit AVX2 SoA (1.92× vs Rust, 1.46× vs C++), 16-wide AVX2 array sum, O(1) 128-bit SCEV, Material 3 declarative UI (std/ui/compose.lesil), 18 KB Java-free Android APKs, and the Dual-Language Browser Studio.'
+      'v9.0.1 is 100% zero-Python across the entire monorepo (0 .py files), shipping self-compiled axilc.exe (61.4 KB), axilc_stage2 (58.9 KB Linux ELF64), lesilc.exe (25.6 KB), lesilpkg.exe, lesil_lsp.exe, 256-bit AVX2 SoA (1.92× vs Rust, 1.46× vs C++), 16-wide AVX2 array sum, O(1) 128-bit SCEV, Material 3 declarative UI (std/ui/compose.lesil), 18 KB Java-free Android APKs, and the Dual-Language Browser Studio.'
   }
 ];
 
@@ -58,7 +58,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </div>
 
         <p className="text-xs font-mono text-[#52637a] tracking-wide mb-4">
-          v9.0.0 · Zero-Python Native Suite · Dual-Language Studio · Self-Compiled 61.4 KB axilc.exe + 25.6 KB lesilc.exe (Material 3 UI · AVX2 SoA: 1.92× vs Rust, 1.46× vs C++)
+          v9.0.1 · Zero-Python Native Suite · Dual-Language Studio · Self-Compiled 61.4 KB axilc.exe + 25.6 KB lesilc.exe (Material 3 UI · AVX2 SoA: 1.92× vs Rust, 1.46× vs C++)
         </p>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#16202e] leading-[1.12] text-balance">
@@ -193,7 +193,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         <div className="neu-raised rounded-2xl p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
             <h2 id="benchmarks-heading" className="text-sm font-bold text-[#16202e]">
-              Verified Head-to-Head: Axil &amp; Lesil v9.0.0 vs. Rust 1.101.0 (<code className="font-mono text-xs">-O</code>) &amp; C++ GCC 16.2.0 (<code className="font-mono text-xs">-O3 -march=native</code>)
+              Verified Head-to-Head: Axil &amp; Lesil v9.0.1 vs. Rust 1.101.0 (<code className="font-mono text-xs">-O</code>) &amp; C++ GCC 16.2.0 (<code className="font-mono text-xs">-O3 -march=native</code>)
             </h2>
             <span className="text-xs font-mono text-[#047857] font-semibold">
               5 interleaved native Win64 runs · bit-for-bit identical stdout
@@ -204,7 +204,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <thead>
                 <tr className="border-b border-slate-300/60 text-[#52637a]">
                   <th scope="col" className="py-2.5 px-4 font-semibold">Workload</th>
-                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil / Lesil v9.0.0</th>
+                  <th scope="col" className="py-2.5 px-4 font-semibold">Axil / Lesil v9.0.1</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">Rust 1.101.0 -O</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold">C++ GCC 16.2 -O3</th>
                   <th scope="col" className="py-2.5 px-4 font-semibold text-right">Binary Size</th>

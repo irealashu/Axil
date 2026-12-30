@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '9.0.1',
+      title: 'Real-Hardware ARM64 & Multi-Module Audit Fixes (All 10 Resolved)',
+      items: [
+        'Zeroed ARM64 symbol hash table (0x6A0000..0x6A1000) per function in axilc.axil, fixed ARM64 multi-stage ? true-arm pipelines (a64_find_else_pipe), and added ±1 MB ADR bounds checks.',
+        'Fixed @target("android") preservation in lesilc.exe apk, relocated lesilc.axil TOK_BUF to 0x700000 with overflow guards, and upgraded resolve_imports with deduplication, transitive scanning, arg0-relative resolution, and missing-module errors.',
+        'Fixed INT64_MIN overflow in std/core.lesil i64_to_str, added str_to_cstr, added OS threading/wakeup in std/async.lesil, fixed outside-repo lesilpkg.exe flag forwarding, and verified 32/32 native zero-Python checks.'
+      ]
+    },
+    {
       version: '9.0.0',
       title: '512-Local Stack Frames, Multi-File import Resolution, String-Labeled Compose UI, std/async.lesil & Filtered logcat',
       items: [
