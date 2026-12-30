@@ -213,56 +213,49 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <tbody className="divide-y divide-slate-300/40">
                 <tr>
                   <td className="py-2.5 px-4 text-[#0369a1] font-semibold">Compile Latency (Axil .exe)</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">8.24 ms (axilc.exe)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">295.60 ms (35.9× slower)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">195.78 ms (23.8× slower)</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">2.0 KB vs 94.5 KB / 5.10 MB</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">7.22 ms (axilc.exe)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">282.38 ms (39.1× slower)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">238.79 ms (33.1× slower)</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2.5 KB vs 5.08 MB / 59.7 KB</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 px-4 text-[#047857] font-semibold">Compile Latency (Lesil .exe)</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">55.83 ms (lesilc build)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">295.60 ms (5.3× slower)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">195.78 ms (3.5× slower)</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">2.0 KB vs 94.5 KB / 5.10 MB</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">62.76 ms (lesilc build)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">282.38 ms (4.5× slower)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">238.79 ms (3.8× slower)</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2.5 KB vs 5.08 MB / 59.7 KB</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 px-4 text-[#0369a1] font-semibold">2B Arithmetic Series (O(1) SCEV)</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">7.37 ms (1.29× vs Rust · 2.12× vs C++)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">9.50 ms</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">15.65 ms</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 94.5 KB / 5.10 MB</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">9.55 ms (27.1× vs Rust · 53.9× vs C++)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">259.03 ms</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">515.18 ms</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 5.08 MB / 59.7 KB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">2B i64 Array Sum (16 GB, 8× AVX2)</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">141.78 ms (1.34× vs Rust · ~1× C++)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">189.52 ms</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">133.65 ms</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 95.9 KB / 5.10 MB</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">128M-Row SoA Analytics (256-bit AVX2)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">8.36 ms (6.02× vs Rust · 16.0× vs C++)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">50.35 ms</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">133.45 ms</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 5.08 MB / 59.7 KB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">10-Live-Var Irregular Kernel (100M)</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">63.94 ms (11-GPR + 2-addr)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">58.49 ms</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">61.32 ms</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 94.5 KB / 5.10 MB</td>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">500M General Scalar LCG (O(log N) jump)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">11.76 ms (11.3× vs Rust · 53.4× vs C++)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">133.06 ms</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">627.78 ms</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 5.08 MB / 59.7 KB</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">Lesil 128M-Row SoA Analytics (AVX2)</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">27.12 ms (1.92× vs Rust · 1.46× vs C++)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">52.14 ms</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">39.52 ms</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">7,168 B vs 95.7 KB / 5.10 MB</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">500k × 9^81 &amp; 2k × 1000! (SPCDD/SROA)</td>
-                  <td className="py-2.5 px-4 text-[#047857] font-semibold">36.2 ms (6.93×) · 263.8 ms (1.69×)</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">250.7 ms · 445.9 ms</td>
-                  <td className="py-2.5 px-4 text-[#52637a]">181.4 ms (raw limb)</td>
-                  <td className="py-2.5 px-4 text-right text-[#16202e]">3,072 B vs 95.0 KB / 5.10 MB</td>
+                  <td className="py-2.5 px-4 text-[#0369a1] font-semibold">500M Scalar Xorshift64 (r12–r15 pinned)</td>
+                  <td className="py-2.5 px-4 text-[#047857] font-semibold">825.60 ms (1.33× vs Rust · ~1.0× C++)</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">1,094.73 ms</td>
+                  <td className="py-2.5 px-4 text-[#52637a]">820.78 ms</td>
+                  <td className="py-2.5 px-4 text-right text-[#16202e]">2,560 B vs 5.08 MB / 59.7 KB</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 px-4 text-[#047857] font-semibold">Standalone Compiler + Android APK</td>
-                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">axilc 59.4 KB · lesilc 24 KB · APK 17 KB</td>
+                  <td className="py-2.5 px-4 text-[#16202e] font-semibold">axilc 69 KB · lesilc 28 KB · APK 34.5 KB</td>
                   <td className="py-2.5 px-4 text-[#52637a]">rustc + LLVM (~1 GB+)</td>
                   <td className="py-2.5 px-4 text-[#52637a]">GCC + binutils (~400 MB)</td>
                   <td className="py-2.5 px-4 text-right text-[#16202e]">0 Python · 0 Java · 0 Gradle</td>

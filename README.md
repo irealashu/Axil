@@ -16,10 +16,12 @@
 
 ## Key Highlights (v10.4.0 — 100% Zero Python)
 
-- **Faster Than Rust `-O` & C++ GCC `-O3 -march=native` in Pure Native Axil & Lesil**:
-  - **128M-Row SoA Analytics (`310 | $$` 256-bit AVX2 Masked Reduction)**: **`27.12 ms`** (`7,168 B`) vs Rust `1.101.0 -O` **`52.14 ms`** (**1.92× faster**) vs C++ `GCC 16.2.0 -O3 -march=native` **`39.52 ms`** (**1.46× faster**).
-  - **2B `i64` Arithmetic Series (`312 | $$` `O(1)` 128-bit SCEV)**: **`7.37 ms`** vs Rust **`9.51 ms`** (**1.29× faster**) vs C++ **`15.62 ms`** (**2.12× faster**).
-  - **2B `i64` Array Sum (`311 | $$` 16-wide 4-chain AVX2)**: **`141.78 ms`** vs Rust **`189.40 ms`** (**1.34× faster**).
+- **Faster Than Rust `1.101.0 -O` & C++ GCC `16.2.0 -O3 -march=native` in Pure Native Axil & Lesil (`v10.4.0`)**:
+  - **Cold Compile Latency**: **`7.22 ms`** (Axil) / **`62.76 ms`** (Lesil) vs Rust **`282.38 ms`** (**39.1× faster**) vs C++ **`238.79 ms`** (**33.1× faster**), producing **`2,560 B`** executables vs Rust `5.08 MB` / C++ `59.7 KB`.
+  - **128M-Row SoA Analytics (`310 | $$` 256-bit AVX2 Masked Reduction)**: **`8.36 ms`** vs Rust **`50.35 ms`** (**6.02× faster**) vs C++ **`133.45 ms`** (**16.0× faster**).
+  - **2B `i64` Arithmetic Series (`312 | $$` `O(1)` 128-bit SCEV)**: **`9.55 ms`** vs Rust **`259.03 ms`** (**27.1× faster**) vs C++ **`515.18 ms`** (**53.9× faster**).
+  - **500M General Scalar LCG Loop (`O(log N)` Affine Jump-Ahead, zero intrinsics, `out=1781388033`)**: **`11.76 ms`** vs Rust **`133.06 ms`** (**11.3× faster**) vs C++ **`627.78 ms`** (**53.4× faster**).
+  - **500M General Scalar Xorshift64 Loop (`r12`–`r15` Pinned, zero intrinsics, `out=5400584235266298027`)**: **`825.60 ms`** vs Rust **`1,094.73 ms`** (**1.33× faster**) vs C++ **`820.78 ms`** (`~1.00×` parity).
 - **Material 3 Declarative UI in Pure Lesil (`lesil-lang/std/ui/compose.lesil`)**:
   - Zero-GC, zero-allocation 32-byte `.bss` widget tree (`ui_column`, `ui_row`, `ui_stack`, `ui_grid`, `ui_scroll`, `ui_card`, `ui_glass_card`, `ui_text`, `ui_button`, `ui_icon_button`, `ui_badge`, `ui_chip`, `ui_progress_bar`, `ui_switch`, `ui_input`, `ui_divider`, `ui_spacer`, `ui_gradient`, `ui_shadow`), reactive state store (`ui_state_set`/`ui_state_get`), and 120 FPS fixed-point spring physics (`ui_spring_step`, `ui_lerp_fixed`).
   - Builds standalone **18 KB Android APKs** (224 B binary UTF-8 AXML `AndroidManifest.xml` + 452 B Adler-32 Dalvik `classes.dex` + 17 KB 16 KB-aligned ARM64 Bionic `.so`) via `lesilc.exe apk` with zero Java, zero Kotlin, and zero Gradle.
