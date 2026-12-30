@@ -118,6 +118,24 @@
 ]
 
 # Copy NUL-terminated string from _scp_src to dst (in ACC) -> returns dst
+
+# ============================================================================
+# Local Unit-Test Helpers (print_cstr, assert_eq) — Windows & Linux x86-64
+# ============================================================================
+::print_cstr [
+  > _pc_p
+  0 > _pc_n
+  _pc_p | [1 | @ [ != 0 :
+    _pc_n | + 1 > _pc_n
+    _pc_p | + _pc_n | [1
+  ]
+  1 | $$ (1, _pc_p, _pc_n, 0)
+  _pc_n
+]
+
+::assert_eq(actual, expected) [
+  actual | ? [ != expected : "ASSERT_FAIL\n" | !$ | 1 ]
+]
 0 > _scp_src
 ::cstr_cpy [
   > _scp_dst

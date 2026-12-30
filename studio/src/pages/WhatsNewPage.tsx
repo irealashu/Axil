@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '10.1.0',
+      title: 'Real resources.arsc Icon Linking, Direct -> fn(a,b,c) Calls, Nested ?, Line-Number Errors & Mixed .axil Imports',
+      items: [
+        'Emitted a complete 584 B binary resources.arsc defining @mipmap/ic_launcher (0x7F010000 -> res/mipmap-xxhdpi/ic_launcher.png) and linked android:icon in AndroidManifest.xml — aapt2 dump badging now resolves icon="res/mipmap-xxhdpi/ic_launcher.png" natively with zero aapt2 at build time.',
+        'Added direct register-passed multi-arg calls (-> fn(a, b, c)) on both x86-64 (rdi..r9) and ARM64 (x0..x7), enabled nested ? / @ inside inline ? branches, and added Line: <N>: diagnostics to axilc.exe compiler errors.',
+        'Added first-class mixed import core from "file.axil" in lesilc.axil, ui_list_view + ui_haptic_click in std/ui/compose.lesil, print_cstr + assert_eq in axil-lang/lib/std.axil, and verified 42/42 native zero-Python checks.'
+      ]
+    },
+    {
       version: '10.0.0',
       title: 'Effect Boundaries (uses [Net/Fs/Ui/Clock]), Auto-Manifest Permissions, @derive(State), lesilpkg check/test, std/persist & std/verify',
       items: [

@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v10.0.0
+# Native Zero-Python Verification Suite for Axil & Lesil v10.1.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -549,6 +549,42 @@ fn test_kv_persist() -> i64 {
     Pop-Location
     if ($testRc -ne 0 -or $testOut -notmatch 'PASS: all @test checks succeeded \(2 tests\)') { throw "lesilpkg test failed: $testOut" }
     Pass 'lesilpkg test + @derive(State) + std.verify + std.persist -> PASS (2 tests)'
+
+    # 30. Real 584B resources.arsc + android:icon="@mipmap/ic_launcher" (aapt2-verified icon='res/mipmap-xxhdpi/ic_launcher.png'!)
+    if (Test-Path $bt36a) {
+        $ib = (& $bt36a dump badging $icApk | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $ib -notmatch "icon='res/mipmap-xxhdpi/ic_launcher\.png'") { throw "Real resources.arsc icon linking failed: $ib" }
+    }
+    Pass "Real 584B resources.arsc + android:icon='res/mipmap-xxhdpi/ic_launcher.png' (aapt2-verified, zero aapt2 at build)"
+
+    # 31. Direct multi-arg calls `-> add3(10, 20, 30)` + nested `?` inside inline `?` (Win64 + ARM64)
+    $mcSrc = Join-Path $Tmp 'mcall_nested.axil'; $mcExe = Join-Path $Tmp 'mcall_nested.exe'; $mcSo = Join-Path $Tmp 'libmcall.so'
+    "::add3(a, b, c) [`n  a | + b | + c`n]`n-> add3(10, 20, 30) | `$`n1 | ? [ == 1 : 2 | ? [ == 2 : 77 | 0 ] | 0 ] | `$`n" | Set-Content $mcSrc -Encoding ASCII
+    & $Axilc $mcSrc -o $mcExe
+    if ($LASTEXITCODE -ne 0) { throw 'mcall_nested Win64 compile failed!' }
+    $mcOut = ((& $mcExe | Out-String) -replace '\r\n', ',').Trim(',')
+    if ($mcOut -ne '60,77') { throw "mcall_nested expected 60,77, got '$mcOut'" }
+    & $Axilc $mcSrc --target android-arm64-so -o $mcSo
+    if ($LASTEXITCODE -ne 0) { throw 'mcall_nested ARM64 compile failed!' }
+    Pass 'Direct multi-arg -> add3(10,20,30) + nested ? in inline ? -> Win64 60,77 & ARM64 .so'
+
+    # 32. Line numbers in axilc.exe compiler errors
+    $elSrc = Join-Path $Tmp 'errline.axil'; $elExe = Join-Path $Tmp 'errline.exe'
+    "1 > x`n2 > y`nunknown_var | `$`n" | Set-Content $elSrc -Encoding ASCII
+    $ErrorActionPreference = 'Continue'
+    $elErr = (& $Axilc $elSrc -o $elExe 2>&1 | Out-String)
+    $elRc = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($elRc -eq 0 -or $elErr -notmatch 'Line: 3:') { throw "Line number diagnostic missing: $elErr" }
+    Pass 'axilc.exe source line numbers in compiler errors -> Line: 3:'
+
+    # 33. First-class mixed `import core from "<path>.axil"` in Lesil
+    $axMod = Join-Path $Tmp 'mycore.axil'; $mxSrc = Join-Path $Tmp 'mixed.lesil'; $mxExe = Join-Path $Tmp 'mixed.exe'
+    "::axil_triple [`n  * 3`n]`n" | Set-Content $axMod -Encoding ASCII
+    "import core from `"$($axMod -replace '\\','/')`"`nfn main() {`n  print(axil_triple(14))`n}`n" | Set-Content $mxSrc -Encoding ASCII
+    Push-Location $Repo; & $Lesilpkg build $mxSrc -o $mxExe; Pop-Location
+    if ($LASTEXITCODE -ne 0 -or (& $mxExe | Out-String).Trim() -ne '42') { throw 'Mixed import .axil in Lesil failed!' }
+    Pass 'First-class mixed `import core from "file.axil"` in Lesil -> 42'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {

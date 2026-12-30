@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v10.0.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v10.1.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -572,7 +572,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v10.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v10.1.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _rv_0\n0 > _rd_0\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
@@ -690,11 +690,18 @@
     t_kind | ? [
       11 : -> skip_imp_seg
       12 : -> skip_semi_done
+      1  : -> skip_imp_from
       _  : 0 > tmp
     ]
     tmp
   ]
 ]
+::skip_imp_from [
+  "from" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> skip_imp_from2 | 0 > tmp ]
+]
+::skip_imp_from2 [ -> next_tok | -> next_tok | 0 > tmp ]
 ::skip_imp_seg   [ -> next_tok | -> next_tok | 1 > tmp ]
 ::skip_semi_done [ -> next_tok | 0 > tmp ]
 
@@ -2330,8 +2337,11 @@ argc | ? [ < 2 : "Usage: lesilc [build] <input.lesil> [-o <out>] [--target <linu
 in_path | ? [ == 0 : arg1 > in_path | 0 ]
 
 ::resolve_imports [
-  # Scan 0x500000..src_len (including transitive imports!) with deduplication + arg0-relative lookup + missing-module error!
+  # Scan 0x500000..src_len (including transitive imports!) for:
+  #   1) `import std.core` (Lesil modules inlined into SRC_BUF)
+  #   2) `import "foo.axil"` / `import name from "foo.axil"` (Axil modules appended verbatim to OUT_BUF via 0x630000!)
   0 | ]8 0x6285F8
+  0 | ]8 0x62FFF8
   0 > cur_pos
   cur_pos | @ [ < src_len :
     -> imp_chk_line
@@ -2366,6 +2376,60 @@ in_path | ? [ == 0 : arg1 > in_path | 0 ]
 ::imp_chk_kw4 [ 0x500000 | + cur_pos | + 6 | [1 | ? [ == 32 : -> imp_load_mod | 0 ] ]
 ::imp_load_mod [
   cur_pos | + 7 > cur_pos
+  # Check if this import line contains a quoted `.axil` path (`import "x.axil"` or `import name from "x.axil"`)
+  0 > match_ok
+  cur_pos > tmp3
+  1 > tmp
+  tmp | @ [ == 1 :
+    tmp3 | ? [ >= src_len : 0 > tmp | -> imp_scan_quote ]
+    tmp
+  ]
+  match_ok | ? [ == 1 : -> imp_load_axil_quoted | -> imp_load_lesil_mod ]
+]
+::imp_scan_quote [
+  0x500000 | + tmp3 | [1 > cur_ch
+  cur_ch | ? [
+    10 : 0 > tmp
+    13 : 0 > tmp
+    34 : -> imp_found_quote
+    _  : tmp3 | + 1 > tmp3
+  ]
+]
+::imp_found_quote [ 1 > match_ok | 0 > tmp ]
+::imp_load_axil_quoted [
+  # Extract quoted path at tmp3+1..closing '"' into 0x628300 and append raw .axil into 0x630000!
+  tmp3 | + 1 > cur_pos
+  0x628300 > cmd_ptr
+  1 > tmp
+  tmp | @ [ == 1 :
+    cur_pos | ? [ >= src_len : 0 > tmp | -> imp_copy_qch ]
+    tmp
+  ]
+  0 | -> cmd_ch
+  257 | $$ (-100, 0x628300, 0, 0) > k
+  k | ? [ < 0 : -> imp_err_missing | -> imp_append_axil_fd ]
+]
+::imp_copy_qch [
+  0x500000 | + cur_pos | [1 > cur_ch
+  cur_ch | ? [
+    34 : -> imp_qch_done
+    10 : 0 > tmp
+    _  : -> imp_emit_raw
+  ]
+]
+::imp_qch_done [ cur_pos | + 1 > cur_pos | 0 > tmp ]
+::imp_append_axil_fd [
+  0x62FFF8 | [8 > tmp2
+  0x630000 | + tmp2 > p_a
+  10 | ]1 p_a
+  tmp2 | + 1 > tmp2
+  0x630000 | + tmp2 > p_a
+  131060 | - tmp2 > tmp3
+  0 | $$ (k, p_a, tmp3, 0) > j
+  3 | $$ (k, 0, 0, 0)
+  j | ? [ > 0 : tmp2 | + j | ]8 0x62FFF8 | 0 ]
+]
+::imp_load_lesil_mod [
   # Build relative module subpath at 0x628300 (e.g. "std/core.lesil")
   0x628300 > cmd_ptr
   1 > tmp
@@ -2451,9 +2515,20 @@ k | ? [ < 0 : "Error: cannot open input .lesil file\n" | !$ | 0 ]
 -> resolve_imports
 -> lex_all
 -> compile_all
+-> append_imported_axil
 build_mode | ? [
   1 : -> run_build_mode
   2 : -> run_check_mode
   3 : -> run_test_mode
   _ : -> finish_axil_out
+]
+
+::append_imported_axil [
+  0x62FFF8 | [8 > tmp2
+  tmp2 | ? [ > 0 : -> do_append_axil | 0 ]
+]
+::do_append_axil [
+  0x630000 > p_a
+  -> emit_slice
+  -> emit_nl
 ]

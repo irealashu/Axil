@@ -2,6 +2,14 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [10.1.0] — Real `resources.arsc` Launcher Icon Linking, Direct `-> fn(a, b, c)` Calls, Nested `?`, Line-Number Errors & Mixed `.axil` Imports
+- **Real `resources.arsc` & `android:icon="@mipmap/ic_launcher"` (`axil-lang/src/axilc.axil`)**: Replaced the 12 B stub with a complete 584 B binary `resources.arsc` defining `@mipmap/ic_launcher` (`0x7F010000` → `res/mipmap-xxhdpi/ic_launcher.png`) and linked `android:icon` (`0x01010002`) in binary AXML `AndroidManifest.xml` — verified by `aapt2 dump badging` showing `icon='res/mipmap-xxhdpi/ic_launcher.png'` with zero `aapt2` at build time.
+- **Direct Multi-Arg Calls `-> fn(a, b, c)` (`axil-lang/src/axilc.axil`)**: Added direct register-passed multi-argument calls (`rdi..r9` on x86-64, `x0..x7` on ARM64) for `::fn(a, b, c) [ ... ]`, eliminating manual `.bss` mailboxes.
+- **Nested `?` / `@` in Inline Branches & Line-Number Diagnostics (`axil-lang/src/axilc.axil`)**: Enabled nested `?` and `@` inside `::compile_inline_range` (fixing `Error: bad inline token`) and added `::print_err_line` printing `Line: <N>:` on compiler errors.
+- **First-Class Mixed `.axil` + `.lesil` Imports (`lesil-lang/compiler/lesilc.axil`)**: Added `import "file.axil"` and `import name from "file.axil"` so mixed `.lesil` + `.axil` projects compile in a single `lesilpkg build` / `lesilpkg apk` command without manual concatenation.
+- **Android UX & Local Unit-Test Helpers (`lesil-lang/std/ui/compose.lesil`, `axil-lang/lib/std.axil`)**: Added `ui_list_view` and `ui_haptic_click` (`performHapticFeedback(KEYBOARD_TAP)`) in `compose.lesil`, plus `::print_cstr` and `::assert_eq(actual, expected)` in `axil-lang/lib/std.axil`.
+- Rebuilt `axilc.exe` (`stage2 == stage3`), Linux ELF64 `axilc_stage1/2/3`, `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, verified **42/42** native checks, and synced every active version string to `v10.1.0`.
+
 ## [10.0.0] — Effect Boundaries (`uses [Net/Fs/Ui/Clock]`), Auto-Manifest Permissions, `@derive(State)`, `lesilpkg check`/`test`, `std/persist` & `std/verify`
 - **Explicit Effect Boundaries & Compile-Time Android Main-Thread Safety (`lesil-lang/compiler/lesilc.axil`)**:
   - Functions declare explicit effects (`uses [Net, Fs, Ui, Clock]`). Calling a `uses [Net]` or `uses [Fs]` function directly inside a `uses [Ui]` function is statically rejected at compile time with `EffectSafetyError` — eliminating Android `NetworkOnMainThreadException` / ANRs before an APK is ever built.

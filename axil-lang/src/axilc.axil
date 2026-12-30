@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v10.0.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v10.1.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -1898,7 +1898,7 @@
   t_val > s_ptr
   t_len > s_len
   -> find_sym
-  found_idx | ? [ == -1 : "Error: undefined variable\n" | !$ | 0 ]
+  found_idx | ? [ == -1 : -> err_undef_var | 0 ]
   found_idx | * 32 | + 0x600010 > e_addr
   e_addr | [8 > e_off
   e_addr | + 8 | [8 > stream_type
@@ -2675,6 +2675,40 @@
   -> emit_sys
 ]
 
+::print_err_line [
+  # Count newline tokens (t_type == 1) in TOK_BUF[0..tok_pos) + 1 -> print "Line <N>: " to stderr
+  1 > tmp
+  0 > k
+  k | @ [ < tok_pos :
+    k | * 24 | + 0x700000 | [8 | ? [ == 1 : tmp | + 1 > tmp | 0 ]
+    k | + 1 > k
+  ]
+  0x69B400 > e_addr
+  0x3A656E694C | ]8 e_addr
+  0x20 | ]1 0x69B405
+  0x69B406 > e_addr
+  0 > j
+  tmp | @ [ > 0 :
+    tmp | % 10 | + 48 > b_a
+    0x69B440 | + j > p_a
+    b_a | ]1 p_a
+    j | + 1 > j
+    tmp | / 10 > tmp
+  ]
+  j | @ [ > 0 :
+    j | - 1 > j
+    0x69B440 | + j | [1 | ]1 e_addr
+    e_addr | + 1 > e_addr
+    j
+  ]
+  58 | ]1 e_addr | e_addr | + 1 > e_addr
+  32 | ]1 e_addr | e_addr | + 1 > e_addr
+  e_addr | - 0x69B400 > tmp2
+  1 | $$ (2, 0x69B400, tmp2, 0)
+]
+::err_undef_var [ -> print_err_line | "Error: undefined variable\n" | !$ ]
+::err_bad_inline [ -> print_err_line | "Error: bad inline token\n" | !$ ]
+
 ::emit_subcall [
   -> next_tok
   t_type | ? [ != 4 : "Error: expected sub name\n" | !$ | 0 ]
@@ -2683,6 +2717,10 @@
   s_ptr | ]8 0x69B1C0
   s_len | ]8 0x69B1C8
   -> find_or_add_sub
+  found_idx | -> push_pstk
+  -> peek_tok
+  t_type | ? [ == 23 : -> x64_call_args | 0 ]
+  -> pop_pstk > found_idx
   0xE8 | -> emit1
   out_ptr > tmp
   1 > tmp2
@@ -2691,6 +2729,44 @@
   0 | -> emit4
   0 > stream_type
 ]
+::x64_call_args [
+  # Parse `(a0, a1, ...)` into rdi, rsi, rdx, rcx, r8, r9 on x86-64!
+  -> next_tok
+  0 > argc_idx
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> next_tok
+    t_type | ? [
+      24 : 0 > tmp
+      25 : 1 > tmp
+      2  : -> x64_carg_int
+      3  : -> x64_carg_str
+      4  : -> x64_carg_ident
+      _  : 1 > tmp
+    ]
+    tmp
+  ]
+]
+::x64_carg_int   [ -> emit_load_int   | -> x64_mov_rax_to_arg | argc_idx | + 1 > argc_idx | 1 > tmp ]
+::x64_carg_str   [ -> emit_load_str   | -> x64_mov_rax_to_arg | argc_idx | + 1 > argc_idx | 1 > tmp ]
+::x64_carg_ident [ -> emit_load_ident | -> x64_mov_rax_to_arg | argc_idx | + 1 > argc_idx | 1 > tmp ]
+::x64_mov_rax_to_arg [
+  argc_idx | ? [
+    0 : -> x64_m_rdi
+    1 : -> x64_m_rsi
+    2 : -> x64_m_rdx
+    3 : -> x64_m_rcx
+    4 : -> x64_m_r8
+    5 : -> x64_m_r9
+    _ : 0
+  ]
+]
+::x64_m_rdi [ 0x48 | -> emit1 | 0x89 | -> emit1 | 0xC7 | -> emit1 ]
+::x64_m_rsi [ 0x48 | -> emit1 | 0x89 | -> emit1 | 0xC6 | -> emit1 ]
+::x64_m_rdx [ 0x48 | -> emit1 | 0x89 | -> emit1 | 0xC2 | -> emit1 ]
+::x64_m_rcx [ 0x48 | -> emit1 | 0x89 | -> emit1 | 0xC1 | -> emit1 ]
+::x64_m_r8  [ 0x49 | -> emit1 | 0x89 | -> emit1 | 0xC0 | -> emit1 ]
+::x64_m_r9  [ 0x49 | -> emit1 | 0x89 | -> emit1 | 0xC1 | -> emit1 ]
 
 ::compile_syscall [
   # Expect '(' args... ')'
@@ -2949,11 +3025,15 @@
       14 : -> emit_exitsink
       15 : -> compile_syscall
       17 : -> emit_subcall
-      _ : "Error: bad inline token\n" | !$
+      18 : -> inline_nested_br
+      19 : -> inline_nested_lp
+      _ : -> err_bad_inline
     ]
     tok_pos
   ]
 ]
+::inline_nested_br [ br_end_pos | -> push_pstk | -> compile_branch | -> pop_pstk > br_end_pos ]
+::inline_nested_lp [ br_end_pos | -> push_pstk | -> compile_loop   | -> pop_pstk > br_end_pos ]
 
 ::inline_binop [
   t_val > op_val
@@ -3308,8 +3388,9 @@
 ]
 
 ::x64_parse_sub_params [
-  # Parse optional (p0, p1, ...) after ::name on x86-64 and register each param in SYM_TAB
+  # Parse optional (p0, p1, ...) after ::name on x86-64: register in SYM_TAB & spill rdi..r9 into [rbp - off]!
   -> next_tok
+  0 > argc_idx
   1 > tmp
   tmp | @ [ == 1 :
     -> next_tok
@@ -3326,8 +3407,25 @@
   t_len > s_len
   0 > stream_type
   -> get_or_add_sym
+  found_idx | * 32 | + 0x600010 | [8 > e_off
+  argc_idx | ? [
+    0 : -> x64_sp_rdi
+    1 : -> x64_sp_rsi
+    2 : -> x64_sp_rdx
+    3 : -> x64_sp_rcx
+    4 : -> x64_sp_r8
+    5 : -> x64_sp_r9
+    _ : 0
+  ]
+  argc_idx | + 1 > argc_idx
   1 > tmp
 ]
+::x64_sp_rdi [ 0x48 | -> emit1 | 0x89 | -> emit1 | 0xBD | -> emit1 | 0 | - e_off | -> emit4 ]
+::x64_sp_rsi [ 0x48 | -> emit1 | 0x89 | -> emit1 | 0xB5 | -> emit1 | 0 | - e_off | -> emit4 ]
+::x64_sp_rdx [ 0x48 | -> emit1 | 0x89 | -> emit1 | 0x95 | -> emit1 | 0 | - e_off | -> emit4 ]
+::x64_sp_rcx [ 0x48 | -> emit1 | 0x89 | -> emit1 | 0x8D | -> emit1 | 0 | - e_off | -> emit4 ]
+::x64_sp_r8  [ 0x4C | -> emit1 | 0x89 | -> emit1 | 0x85 | -> emit1 | 0 | - e_off | -> emit4 ]
+::x64_sp_r9  [ 0x4C | -> emit1 | 0x89 | -> emit1 | 0x8D | -> emit1 | 0 | - e_off | -> emit4 ]
 
 ::compile_subdef [
   # :: name [(p0, p1, ...)] [ body ]
@@ -3338,12 +3436,6 @@
   s_ptr | ]8 0x69B1C0
   s_len | ]8 0x69B1C8
   -> find_or_add_sub
-  found_idx | -> push_pstk
-  -> peek_tok
-  t_type | ? [ == 23 : -> x64_parse_sub_params | 0 ]
-  -> pop_pstk > found_idx
-  -> next_tok
-  t_type | ? [ != 20 : "Error: expected '[' after ::name\n" | !$ | 0 ]
 
   # jmp over sub body
   0xE9 | -> emit1
@@ -3355,6 +3447,12 @@
   out_ptr | - 0x5400C0 | ]8 e_addr
   e_addr | + 8 > e_addr
   1 | ]8 e_addr
+
+  # Optional (p0, p1, ...) param list -> spills rdi..r9 into [rbp - off] inside sub entry!
+  -> peek_tok
+  t_type | ? [ == 23 : -> x64_parse_sub_params | 0 ]
+  -> next_tok
+  t_type | ? [ != 20 : "Error: expected '[' after ::name\n" | !$ | 0 ]
 
   stream_type | -> push_pstk
   0 > stream_type
@@ -4864,6 +4962,10 @@
   s_ptr | ]8 0x69B1C0
   s_len | ]8 0x69B1C8
   -> find_or_add_sub
+  found_idx | -> push_pstk
+  -> peek_tok
+  t_type | ? [ == 23 : -> a64_call_args | 0 ]
+  -> pop_pstk > found_idx
   -1 > a64_last_int
   # Emit BL placeholder and record fixup kind=5 (ARM64 BL to sub_idx)
   out_ptr > tmp
@@ -4871,6 +4973,27 @@
   found_idx > tmp3
   -> add_fixup
   0xD503201F | -> emit4
+]
+::a64_call_args [
+  # Parse `(a0, a1, ...)` directly into AAPCS64 x0..x7!
+  -> next_tok
+  0 > argc_idx
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> next_tok
+    t_type | ? [
+      24 : 0 > tmp
+      25 : 1 > tmp
+      _  : -> a64_carg_one
+    ]
+    tmp
+  ]
+]
+::a64_carg_one [
+  argc_idx > a64_rd
+  -> a64_load_tok_to_rd
+  argc_idx | + 1 > argc_idx
+  1 > tmp
 ]
 
 ::a64_syscall [
@@ -6214,7 +6337,7 @@
 
 ::axml_add_cstr [
   # Input: p_a = C-string ptr -> records offset at 0x6B7824 + tmp3*4 and emits [len, len, bytes..., 0]
-  pkg_ptr | - 0x6B788C > tmp
+  pkg_ptr | - 0x6B7890 > tmp
   tmp3 | * 4 | + 0x6B7824 > e_addr
   tmp | ]4 e_addr
   tmp3 | + 1 > tmp3
@@ -6235,7 +6358,7 @@
 ]
 
 ::axml_add_str [
-  pkg_ptr | - 0x6B788C > tmp
+  pkg_ptr | - 0x6B7890 > tmp
   tmp3 | * 4 | + 0x6B7824 > e_addr
   tmp | ]4 e_addr
   tmp3 | + 1 > tmp3
@@ -6269,13 +6392,13 @@
   # Full Android PackageParser-compliant binary AXML AndroidManifest.xml at 0x6B7800:
   # StringPool(24 UTF-8 strings) + ResourceMap(8 android: attrs incl. theme=NoActionBar) + Namespace + dynamic package/label
   0x6B7800 > pkg_ptr
-  0x6B788C | -> pkg_zero_to
+  0x6B7890 | -> pkg_zero_to
   0x00080003 | ]4 0x6B7800
   0x001C0001 | ]4 0x6B7808
-  26 | ]4 0x6B7810
+  27 | ]4 0x6B7810
   0x100 | ]4 0x6B7818
-  132 | ]4 0x6B781C
-  0x6B788C > pkg_ptr
+  136 | ]4 0x6B781C
+  0x6B7890 > pkg_ptr
   0 > tmp3
   "theme" > p_a | -> axml_add_str
   "label" > p_a | -> axml_add_str
@@ -6303,14 +6426,17 @@
   "android.intent.category.LAUNCHER" > p_a | -> axml_add_str
   "uses-permission" > p_a | -> axml_add_str
   "android.permission.INTERNET" > p_a | -> axml_add_str
+  "icon" > p_a | -> axml_add_str
   pkg_ptr | + 3 | & -4 | -> pkg_zero_to
   pkg_ptr | - 0x6B7808 | ]4 0x6B780C
-  # RES_XML_RESOURCE_MAP_TYPE (0x0180, 40B): maps 0..7 -> theme, label, name, exported, minSdk, verCode, verName, targetSdk
-  0x0000002800080180 | -> pkg8
+  # RES_XML_RESOURCE_MAP_TYPE (0x0180, 116B = 8 + 27*4): 0..7 + 18 zeros + [26]=0x01010002 (android:icon)!
+  0x0000007400080180 | -> pkg8
   0x0101000101010000 | -> pkg8
   0x0101001001010003 | -> pkg8
   0x0101021B0101020C | -> pkg8
   0x010102700101021C | -> pkg8
+  0 | -> pkg8 | 0 | -> pkg8 | 0 | -> pkg8 | 0 | -> pkg8 | 0 | -> pkg8 | 0 | -> pkg8 | 0 | -> pkg8 | 0 | -> pkg8 | 0 | -> pkg8
+  0x01010002 | -> pkg4
   # RES_XML_START_NAMESPACE (xmlns:android="http://schemas.android.com/apk/res/android")
   0x0000001800100100 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x0000000900000008 | -> pkg8
   # <manifest android:versionCode="1" android:versionName="1.0" package="...">
@@ -6324,10 +6450,11 @@
   9 > p_a | 7 > tmp | 0x10000008 > tmp2 | 35 > tmp3 | -> axml_attr_i
   12 > tmp | -> axml_elem_end
   0x69B1D0 | [8 | ? [ == 1 : -> axml_emit_perm_internet | 0 ]
-  # <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="...">
-  13 > tmp | 2 > tmp2 | -> axml_elem_start
+  # <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="..." android:icon="@0x7F010000">
+  13 > tmp | 3 > tmp2 | -> axml_elem_start
   9 > p_a | 0 > tmp | 0x01000008 > tmp2 | 0x01030224 > tmp3 | -> axml_attr_i
   9 > p_a | 1 > tmp | 20 > tmp3 | -> axml_attr_s
+  9 > p_a | 26 > tmp | 0x01000008 > tmp2 | 0x7F010000 > tmp3 | -> axml_attr_i
   # <activity android:name="com.axil.MainActivity" android:exported="true">
   14 > tmp | 2 > tmp2 | -> axml_elem_start
   9 > p_a | 2 > tmp | 21 > tmp3 | -> axml_attr_s
@@ -6357,6 +6484,48 @@
   24 > tmp | 1 > tmp2 | -> axml_elem_start
   9 > p_a | 2 > tmp | 25 > tmp3 | -> axml_attr_s
   24 > tmp | -> axml_elem_end
+]
+
+::write_android_arsc [
+  # Emits a real, aapt2-valid 584B resources.arsc at 0x6B9900 defining @mipmap/ic_launcher (0x7F010000) -> res/mipmap-xxhdpi/ic_launcher.png!
+  pkg_ptr | -> push_pstk
+  0x6B9900 > pkg_ptr
+  # 1) ResTable_header (12B): type=0x0002, headerSize=12, size=584, packageCount=1
+  0x000C0002 | -> pkg4
+  584 | -> pkg4
+  1 | -> pkg4
+  # 2) Global ResStringPool (68B): 1 UTF-8 string "res/mipmap-xxhdpi/ic_launcher.png"
+  0x001C0001 | -> pkg4
+  68 | -> pkg4
+  1 | -> pkg4 | 0 | -> pkg4 | 0x100 | -> pkg4 | 32 | -> pkg4 | 0 | -> pkg4
+  0 | -> pkg4
+  "res/mipmap-xxhdpi/ic_launcher.png" > p_a | -> pkg_axml_u8
+  # 3) ResTable_package (504B = 288 + 44 + 48 + 20 + 104): id=0x7F, name="com.axil.app" (UTF-16LE, 256B)
+  0x01200200 | -> pkg4
+  504 | -> pkg4
+  0x7F | -> pkg4
+  0x006F0063 | -> pkg4 | 0x002E006D | -> pkg4 | 0x00780061 | -> pkg4 | 0x006C0069 | -> pkg4 | 0x0061002E | -> pkg4 | 0x00700070 | -> pkg4
+  0x6B9A5C | -> pkg_zero_to
+  288 | -> pkg4 | 1 | -> pkg4 | 332 | -> pkg4 | 1 | -> pkg4 | 0 | -> pkg4
+  # 3a) typeStrings ResStringPool (44B): "mipmap"
+  0x001C0001 | -> pkg4 | 44 | -> pkg4 | 1 | -> pkg4 | 0 | -> pkg4 | 0x100 | -> pkg4 | 32 | -> pkg4 | 0 | -> pkg4 | 0 | -> pkg4
+  "mipmap" > p_a | -> pkg_axml_u8
+  0 | -> pkg1 | 0 | -> pkg1 | 0 | -> pkg1
+  # 3b) keyStrings ResStringPool (48B): "ic_launcher"
+  0x001C0001 | -> pkg4 | 48 | -> pkg4 | 1 | -> pkg4 | 0 | -> pkg4 | 0x100 | -> pkg4 | 32 | -> pkg4 | 0 | -> pkg4 | 0 | -> pkg4
+  "ic_launcher" > p_a | -> pkg_axml_u8
+  0 | -> pkg1 | 0 | -> pkg1
+  # 3c) ResTable_typeSpec (20B): id=1 (mipmap), entryCount=1
+  0x00100202 | -> pkg4 | 20 | -> pkg4 | 1 | -> pkg4 | 1 | -> pkg4 | 0 | -> pkg4
+  # 3d) ResTable_type (104B): headerSize=84 (20 + 64B ResTable_config), id=1, entryCount=1, entriesStart=88
+  0x00540201 | -> pkg4 | 104 | -> pkg4 | 1 | -> pkg4 | 1 | -> pkg4 | 88 | -> pkg4
+  64 | -> pkg4
+  0x6B9B34 | -> pkg_zero_to
+  # offsets[0]=0, ResTable_entry(size=8, flags=0, key=0), Res_value(size=8, res0=0, type=TYPE_STRING(3), data=0)
+  0 | -> pkg4
+  0x00000008 | -> pkg4 | 0 | -> pkg4
+  0x03000008 | -> pkg4 | 0 | -> pkg4
+  -> pop_pstk > pkg_ptr
 ]
 
 ::write_android_apk [
@@ -6402,14 +6571,13 @@
   0x69B280 | ]8 0x69B130
   -> write_zip_entry
   0 | ]8 0x69B14C
-  # Entry 3: minimal resources.arsc (12B RES_TABLE_TYPE header) at 0x6B9900
-  0x0000000C000C0002 | ]8 0x6B9900
-  0 | ]4 0x6B9908
+  # Entry 3: real 584B resources.arsc defining @mipmap/ic_launcher (0x7F010000) at 0x6B9900
+  -> write_android_arsc
   "resources.arsc" > p_a
   p_a | + 8 | ]8 0x69B110
   p_a | [8 | ]8 0x69B118
   0x6B9900 | ]8 0x69B120
-  12 | ]8 0x69B128
+  584 | ]8 0x69B128
   0x69B2C0 | ]8 0x69B130
   -> write_zip_entry
   # Entry 4: launcher icon (custom --icon <png> loaded at 0x6C0000, or built-in 67B 1x1 PNG at 0x6B9800)

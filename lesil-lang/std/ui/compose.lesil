@@ -449,3 +449,24 @@ fn ui_dispatch_click(action_id: i64) -> i64 {
         action_id
     }
 }
+
+// Built-in ScrollView / ListView widget descriptor (kind 21)
+fn ui_list_view(bg: i64, item_count: i64, action_base: i64) -> i64 {
+    return ui_push_widget(21, bg, item_count, action_base)
+}
+
+// Trigger native Android haptic click feedback (View.performHapticFeedback(KEYBOARD_TAP = 3))
+fn ui_haptic_click(env: i64, view: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0xE800 > _jv
+        env | [8 > _vt
+        _vt | + 248 | [8 > _f_gcls
+        _vt | + 264 | [8 > _f_gmid
+        _vt | + 504 | [8 > _f_cva
+        302 | $$ (_f_gcls, env, view) > _cls
+        302 | $$ (_f_gmid, env, _cls, "performHapticFeedback", "(I)Z") > _mid
+        3 | ]8 _jv
+        302 | $$ (_f_cva, env, view, _mid, _jv)
+        1
+    }
+}
