@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v5.7.0
+# Native Zero-Python Verification Suite for Axil & Lesil v6.0.0
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
 $Axilc = Join-Path $Repo 'axil-lang\bin\axilc.exe'
@@ -101,7 +101,7 @@ fn main() {
 
     # 7. Native lesilpkg.exe & lesil_lsp.exe
     $pkgVer = (& $Lesilpkg version | Out-String).Trim()
-    if ($pkgVer -notmatch 'lesilpkg 5\.') { throw "Unexpected lesilpkg output: $pkgVer" }
+    if ($pkgVer -notmatch 'lesilpkg [56]\.') { throw "Unexpected lesilpkg output: $pkgVer" }
     Pass "lesilpkg.exe version -> '$pkgVer'"
     $lspOut = (& $LesilLsp | Out-String).Trim()
     if ($lspOut -notmatch 'lesil-lsp') { throw "Unexpected lesil_lsp output: $lspOut" }
@@ -232,6 +232,42 @@ fn main() {
     $stOut = (& $stExe | Out-String).Trim()
     if ($stOut -ne '6000') { throw "42k-token stress expected 6000, got '$stOut'" }
     Pass 'axilc.exe 4 MB .bss / 87k TOK_BUF stress test (~42k tokens) -> 6000'
+
+    # 15. Lesil early return inside multiple if blocks + _ret_v reset on function entry
+    $reSrc = Join-Path $Tmp 'ret_edge.lesil'; $reExe = Join-Path $Tmp 'ret_edge.exe'
+    @'
+fn classify(x: i64) -> i64 {
+    if x < 10 { return 111 }
+    if x < 20 { return 222 }
+    return 999
+}
+fn main() {
+    let a = classify(5)
+    let b = classify(15)
+    let c = classify(50)
+    print(a); print(b); print(c)
+}
+'@ | Set-Content $reSrc -Encoding ASCII
+    Push-Location $Repo; & $Lesilc build $reSrc -o $reExe; Pop-Location
+    if ($LASTEXITCODE -ne 0) { throw 'ret_edge build failed' }
+    $reOut = ((& $reExe | Out-String) -replace '\r\n', ",").Trim(',')
+    if ($reOut -ne '111,222,999') { throw "ret_edge expected 111,222,999, got '$reOut'" }
+    Pass 'Lesil early-return in if + _ret_v reset -> 111,222,999'
+
+    # 16. Dynamic --android-pkg + --label + 2-class Dalvik DEX (MainActivity.onCreate + AxilClick)
+    $custApk = Join-Path $Tmp 'custom_v6.apk'
+    & $Axilc $lintSrc --target android-apk --android-pkg com.demo.calc --label "Lesil Calc" -o $custApk
+    if ($LASTEXITCODE -ne 0) { throw 'dynamic android-apk build failed' }
+    $bt36 = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0"
+    if (Test-Path "$bt36\aapt2.exe") {
+        $cb = (& "$bt36\aapt2.exe" dump badging $custApk | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $cb -notmatch "name='com\.demo\.calc'" -or $cb -notmatch "label='Lesil Calc'") { throw "Dynamic AXML badging failed: $cb" }
+    }
+    if (Test-Path "$bt36\dexdump.exe") {
+        $dd = (& "$bt36\dexdump.exe" -d $dexPath | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $dd -notmatch 'AxilClick' -or $dd -notmatch 'nativeOnCreate' -or $dd -notmatch 'nativeOnClick') { throw "dexdump 2-class verification failed" }
+    }
+    Pass 'Dynamic --android-pkg/--label AXML + 2-class Dalvik DEX (onCreate + AxilClick OnClickListener)'
 
     Write-Host "`nALL $Passed NATIVE ZERO-PYTHON CHECKS PASSED!" -ForegroundColor Cyan
 } finally {

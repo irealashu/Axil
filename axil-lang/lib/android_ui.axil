@@ -123,3 +123,121 @@
   -> jni_delete_local_ref(j_env, jurl)
   -> jni_delete_local_ref(j_env, wv_cls)
 ]
+
+# ---- Multi-arg JNI vararg helpers (2, 3, 4 args) ----
+::ui_new_obj_2(j_env, cls, mid, a1, a2) [
+  j_env | [8 | + JniEnv.NewObject | [8 > _fn
+  302 | $$ (_fn, j_env, cls, mid, a1, a2)
+]
+
+::ui_new_obj_3(j_env, cls, mid, a1, a2, a3) [
+  j_env | [8 | + JniEnv.NewObject | [8 > _fn
+  302 | $$ (_fn, j_env, cls, mid, a1, a2, a3)
+]
+
+::ui_call_void_4(j_env, obj, mid, a1, a2, a3, a4) [
+  j_env | [8 | + JniEnv.CallVoidMethod | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid, a1, a2, a3, a4)
+]
+
+# ---- Create android.widget.Button(activity) with UTF-8 label ----
+::ui_create_button(j_env, activity, text_cstr) [
+  -> jni_find_class(j_env, "android/widget/Button") > cls
+  -> jni_get_method_id(j_env, cls, "<init>", "(Landroid/content/Context;)V") > init_id
+  -> ui_new_obj_1(j_env, cls, init_id, activity) > btn
+  -> jni_new_string_utf(j_env, text_cstr) > jstr
+  -> jni_get_method_id(j_env, cls, "setText", "(Ljava/lang/CharSequence;)V") > set_txt
+  -> ui_call_void_1(j_env, btn, set_txt, jstr)
+  -> jni_delete_local_ref(j_env, jstr)
+  -> jni_delete_local_ref(j_env, cls)
+  btn
+]
+
+# ---- View.setLayoutParams(LinearLayout$LayoutParams(width, height, weight)) ----
+::ui_set_layout_params(j_env, view, width, height, weight_f32_bits) [
+  -> jni_find_class(j_env, "android/widget/LinearLayout$LayoutParams") > lp_cls
+  -> jni_get_method_id(j_env, lp_cls, "<init>", "(IIF)V") > init_id
+  -> ui_new_obj_3(j_env, lp_cls, init_id, width, height, weight_f32_bits) > lp
+  -> jni_get_object_class(j_env, view) > v_cls
+  -> jni_get_method_id(j_env, v_cls, "setLayoutParams", "(Landroid/view/ViewGroup$LayoutParams;)V") > set_lp
+  -> ui_call_void_1(j_env, view, set_lp, lp)
+  -> jni_delete_local_ref(j_env, v_cls)
+  -> jni_delete_local_ref(j_env, lp)
+  -> jni_delete_local_ref(j_env, lp_cls)
+]
+
+# ---- ViewGroup$MarginLayoutParams.setMargins(l, t, r, b) ----
+::ui_set_margins(j_env, lp, left, top, right, bottom) [
+  -> jni_get_object_class(j_env, lp) > cls
+  -> jni_get_method_id(j_env, cls, "setMargins", "(IIII)V") > mid
+  -> ui_call_void_4(j_env, lp, mid, left, top, right, bottom)
+  -> jni_delete_local_ref(j_env, cls)
+]
+
+# ---- View.setPadding(left, top, right, bottom) ----
+::ui_set_padding(j_env, view, left, top, right, bottom) [
+  -> jni_get_object_class(j_env, view) > cls
+  -> jni_get_method_id(j_env, cls, "setPadding", "(IIII)V") > mid
+  -> ui_call_void_4(j_env, view, mid, left, top, right, bottom)
+  -> jni_delete_local_ref(j_env, cls)
+]
+
+# ---- Material 3 GradientDrawable rounded background (ARGB color + corner radius float32 bits) ----
+::ui_set_rounded_bg(j_env, view, argb_color, radius_f32_bits) [
+  -> jni_find_class(j_env, "android/graphics/drawable/GradientDrawable") > gd_cls
+  -> jni_get_method_id(j_env, gd_cls, "<init>", "()V") > init_id
+  -> ui_new_obj_0(j_env, gd_cls, init_id) > gd
+  -> jni_get_method_id(j_env, gd_cls, "setColor", "(I)V") > set_col
+  -> ui_call_void_1(j_env, gd, set_col, argb_color)
+  -> jni_get_method_id(j_env, gd_cls, "setCornerRadius", "(F)V") > set_rad
+  -> ui_call_void_1(j_env, gd, set_rad, radius_f32_bits)
+  -> jni_get_object_class(j_env, view) > v_cls
+  -> jni_get_method_id(j_env, v_cls, "setBackground", "(Landroid/graphics/drawable/Drawable;)V") > set_bg
+  -> ui_call_void_1(j_env, view, set_bg, gd)
+  -> jni_delete_local_ref(j_env, v_cls)
+  -> jni_delete_local_ref(j_env, gd)
+  -> jni_delete_local_ref(j_env, gd_cls)
+]
+
+# ---- TextView.setTextColor(int argb), setTextSize(float sp), setGravity(int gravity) ----
+::ui_set_text_color(j_env, tv, argb_color) [
+  -> jni_get_object_class(j_env, tv) > cls
+  -> jni_get_method_id(j_env, cls, "setTextColor", "(I)V") > mid
+  -> ui_call_void_1(j_env, tv, mid, argb_color)
+  -> jni_delete_local_ref(j_env, cls)
+]
+
+::ui_set_text_size(j_env, tv, sp_f32_bits) [
+  -> jni_get_object_class(j_env, tv) > cls
+  -> jni_get_method_id(j_env, cls, "setTextSize", "(F)V") > mid
+  -> ui_call_void_1(j_env, tv, mid, sp_f32_bits)
+  -> jni_delete_local_ref(j_env, cls)
+]
+
+::ui_set_gravity(j_env, view, gravity) [
+  -> jni_get_object_class(j_env, view) > cls
+  -> jni_get_method_id(j_env, cls, "setGravity", "(I)V") > mid
+  -> ui_call_void_1(j_env, view, mid, gravity)
+  -> jni_delete_local_ref(j_env, cls)
+]
+
+# ---- Bind DEX-emitted com.axil.AxilClick(MainActivity, int actionId) as View.OnClickListener ----
+::ui_set_on_click_listener(j_env, view, activity, action_id) [
+  -> jni_find_class(j_env, "com/axil/AxilClick") > clk_cls
+  -> jni_get_method_id(j_env, clk_cls, "<init>", "(Lcom/axil/MainActivity;I)V") > init_id
+  -> ui_new_obj_2(j_env, clk_cls, init_id, activity, action_id) > listener
+  -> jni_get_object_class(j_env, view) > v_cls
+  -> jni_get_method_id(j_env, v_cls, "setOnClickListener", "(Landroid/view/View$OnClickListener;)V") > set_clk
+  -> ui_call_void_1(j_env, view, set_clk, listener)
+  -> jni_delete_local_ref(j_env, v_cls)
+  -> jni_delete_local_ref(j_env, listener)
+  -> jni_delete_local_ref(j_env, clk_cls)
+]
+
+# ---- WindowInsets / System-Bar Safe Area (prevents UI overlap behind status/nav bars) ----
+::ui_apply_window_insets(j_env, view) [
+  -> jni_get_object_class(j_env, view) > cls
+  -> jni_get_method_id(j_env, cls, "setFitsSystemWindows", "(Z)V") > mid
+  -> ui_call_void_1(j_env, view, mid, 1)
+  -> jni_delete_local_ref(j_env, cls)
+]

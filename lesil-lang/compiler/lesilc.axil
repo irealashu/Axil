@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v5.7.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v6.0.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -564,9 +564,9 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v5.7.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v6.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
-  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _fn_a1\n0 > _fn_a2\n0 > _fn_a3\n0 > _ret_v\n0 > _if_t\n0 > _if_e\n" > p_a
+  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _fn_a1\n0 > _fn_a2\n0 > _fn_a3\n0 > _ret_v\n0 > _ret_done\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
   "::_lesil_region_alloc [\n  + 7 | & -8 > _ra_sz\n  0x57FFF8 | [8 > _ra_p\n  _ra_p | + _ra_sz | ]8 0x57FFF8\n  _ra_p\n]\n" > p_a
   -> emit_str
@@ -850,6 +850,8 @@
   a_cnt | ? [ > 1 : -> emit_sub_p1 | 0 ]
   a_cnt | ? [ > 2 : -> emit_sub_p2 | 0 ]
   a_cnt | ? [ > 3 : -> emit_sub_p3 | 0 ]
+  "  0 > _ret_v\n  0 > _ret_done\n" > p_a
+  -> emit_str
   -> next_tok
   -> compile_block_stmts
   -> next_tok
@@ -1009,15 +1011,22 @@
   -> peek_tok
   reg_depth | ? [ > 0 : -> chk_ret_escape | 0 ]
   -> compile_expr
-  0x628070 | [8 | ? [ > 0 : -> emit_early_ret_store | 0 ]
+  0x628070 | [8 | ? [ > 0 : -> emit_early_ret_store | -> chk_top_ret_after_early ]
   -> emit_nl
   -> peek_tok
   t_kind | ? [ == 12 : -> next_tok | 0 ]
 ]
 ::emit_early_ret_store [
-  " > _ret_v" > p_a
+  " > _ret_v\n  1 > _ret_done" > p_a
   -> emit_str
   1 | ]8 0x628078
+]
+::chk_top_ret_after_early [
+  0x628078 | [8 | ? [ == 1 : -> emit_guarded_top_ret | 0 ]
+]
+::emit_guarded_top_ret [
+  " > _ret_tmp\n  _ret_done | ? [ == 0 : _ret_tmp > _ret_v | 0 ]" > p_a
+  -> emit_str
 ]
 ::chk_ret_escape [
   -> reg_is_rptr
@@ -1081,7 +1090,7 @@
   t_ptr > p_a
   t_len > tmp2
   -> emit_slice
-  " : 1 > _if_t | 0 ]\n_if_t | ? [ == 1 : 0 > _if_e | 0 ]\n_if_t | @ [ == 1 :\n" > p_a
+  " : 1 > _if_t | 0 ]\n_ret_done | ? [ == 1 : 0 > _if_t | 0 ]\n_if_t | ? [ == 1 : 0 > _if_e | 0 ]\n_ret_done | ? [ == 1 : 0 > _if_e | 0 ]\n_if_t | @ [ == 1 :\n" > p_a
   -> emit_str
   0x628070 | [8 | + 1 | ]8 0x628070
   -> next_tok

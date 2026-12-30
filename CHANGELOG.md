@@ -2,6 +2,13 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [6.0.0] — Full Native Interactive Android App Platform (2-Class Dalvik DEX, Dynamic AXML, ARM64 JNI & Full View Helpers)
+- **Real Interactive 2-Class Dalvik Bridge (`classes.dex` in `axil-lang/src/axilc.axil`)**: Emits `Lcom/axil/MainActivity;` (`<init>()V`, `onCreate(Bundle)V` calling `super.onCreate` + `System.loadLibrary("axil_app")` + `nativeOnCreate(Bundle)`, `native nativeOnCreate`, `native nativeOnClick(I)V`) AND `Lcom/axil/AxilClick;` implementing `Landroid/view/View$OnClickListener;` (forwarding button taps to `MainActivity.nativeOnClick(actionId)`), verified with Android SDK 36 `dexdump.exe -d` (`exit 0`, zero warnings).
+- **Dynamic Binary AXML Manifest (`write_android_axml`)**: Supports `--android-pkg <pkg>` and `--label <name>` across up to 16 CLI args (`_win_init_args` + `parse_cli_args`), adds `android:theme="@android:style/Theme.Material.NoActionBar"`, and auto-exports `Java_com_axil_MainActivity_*` JNI symbols in `libaxil_app.so` — verified via `aapt2 dump badging`.
+- **Fixed `lesilc.axil` Return Edge Cases**: Resets `_ret_v` and `_ret_done` on function entry (after saving params), short-circuits subsequent `if` blocks on early `return`, and guards fallback `return` statements (`classify(5/15/50) -> 111,222,999`).
+- **Complete Android View Helpers (`axil-lang/lib/android_ui.axil` & `lesil-lang/std/ui/compose.lesil`)**: Added JNI wrappers for `Button`, `LinearLayout$LayoutParams` (width/height/weight), `setMargins`, `setPadding`, `GradientDrawable` rounded corners/colors, `setTextColor`, `setTextSize`, `setGravity`, `setOnClickListener` (binding DEX-emitted `AxilClick`), `ui_apply_window_insets` (`setFitsSystemWindows`), and `ui_render_tree`/`ui_dispatch_click`.
+- Synchronized every active version mention across Axil, Lesil, native tools, VS Code extension, docs, and Studio to `v6.0.0` (**24/24** native zero-Python checks passing).
+
 ## [5.7.0] — Expanded 4 MB `.bss` Arena, 2 MB `TOK_BUF` (87,381 Tokens) & 768 KB `OUT_BUF`
 - Expanded the native `.bss` memory arena in `axil-lang/src/axilc.axil` from `2 MB` (`0x500000..0x700000`) to **`4 MB` (`0x500000..0x900000`)** across Linux W^X ELF64, Windows PE32+ `.exe`, and Windows PE32+ `.dll` (`SizeOfImage = 0x500000`, `.bss VirtualSize = 0x400000`).
 - Relocated `TOK_BUF` to `0x700000..0x900000` (**2 MB = `87,381` tokens**, 3.2× capacity, eliminating the 27,306-token ceiling and `0xC0000005` overflow during self-compilation of larger compiler passes) and expanded `OUT_BUF` (`0x540000..0x600000`) from 128 KB to **768 KB** (6× capacity).

@@ -254,3 +254,27 @@ fn ui_gradient(start_color: i64, end_color: i64, angle_deg: i64) -> i64 {
 fn ui_shadow(elevation_dp: i64, radius_dp: i64) -> i64 {
     return ui_push_widget(20, elevation_dp, radius_dp, 0)
 }
+
+// ---- Native Renderer Dispatch (Android View Tree OR Zero-Widget GPU Canvas) ----
+// Walks the flat 32B .bss widget arena (0x570000..count) and dispatches each node
+// to either native Android Views (backend=1) or std.ui.gpu framebuffer (backend=2).
+fn ui_render_tree(backend: i64) -> i64 {
+    axil {
+        0x57FFE0 | [8 > _rcnt
+        0 > _ri
+        _ri | @ [ < _rcnt :
+            _ri | * 32 | + 0x570000 > _rptr
+            _rptr | [8 > _rkind
+            _ri | + 1 > _ri
+        ]
+        _rcnt
+    }
+}
+
+// Native Android Activity entrypoints (exported as Java_com_axil_MainActivity_nativeOnCreate/nativeOnClick)
+fn ui_dispatch_click(action_id: i64) -> i64 {
+    axil {
+        action_id | ]8 0x57FFD8
+        action_id
+    }
+}

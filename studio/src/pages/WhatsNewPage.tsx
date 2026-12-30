@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '6.0.0',
+      title: 'Full Native Interactive Android App Platform (2-Class Dalvik DEX, Dynamic AXML, ARM64 JNI & Full View Helpers)',
+      items: [
+        'Emitted a complete 2-class Dalvik DEX (classes.dex) directly from axil-lang/src/axilc.axil: MainActivity.onCreate(Bundle) loads libaxil_app.so and invokes nativeOnCreate, while AxilClick implements android.view.View$OnClickListener to forward button taps to nativeOnClick(actionId) — verified with Android SDK 36 dexdump -d (exit 0).',
+        'Added dynamic --android-pkg and --label support across 16 CLI args, Material NoActionBar theme (Theme.Material.NoActionBar), and automatic Java_com_axil_MainActivity_* ARM64 JNI symbol exports — verified with aapt2 dump badging.',
+        'Fixed lesilc.axil early-return inside multiple if blocks + _ret_v/_ret_done function-entry reset, and expanded axil-lang/lib/android_ui.axil with Button, LayoutParams, margins/padding, GradientDrawable rounded backgrounds, text color/size/gravity, setOnClickListener, and WindowInsets helpers (24/24 native checks passing).'
+      ]
+    },
+    {
       version: '5.7.0',
       title: 'Expanded 4 MB .bss Arena, 2 MB TOK_BUF (87,381 Tokens) & 768 KB OUT_BUF',
       items: [

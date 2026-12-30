@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v5.7.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v6.0.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -1225,13 +1225,13 @@
   0x89 | -> emit1
   0xA5 | -> emit1
   -32 | -> emit4
-  # Zero 0x69FE00[0..7] (8 qwords): mov edi, 0x69FE00; xor eax, eax; mov ecx, 8; rep stosq
+  # Zero 0x69FE00[0..15] (16 qwords): mov edi, 0x69FE00; xor eax, eax; mov ecx, 16; rep stosq
   0xBF | -> emit1
   0x69FE00 | -> emit4
   0x31 | -> emit1
   0xC0 | -> emit1
   0xB9 | -> emit1
-  8 | -> emit4
+  16 | -> emit4
   0xF3 | -> emit1
   0x48 | -> emit1
   0xAB | -> emit1
@@ -1252,12 +1252,12 @@
   0x69FE00 | -> emit4
   0x31 | -> emit1
   0xC9 | -> emit1
-  # _arg_loop: cmp rcx, 8; jge _arg_done
+  # _arg_loop: cmp rcx, 16; jge _arg_done
   out_ptr > tmp3
   0x48 | -> emit1
   0x83 | -> emit1
   0xF9 | -> emit1
-  8 | -> emit1
+  16 | -> emit1
   0x0F | -> emit1
   0x8D | -> emit1
   out_ptr | -> push_pstk
@@ -5218,7 +5218,7 @@
   -> init_argv_slots
   1 > k
   k | @ [ < argc :
-    k | ? [ < 8 : -> parse_one_cli_arg | argc > k ]
+    k | ? [ < 16 : -> parse_one_cli_arg | argc > k ]
   ]
 ]
 
@@ -5246,12 +5246,18 @@
 ]
 
 ::parse_flag_long [
-  # --target (t=116) or --android-pkg (a=97)
+  # --target (t=116), --android-pkg (a=97), --label (l=108)
   p_a | + 2 | [1 | ? [
     116 : -> parse_flag_target
     97 : -> parse_flag_apkg
+    108 : -> parse_flag_label
     _ : k | + 1 > k
   ]
+]
+
+::parse_flag_label [
+  k | + 1 | * 8 | + 0x69FE00 | [8 | ]8 0x69B150
+  k | + 2 > k
 ]
 
 ::parse_flag_apkg [
@@ -5703,85 +5709,189 @@
 
 ::pkg_axml_u8 [ p_a | [8 | -> pkg1 | -> pkg_dex_str ]
 
+::dex_add_str [
+  pkg_ptr | - 0x6B8000 > tmp
+  tmp3 | * 4 | + 0x6B8070 > e_addr
+  tmp | ]4 e_addr
+  tmp3 | + 1 > tmp3
+  -> pkg_dex_str
+]
+
+::dex_uleb [
+  # Input: tmp = unsigned value (0..16M) -> emits ULEB128 at pkg_ptr
+  1 > k
+  k | @ [ == 1 :
+    tmp | & 0x7F > tmp2
+    tmp | >> 7 | & 0x1FFFFFF > tmp
+    tmp | ? [ > 0 : -> dex_uleb_more | -> dex_uleb_done ]
+    k
+  ]
+]
+::dex_uleb_more [ tmp2 | || 0x80 | -> pkg1 ]
+::dex_uleb_done [ tmp2 | -> pkg1 | 0 > k ]
+
+::dex_map_item [
+  # Input: tmp = type_u16, tmp2 = size_u32, tmp3 = off_u32
+  tmp | -> pkg4 | tmp2 | -> pkg4 | tmp3 | -> pkg4
+]
+
 ::write_android_dex [
-  # Pure-Axil Dalvik Executable (classes.dex, dex\n035\0) at 0x6B8000 (512B: 8 strings, 5 types, 1 proto, 2 methods, 1 class_def + <init>()V, Adler-32)
+  # Pure-Axil 2-Class Dalvik Executable (classes.dex, dex\n035\0) at 0x6B8000:
+  #   Class 0: Lcom/axil/MainActivity; extends Activity
+  #     - <init>()V -> super.<init>()V
+  #     - onCreate(Bundle)V -> super.onCreate(b); System.loadLibrary("axil_app"); nativeOnCreate(b);
+  #     - native nativeOnCreate(Bundle)V
+  #     - native nativeOnClick(I)V
+  #   Class 1: Lcom/axil/AxilClick; implements View$OnClickListener
+  #     - fields: a (MainActivity), id (I)
+  #     - <init>(MainActivity, I)V -> super.<init>(); this.a=act; this.id=id;
+  #     - onClick(View)V -> this.a.nativeOnClick(this.id);
   0x6B8000 > pkg_ptr
-  0x6B8200 | -> pkg_zero_to
+  0x6B81E0 | -> pkg_zero_to
   0x003533300A786564 | ]8 0x6B8000
-  0x0000007000000200 | ]8 0x6B8020
+  112 | ]4 0x6B8024
   0x12345678 | ]4 0x6B8028
-  388 | ]4 0x6B8034
-  0x0000007000000008 | ]8 0x6B8038
-  0x0000009000000005 | ]8 0x6B8040
-  0x000000A400000001 | ]8 0x6B8048
-  0x000000B000000002 | ]8 0x6B8058
-  0x000000C000000001 | ]8 0x6B8060
-  0x000000E000000120 | ]8 0x6B8068
-  # +112: string_ids[8], +144: type_ids[5], +164: proto_ids[1], +176: method_ids[2], +192: class_defs[1]
-  0x000000E8000000E0 | ]8 0x6B8070
-  0x0000011500000100 | ]8 0x6B8078
-  0x000001420000012E | ]8 0x6B8080
-  0x0000015200000145 | ]8 0x6B8088
-  0x0000000200000001 | ]8 0x6B8090
-  0x0000000400000003 | ]8 0x6B8098
-  0x0000000500000005 | ]8 0x6B80A0
-  4 | ]4 0x6B80A8
-  2 | ]4 0x6B80B8
-  0x0000000100000002 | ]8 0x6B80C0
-  0xFFFFFFFF | ]4 0x6B80D0
-  # class_defs[0].class_data_off = 376 (0x178)
-  376 | ]4 0x6B80D8
-  # +224 (0xE0): string_data[8]
-  0x6B80E0 > pkg_ptr
-  "<init>" > p_a | -> pkg_dex_str
-  "Landroid/app/Activity;" > p_a | -> pkg_dex_str
-  "Landroid/os/Bundle;" > p_a | -> pkg_dex_str
-  "Lcom/axil/MainActivity;" > p_a | -> pkg_dex_str
-  "Ljava/lang/System;" > p_a | -> pkg_dex_str
-  "V" > p_a | -> pkg_dex_str
-  "loadLibrary" > p_a | -> pkg_dex_str
-  "onCreate" > p_a | -> pkg_dex_str
-  # +352 (0x160): code_item for MainActivity.<init>()V (24B): invoke-direct {v0}, Activity.<init>()V; return-void
-  0x00010001 | ]4 0x6B8160
-  0x00000001 | ]4 0x6B8164
-  0 | ]4 0x6B8168
-  4 | ]4 0x6B816C
-  0x00001070 | ]4 0x6B8170
-  0x000E0000 | ]4 0x6B8174
-  # +376 (0x178): class_data_item (10B + 2B pad -> +388): 1 direct method = method_ids[1], access=0x10001, code_off=352
-  0x6B8178 > pkg_ptr
-  0 | -> pkg1
-  0 | -> pkg1
-  1 | -> pkg1
-  0 | -> pkg1
-  1 | -> pkg1
-  0x81 | -> pkg1
-  0x80 | -> pkg1
-  0x04 | -> pkg1
-  0xE0 | -> pkg1
-  0x02 | -> pkg1
-  # +388 (0x184): map_list (10 items = 124B -> 512B total)
-  10 | ]4 0x6B8184
-  1 | ]4 0x6B818C
-  0x0000000800000001 | ]8 0x6B8194
-  112 | ]4 0x6B819C
-  0x0000000500000002 | ]8 0x6B81A0
-  144 | ]4 0x6B81A8
-  0x0000000100000003 | ]8 0x6B81AC
-  164 | ]4 0x6B81B4
-  0x0000000200000005 | ]8 0x6B81B8
-  176 | ]4 0x6B81C0
-  0x0000000100000006 | ]8 0x6B81C4
-  192 | ]4 0x6B81CC
-  0x0000000800002002 | ]8 0x6B81D0
-  224 | ]4 0x6B81D8
-  0x0000000100002001 | ]8 0x6B81DC
-  352 | ]4 0x6B81E4
-  0x0000000100002000 | ]8 0x6B81E8
-  376 | ]4 0x6B81F0
-  0x0000000100001000 | ]8 0x6B81F4
-  388 | ]4 0x6B81FC
-  512 > tmp3 | -> dex_adler32 | tmp | ]4 0x6B8008 | 512 | ]8 0x69B100
+  # Header table counts & fixed offsets:
+  # string_ids=23@112, type_ids=11@204, proto_ids=6@248, field_ids=2@320, method_ids=10@336, class_defs=2@416, data@480
+  0x0000007000000017 | ]8 0x6B8038
+  0x000000CC0000000B | ]8 0x6B8040
+  0x000000F800000006 | ]8 0x6B8048
+  0x0000014000000002 | ]8 0x6B8050
+  0x000001500000000A | ]8 0x6B8058
+  0x000001A000000002 | ]8 0x6B8060
+  480 | ]4 0x6B806C
+  # +204 (0xCC): type_ids[11] -> string indices 1..11
+  0x0000000200000001 | ]8 0x6B80CC
+  0x0000000400000003 | ]8 0x6B80D4
+  0x0000000600000005 | ]8 0x6B80DC
+  0x0000000800000007 | ]8 0x6B80E4
+  0x0000000A00000009 | ]8 0x6B80EC
+  11 | ]4 0x6B80F4
+  # +248 (0xF8): proto_ids[6] (shorty, ret=10, params_off patched below)
+  0x0000000A0000000B | ]8 0x6B80F8
+  0x0000000A0000000C | ]8 0x6B8104
+  0x0000000A0000000D | ]8 0x6B8110
+  0x0000000A0000000D | ]8 0x6B811C
+  0x0000000A0000000E | ]8 0x6B8128
+  0x0000000A0000000D | ]8 0x6B8134
+  # +320 (0x140): field_ids[2] -> (cls=5, type=6, name=15 "a"), (cls=5, type=0, name=17 "id")
+  0x0000000F00060005 | ]8 0x6B8140
+  0x0000001100000005 | ]8 0x6B8148
+  # +336 (0x150): method_ids[10] -> (cls_u16, proto_u16, name_u32)
+  0x0000000000000001 | ]8 0x6B8150
+  0x0000001600020001 | ]8 0x6B8158
+  0x0000000000040005 | ]8 0x6B8160
+  0x0000001500030005 | ]8 0x6B8168
+  0x0000000000000006 | ]8 0x6B8170
+  0x0000001300010006 | ]8 0x6B8178
+  0x0000001400020006 | ]8 0x6B8180
+  0x0000001600020006 | ]8 0x6B8188
+  0x0000000000000007 | ]8 0x6B8190
+  0x0000001200050009 | ]8 0x6B8198
+  # +416 (0x1A0): class_defs[2] -> MainActivity(cls=6, super=1), AxilClick(cls=5, super=7)
+  0x0000000100000006 | ]8 0x6B81A0
+  1 | ]4 0x6B81A8
+  0xFFFFFFFF | ]4 0x6B81B0
+  0x0000000100000005 | ]8 0x6B81C0
+  7 | ]4 0x6B81C8
+  0xFFFFFFFF | ]4 0x6B81D0
+  # ---- DATA SECTION starting at +480 (0x1E0) ----
+  0x6B81E0 > pkg_ptr
+  # 1) type_list (6 items, 4B-aligned): 5 proto param lists + 1 AxilClick interfaces list
+  pkg_ptr | - 0x6B8000 | ]8 0x69B160
+  pkg_ptr | - 0x6B8000 | ]4 0x6B810C | 1 | -> pkg4 | 0 | -> pkg2 | 0 | -> pkg2
+  pkg_ptr | - 0x6B8000 | ]4 0x6B8118 | 1 | -> pkg4 | 2 | -> pkg2 | 0 | -> pkg2
+  pkg_ptr | - 0x6B8000 | ]4 0x6B8124 | 1 | -> pkg4 | 4 | -> pkg2 | 0 | -> pkg2
+  pkg_ptr | - 0x6B8000 | ]4 0x6B8130 | 2 | -> pkg4 | 6 | -> pkg2 | 0 | -> pkg2
+  pkg_ptr | - 0x6B8000 | ]4 0x6B813C | 1 | -> pkg4 | 8 | -> pkg2 | 0 | -> pkg2
+  pkg_ptr | - 0x6B8000 | ]4 0x6B81CC | 1 | -> pkg4 | 3 | -> pkg2 | 0 | -> pkg2
+  # 2) string_data (23 strictly sorted UTF-8 MUTF-8 strings)
+  pkg_ptr | - 0x6B8000 | ]8 0x69B168
+  0 > tmp3
+  "<init>" > p_a | -> dex_add_str
+  "I" > p_a | -> dex_add_str
+  "Landroid/app/Activity;" > p_a | -> dex_add_str
+  "Landroid/os/Bundle;" > p_a | -> dex_add_str
+  "Landroid/view/View$OnClickListener;" > p_a | -> dex_add_str
+  "Landroid/view/View;" > p_a | -> dex_add_str
+  "Lcom/axil/AxilClick;" > p_a | -> dex_add_str
+  "Lcom/axil/MainActivity;" > p_a | -> dex_add_str
+  "Ljava/lang/Object;" > p_a | -> dex_add_str
+  "Ljava/lang/String;" > p_a | -> dex_add_str
+  "Ljava/lang/System;" > p_a | -> dex_add_str
+  "V" > p_a | -> dex_add_str
+  "VI" > p_a | -> dex_add_str
+  "VL" > p_a | -> dex_add_str
+  "VLI" > p_a | -> dex_add_str
+  "a" > p_a | -> dex_add_str
+  "axil_app" > p_a | -> dex_add_str
+  "id" > p_a | -> dex_add_str
+  "loadLibrary" > p_a | -> dex_add_str
+  "nativeOnClick" > p_a | -> dex_add_str
+  "nativeOnCreate" > p_a | -> dex_add_str
+  "onClick" > p_a | -> dex_add_str
+  "onCreate" > p_a | -> dex_add_str
+  # 3) code_item (4 methods, 4B-aligned)
+  pkg_ptr | + 3 | & -4 | -> pkg_zero_to
+  pkg_ptr | - 0x6B8000 | ]8 0x69B170
+  # code0: MainActivity.<init>()V (regs=1, ins=1, outs=1, insns=4)
+  pkg_ptr | - 0x6B8000 | ]8 0x69B178
+  0x00010001 | -> pkg4 | 0x00000001 | -> pkg4 | 0 | -> pkg4 | 4 | -> pkg4
+  0x00001070 | -> pkg4 | 0x000E0000 | -> pkg4
+  # code1: MainActivity.onCreate(Bundle)V (regs=3, ins=2, outs=2, insns=12)
+  #   invoke-super {v1,v2}, m[1]; const-string v0, s[16]; invoke-static {v0}, m[9]; invoke-virtual {v1,v2}, m[6]; return-void
+  pkg_ptr | - 0x6B8000 | ]8 0x69B180
+  0x00020003 | -> pkg4 | 0x00000002 | -> pkg4 | 0 | -> pkg4 | 12 | -> pkg4
+  0x0001206F | -> pkg4 | 0x001A0021 | -> pkg4 | 0x10710010 | -> pkg4 | 0x00000009 | -> pkg4 | 0x0006206E | -> pkg4 | 0x000E0021 | -> pkg4
+  # code2: AxilClick.<init>(MainActivity, I)V (regs=3, ins=3, outs=1, insns=8)
+  #   invoke-direct {v0}, m[8]; iput-object v1, v0, f[0]; iput v2, v0, f[1]; return-void
+  pkg_ptr | - 0x6B8000 | ]8 0x69B188
+  0x00030003 | -> pkg4 | 0x00000001 | -> pkg4 | 0 | -> pkg4 | 8 | -> pkg4
+  0x00081070 | -> pkg4 | 0x015B0000 | -> pkg4 | 0x02590000 | -> pkg4 | 0x000E0001 | -> pkg4
+  # code3: AxilClick.onClick(View)V (regs=4, ins=2, outs=2, insns=8)
+  #   iget-object v0, v2, f[0]; iget v1, v2, f[1]; invoke-virtual {v0,v1}, m[5]; return-void
+  pkg_ptr | - 0x6B8000 | ]8 0x69B190
+  0x00020004 | -> pkg4 | 0x00000002 | -> pkg4 | 0 | -> pkg4 | 8 | -> pkg4
+  0x00002054 | -> pkg4 | 0x00012152 | -> pkg4 | 0x0005206E | -> pkg4 | 0x000E0010 | -> pkg4
+  # 4) class_data_item (2 classes)
+  pkg_ptr | - 0x6B8000 | ]8 0x69B198
+  # class_data[0]: MainActivity (0 static, 0 inst, 1 direct [m4], 3 virtual [m5, m6, m7])
+  pkg_ptr | - 0x6B8000 | ]4 0x6B81B8
+  0 | -> pkg1 | 0 | -> pkg1 | 1 | -> pkg1 | 3 | -> pkg1
+  4 > tmp | -> dex_uleb | 0x10001 > tmp | -> dex_uleb | 0x69B178 | [8 > tmp | -> dex_uleb
+  5 > tmp | -> dex_uleb | 0x101 > tmp | -> dex_uleb | 0 | -> pkg1
+  1 > tmp | -> dex_uleb | 0x101 > tmp | -> dex_uleb | 0 | -> pkg1
+  1 > tmp | -> dex_uleb | 1 > tmp | -> dex_uleb | 0x69B180 | [8 > tmp | -> dex_uleb
+  # class_data[1]: AxilClick (0 static, 2 inst [f0, f1], 1 direct [m2], 1 virtual [m3])
+  pkg_ptr | - 0x6B8000 | ]4 0x6B81D8
+  0 | -> pkg1 | 2 | -> pkg1 | 1 | -> pkg1 | 1 | -> pkg1
+  0 | -> pkg1 | 1 | -> pkg1 | 1 | -> pkg1 | 1 | -> pkg1
+  2 > tmp | -> dex_uleb | 0x10001 > tmp | -> dex_uleb | 0x69B188 | [8 > tmp | -> dex_uleb
+  3 > tmp | -> dex_uleb | 1 > tmp | -> dex_uleb | 0x69B190 | [8 > tmp | -> dex_uleb
+  # 5) map_list (4B-aligned, 12 items in ascending offset order)
+  pkg_ptr | + 3 | & -4 | -> pkg_zero_to
+  pkg_ptr | - 0x6B8000 | ]4 0x6B8034
+  pkg_ptr | - 0x6B8000 | ]8 0x69B1A0
+  12 | -> pkg4
+  0x0000 > tmp | 1 > tmp2 | 0 > tmp3 | -> dex_map_item
+  0x0001 > tmp | 23 > tmp2 | 112 > tmp3 | -> dex_map_item
+  0x0002 > tmp | 11 > tmp2 | 204 > tmp3 | -> dex_map_item
+  0x0003 > tmp | 6 > tmp2 | 248 > tmp3 | -> dex_map_item
+  0x0004 > tmp | 2 > tmp2 | 320 > tmp3 | -> dex_map_item
+  0x0005 > tmp | 10 > tmp2 | 336 > tmp3 | -> dex_map_item
+  0x0006 > tmp | 2 > tmp2 | 416 > tmp3 | -> dex_map_item
+  0x1001 > tmp | 6 > tmp2 | 0x69B160 | [8 > tmp3 | -> dex_map_item
+  0x2002 > tmp | 23 > tmp2 | 0x69B168 | [8 > tmp3 | -> dex_map_item
+  0x2001 > tmp | 4 > tmp2 | 0x69B170 | [8 > tmp3 | -> dex_map_item
+  0x2000 > tmp | 2 > tmp2 | 0x69B198 | [8 > tmp3 | -> dex_map_item
+  0x1000 > tmp | 1 > tmp2 | 0x69B1A0 | [8 > tmp3 | -> dex_map_item
+  # Patch file_size, data_size, Adler-32 checksum, and save length to 0x69B100
+  pkg_ptr | - 0x6B8000 > tmp3
+  tmp3 | ]4 0x6B8020
+  tmp3 | - 480 | ]4 0x6B8068
+  tmp3 | ]8 0x69B100
+  -> dex_adler32
+  tmp | ]4 0x6B8008
 ]
 
 ::zip_crc32 [
@@ -5876,8 +5986,30 @@
   ]
 ]
 
+::axml_add_cstr [
+  # Input: p_a = C-string ptr -> records offset at 0x6B7824 + tmp3*4 and emits [len, len, bytes..., 0]
+  pkg_ptr | - 0x6B7884 > tmp
+  tmp3 | * 4 | + 0x6B7824 > e_addr
+  tmp | ]4 e_addr
+  tmp3 | + 1 > tmp3
+  0 > tmp2
+  1 > k
+  k | @ [ == 1 :
+    p_a | + tmp2 | [1 | ? [ == 0 : 0 > k | tmp2 | + 1 > tmp2 ]
+    k
+  ]
+  tmp2 | -> pkg1
+  tmp2 | -> pkg1
+  0 > k
+  k | @ [ < tmp2 :
+    p_a | + k | [1 | -> pkg1
+    k | + 1 > k
+  ]
+  0 | -> pkg1
+]
+
 ::axml_add_str [
-  pkg_ptr | - 0x6B7880 > tmp
+  pkg_ptr | - 0x6B7884 > tmp
   tmp3 | * 4 | + 0x6B7824 > e_addr
   tmp | ]4 e_addr
   tmp3 | + 1 > tmp3
@@ -5900,25 +6032,33 @@
   p_a | -> pkg4 | tmp | -> pkg4 | -1 | -> pkg4 | tmp2 | -> pkg4 | tmp3 | -> pkg4
 ]
 
+::axml_pkg_custom [ android_pkg > p_a | -> axml_add_cstr ]
+::axml_pkg_def    [ "com.axil.app" > p_a | -> axml_add_str ]
+::axml_emit_pkg_str [ android_pkg | ? [ != 0 : -> axml_pkg_custom | -> axml_pkg_def ] ]
+::axml_lbl_custom [ 0x69B150 | [8 > p_a | -> axml_add_cstr ]
+::axml_lbl_def    [ "Axil App" > p_a | -> axml_add_str ]
+::axml_emit_lbl_str [ 0x69B150 | [8 | ? [ != 0 : -> axml_lbl_custom | -> axml_lbl_def ] ]
+
 ::write_android_axml [
   # Full Android PackageParser-compliant binary AXML AndroidManifest.xml at 0x6B7800:
-  # StringPool(23 UTF-8 strings) + ResourceMap(7 android: attrs) + Namespace + <manifest> + <uses-sdk> + <application> + <activity exported=true> + <intent-filter MAIN/LAUNCHER>
+  # StringPool(24 UTF-8 strings) + ResourceMap(8 android: attrs incl. theme=NoActionBar) + Namespace + dynamic package/label
   0x6B7800 > pkg_ptr
-  0x6B7880 | -> pkg_zero_to
+  0x6B7884 | -> pkg_zero_to
   0x00080003 | ]4 0x6B7800
   0x001C0001 | ]4 0x6B7808
-  23 | ]4 0x6B7810
+  24 | ]4 0x6B7810
   0x100 | ]4 0x6B7818
-  120 | ]4 0x6B781C
-  0x6B7880 > pkg_ptr
+  124 | ]4 0x6B781C
+  0x6B7884 > pkg_ptr
   0 > tmp3
-  "versionCode" > p_a | -> axml_add_str
-  "versionName" > p_a | -> axml_add_str
-  "minSdkVersion" > p_a | -> axml_add_str
-  "targetSdkVersion" > p_a | -> axml_add_str
+  "theme" > p_a | -> axml_add_str
+  "label" > p_a | -> axml_add_str
   "name" > p_a | -> axml_add_str
   "exported" > p_a | -> axml_add_str
-  "label" > p_a | -> axml_add_str
+  "minSdkVersion" > p_a | -> axml_add_str
+  "versionCode" > p_a | -> axml_add_str
+  "versionName" > p_a | -> axml_add_str
+  "targetSdkVersion" > p_a | -> axml_add_str
   "android" > p_a | -> axml_add_str
   "http://schemas.android.com/apk/res/android" > p_a | -> axml_add_str
   "package" > p_a | -> axml_add_str
@@ -5929,60 +6069,69 @@
   "intent-filter" > p_a | -> axml_add_str
   "action" > p_a | -> axml_add_str
   "category" > p_a | -> axml_add_str
-  "com.axil.app" > p_a | -> axml_add_str
+  -> axml_emit_pkg_str
   "1.0" > p_a | -> axml_add_str
-  "Axil App" > p_a | -> axml_add_str
+  -> axml_emit_lbl_str
   "com.axil.MainActivity" > p_a | -> axml_add_str
   "android.intent.action.MAIN" > p_a | -> axml_add_str
   "android.intent.category.LAUNCHER" > p_a | -> axml_add_str
   pkg_ptr | + 3 | & -4 | -> pkg_zero_to
   pkg_ptr | - 0x6B7808 | ]4 0x6B780C
-  # RES_XML_RESOURCE_MAP_TYPE (0x0180, 36B): maps string indices 0..6 to android framework attr IDs
-  0x0000002400080180 | -> pkg8
-  0x0101021C0101021B | -> pkg8
-  0x010102700101020C | -> pkg8
+  # RES_XML_RESOURCE_MAP_TYPE (0x0180, 40B): maps 0..7 -> theme, label, name, exported, minSdk, verCode, verName, targetSdk
+  0x0000002800080180 | -> pkg8
+  0x0101000101010000 | -> pkg8
   0x0101001001010003 | -> pkg8
-  0x01010001 | -> pkg4
+  0x0101021B0101020C | -> pkg8
+  0x010102700101021C | -> pkg8
   # RES_XML_START_NAMESPACE (xmlns:android="http://schemas.android.com/apk/res/android")
-  0x0000001800100100 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x0000000800000007 | -> pkg8
-  # <manifest android:versionCode="1" android:versionName="1.0" package="com.axil.app">
-  10 > tmp | 3 > tmp2 | -> axml_elem_start
-  8 > p_a | 0 > tmp | 0x10000008 > tmp2 | 1 > tmp3 | -> axml_attr_i
-  8 > p_a | 1 > tmp | 18 > tmp3 | -> axml_attr_s
-  -1 > p_a | 9 > tmp | 17 > tmp3 | -> axml_attr_s
+  0x0000001800100100 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x0000000900000008 | -> pkg8
+  # <manifest android:versionCode="1" android:versionName="1.0" package="...">
+  11 > tmp | 3 > tmp2 | -> axml_elem_start
+  9 > p_a | 5 > tmp | 0x10000008 > tmp2 | 1 > tmp3 | -> axml_attr_i
+  9 > p_a | 6 > tmp | 19 > tmp3 | -> axml_attr_s
+  -1 > p_a | 10 > tmp | 18 > tmp3 | -> axml_attr_s
   # <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
-  11 > tmp | 2 > tmp2 | -> axml_elem_start
-  8 > p_a | 2 > tmp | 0x10000008 > tmp2 | 24 > tmp3 | -> axml_attr_i
-  8 > p_a | 3 > tmp | 0x10000008 > tmp2 | 35 > tmp3 | -> axml_attr_i
-  11 > tmp | -> axml_elem_end
-  # <application android:label="Axil App">
-  12 > tmp | 1 > tmp2 | -> axml_elem_start
-  8 > p_a | 6 > tmp | 19 > tmp3 | -> axml_attr_s
-  # <activity android:name="com.axil.MainActivity" android:exported="true">
+  12 > tmp | 2 > tmp2 | -> axml_elem_start
+  9 > p_a | 4 > tmp | 0x10000008 > tmp2 | 24 > tmp3 | -> axml_attr_i
+  9 > p_a | 7 > tmp | 0x10000008 > tmp2 | 35 > tmp3 | -> axml_attr_i
+  12 > tmp | -> axml_elem_end
+  # <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="...">
   13 > tmp | 2 > tmp2 | -> axml_elem_start
-  8 > p_a | 4 > tmp | 20 > tmp3 | -> axml_attr_s
-  8 > p_a | 5 > tmp | 0x12000008 > tmp2 | -1 > tmp3 | -> axml_attr_i
+  9 > p_a | 0 > tmp | 0x01000008 > tmp2 | 0x01030224 > tmp3 | -> axml_attr_i
+  9 > p_a | 1 > tmp | 20 > tmp3 | -> axml_attr_s
+  # <activity android:name="com.axil.MainActivity" android:exported="true">
+  14 > tmp | 2 > tmp2 | -> axml_elem_start
+  9 > p_a | 2 > tmp | 21 > tmp3 | -> axml_attr_s
+  9 > p_a | 3 > tmp | 0x12000008 > tmp2 | -1 > tmp3 | -> axml_attr_i
   # <intent-filter><action MAIN/><category LAUNCHER/></intent-filter>
-  14 > tmp | 0 > tmp2 | -> axml_elem_start
-  15 > tmp | 1 > tmp2 | -> axml_elem_start | 8 > p_a | 4 > tmp | 21 > tmp3 | -> axml_attr_s | 15 > tmp | -> axml_elem_end
-  16 > tmp | 1 > tmp2 | -> axml_elem_start | 8 > p_a | 4 > tmp | 22 > tmp3 | -> axml_attr_s | 16 > tmp | -> axml_elem_end
+  15 > tmp | 0 > tmp2 | -> axml_elem_start
+  16 > tmp | 1 > tmp2 | -> axml_elem_start | 9 > p_a | 2 > tmp | 22 > tmp3 | -> axml_attr_s | 16 > tmp | -> axml_elem_end
+  17 > tmp | 1 > tmp2 | -> axml_elem_start | 9 > p_a | 2 > tmp | 23 > tmp3 | -> axml_attr_s | 17 > tmp | -> axml_elem_end
+  15 > tmp | -> axml_elem_end
   14 > tmp | -> axml_elem_end
   13 > tmp | -> axml_elem_end
-  12 > tmp | -> axml_elem_end
-  10 > tmp | -> axml_elem_end
+  11 > tmp | -> axml_elem_end
   # RES_XML_END_NAMESPACE
-  0x0000001800100101 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x0000000800000007 | -> pkg8
+  0x0000001800100101 | -> pkg8 | 0xFFFFFFFF00000001 | -> pkg8 | 0x0000000900000008 | -> pkg8
   pkg_ptr | - 0x6B7800 > tmp
   tmp | ]4 0x6B7804
   tmp | ]8 0x69B148
 ]
 
+::apk_default_jni_pkg [
+  "com.axil.MainActivity" > p_a
+  p_a | + 8 > android_pkg
+]
+
 ::write_android_apk [
   # Pure-Axil Android APK packer (zero Python, zero Java, zero Gradle!):
+  android_pkg | ]8 0x69B158
+  android_pkg | ? [ == 0 : -> apk_default_jni_pkg | 0 ]
   # 1) Build ARM64 16KB-aligned .so at 0x6A0000 (len saved to 0x69B108)
   -> write_android_so
   pkg_len | ]8 0x69B108
-  # 2) Build Dalvik classes.dex at 0x6B8000 (len=452 at 0x69B100)
+  0x69B158 | [8 > android_pkg
+  # 2) Build 2-class Dalvik classes.dex (MainActivity.onCreate + AxilClick OnClickListener) at 0x6B8000
   -> write_android_dex
   # 3) Build complete PackageParser-valid binary AndroidManifest.xml at 0x6B7800 (len at 0x69B148)
   -> write_android_axml
