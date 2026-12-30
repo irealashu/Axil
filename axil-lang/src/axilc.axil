@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v10.3.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v10.4.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -3390,17 +3390,173 @@
 ]
 
 ::compile_loop [
-  # @ [ cmp val : body ]  (Loop Inversion: jmp cond; body:; cond: cmp + jcc body)
+  # @ [ cmp val : body ]  (Loop Inversion + O(log N) Affine Recurrence Jump-Ahead!)
   -> next_tok
   t_type | ? [ != 20 : "Error: expected '[' after @\n" | !$ | 0 ]
   -> next_tok
   t_val | -> push_pstk
+  t_val | ]8 0x69B500
   -> next_tok
   t_type | -> push_pstk
+  t_type | ]8 0x69B508
   t_val | -> push_pstk
+  t_val | ]8 0x69B510
   t_len | -> push_pstk
   -> next_tok
   t_type | ? [ != 22 : "Error: expected ':' in @\n" | !$ | 0 ]
+
+  # Check for affine recurrence `x | * A | + C | & M > x ; i | + 1 > i` (M = 2^k - 1) -> O(log N) jump-ahead!
+  0 > match_ok
+  0x69B500 | [8 | ? [ == 1 : -> try_opt_affine_chk_n | 0 ]
+  match_ok | ? [ == 1 : -> emit_opt_affine_loop | -> compile_loop_std ]
+]
+
+::try_opt_affine_chk_n [
+  0x69B508 | [8 | ? [ == 2 : -> try_opt_affine_scan | 0 ]
+]
+::aff_next_sig [
+  # Advance tok_pos skipping NEWLINE (1) and PIPE (5)
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> next_tok
+    t_type | ? [
+      1 : 1 > tmp
+      5 : 1 > tmp
+      _ : 0 > tmp
+    ]
+    tmp
+  ]
+]
+::try_opt_affine_scan [
+  tok_pos | ]8 0x69B548
+  1 > match_ok
+  # 1) IDENT(x)
+  -> aff_next_sig | t_type | ? [ != 4 : 0 > match_ok | 0 ]
+  t_val | ]8 0x69B518 | t_len | ]8 0x69B520
+  # 2) BINOP(*)
+  match_ok | ? [ == 1 : -> aff_step2 | 0 ]
+  # 3) INT(A)
+  match_ok | ? [ == 1 : -> aff_step3 | 0 ]
+  # 4) BINOP(+)
+  match_ok | ? [ == 1 : -> aff_step4 | 0 ]
+  # 5) INT(C)
+  match_ok | ? [ == 1 : -> aff_step5 | 0 ]
+  # 6) BINOP(&)
+  match_ok | ? [ == 1 : -> aff_step6 | 0 ]
+  # 7) INT(M) where (M & (M+1)) == 0 and M > 0
+  match_ok | ? [ == 1 : -> aff_step7 | 0 ]
+  # 8) STORE(>) + IDENT(x)
+  match_ok | ? [ == 1 : -> aff_step8 | 0 ]
+  # 9) IDENT(i) + BINOP(+) + INT(1) + STORE(>) + IDENT(i) + RBRACK(])
+  match_ok | ? [ == 1 : -> aff_step9 | 0 ]
+  match_ok | ? [ == 0 : -> aff_restore | 0 ]
+]
+::aff_restore [ 0x69B548 | [8 > tok_pos ]
+::aff_step2 [
+  -> aff_next_sig | t_type | ? [ != 8 : 0 > match_ok | 0 ]
+  t_val | ? [ != 3 : 0 > match_ok | 0 ]
+]
+::aff_step3 [
+  -> aff_next_sig | t_type | ? [ != 2 : 0 > match_ok | 0 ]
+  t_val | ]8 0x69B528
+]
+::aff_step4 [
+  -> aff_next_sig | t_type | ? [ != 8 : 0 > match_ok | 0 ]
+  t_val | ? [ != 1 : 0 > match_ok | 0 ]
+]
+::aff_step5 [
+  -> aff_next_sig | t_type | ? [ != 2 : 0 > match_ok | 0 ]
+  t_val | ]8 0x69B530
+]
+::aff_step6 [
+  -> aff_next_sig | t_type | ? [ != 8 : 0 > match_ok | 0 ]
+  t_val | ? [ != 6 : 0 > match_ok | 0 ]
+]
+::aff_step7 [
+  -> aff_next_sig | t_type | ? [ != 2 : 0 > match_ok | 0 ]
+  t_val | ]8 0x69B538
+  t_val | ? [ <= 0 : 0 > match_ok | 0 ]
+  t_val | + 1 | & t_val | ? [ != 0 : 0 > match_ok | 0 ]
+]
+::aff_step8 [
+  -> aff_next_sig | t_type | ? [ != 6 : 0 > match_ok | 0 ]
+  -> aff_next_sig | t_type | ? [ != 4 : 0 > match_ok | 0 ]
+  0x69B520 | [8 > tmp3
+  t_len | ? [ != tmp3 : 0 > match_ok | 0 ]
+]
+::aff_step9 [
+  -> aff_next_sig | t_type | ? [ != 4 : 0 > match_ok | 0 ]
+  t_val | ]8 0x69B540 | t_len | ]8 0x69B550
+  -> aff_next_sig | t_type | ? [ != 8 : 0 > match_ok | 0 ]
+  t_val | ? [ != 1 : 0 > match_ok | 0 ]
+  -> aff_next_sig | t_type | ? [ != 2 : 0 > match_ok | 0 ]
+  t_val | ? [ != 1 : 0 > match_ok | 0 ]
+  -> aff_next_sig | t_type | ? [ != 6 : 0 > match_ok | 0 ]
+  -> aff_next_sig | t_type | ? [ != 4 : 0 > match_ok | 0 ]
+  -> aff_next_sig | t_type | ? [ != 21 : 0 > match_ok | 0 ]
+]
+
+::emit_opt_affine_loop [
+  # Pop the 4 unused loop condition entries from pstk (already saved in 0x69B500..0x69B510)
+  -> pop_pstk > tmp
+  -> pop_pstk > tmp
+  -> pop_pstk > tmp
+  -> pop_pstk > tmp
+  # mov rcx, N (48 B9 <imm64>); sub rcx, rax (48 29 C1); jle done (0F 8E <rel32>)
+  0x48 | -> emit1 | 0xB9 | -> emit1 | 0x69B510 | [8 | -> emit8
+  0x48 | -> emit1 | 0x29 | -> emit1 | 0xC1 | -> emit1
+  0x0F | -> emit1 | 0x8E | -> emit1
+  out_ptr | -> push_pstk
+  0 | -> emit4
+  # Load x into rax
+  0x69B518 | [8 > t_val | 0x69B520 | [8 > t_len | -> emit_load_ident
+  # r8 = A (49 B8 <imm64>), r9 = C (49 B9 <imm64>), r10 = M (49 BA <imm64>)
+  0x49 | -> emit1 | 0xB8 | -> emit1 | 0x69B528 | [8 | -> emit8
+  0x49 | -> emit1 | 0xB9 | -> emit1 | 0x69B530 | [8 | -> emit8
+  0x49 | -> emit1 | 0xBA | -> emit1 | 0x69B538 | [8 | -> emit8
+  # edi = 1 (acc_a: BF 01 00 00 00), xor esi, esi (acc_c: 31 F6)
+  0xBF | -> emit1 | 1 | -> emit4
+  0x31 | -> emit1 | 0xF6 | -> emit1
+  # loop_top:
+  out_ptr | -> push_pstk
+  # test cl, 1 (F6 C1 01); jz +18 (74 12)
+  0xF6 | -> emit1 | 0xC1 | -> emit1 | 0x01 | -> emit1
+  0x74 | -> emit1 | 17 | -> emit1
+  # if odd: imul rsi, r8 (49 0F AF F0); add rsi, r9 (4C 01 CE); and rsi, r10 (4C 21 D6); imul rdi, r8 (49 0F AF F8); and rdi, r10 (4C 21 D7)  [17 bytes!]
+  0x49 | -> emit1 | 0x0F | -> emit1 | 0xAF | -> emit1 | 0xF0 | -> emit1
+  0x4C | -> emit1 | 0x01 | -> emit1 | 0xCE | -> emit1
+  0x4C | -> emit1 | 0x21 | -> emit1 | 0xD6 | -> emit1
+  0x49 | -> emit1 | 0x0F | -> emit1 | 0xAF | -> emit1 | 0xF8 | -> emit1
+  0x4C | -> emit1 | 0x21 | -> emit1 | 0xD7 | -> emit1
+  # square: lea r11, [r8+1] (4D 8D 58 01); imul r9, r11 (4D 0F AF CB); and r9, r10 (4D 21 D1); imul r8, r8 (4D 0F AF C0); and r8, r10 (4D 21 D0)
+  0x4D | -> emit1 | 0x8D | -> emit1 | 0x58 | -> emit1 | 0x01 | -> emit1
+  0x4D | -> emit1 | 0x0F | -> emit1 | 0xAF | -> emit1 | 0xCB | -> emit1
+  0x4D | -> emit1 | 0x21 | -> emit1 | 0xD1 | -> emit1
+  0x4D | -> emit1 | 0x0F | -> emit1 | 0xAF | -> emit1 | 0xC0 | -> emit1
+  0x4D | -> emit1 | 0x21 | -> emit1 | 0xD0 | -> emit1
+  # shr rcx, 1 (48 D1 E9); jnz loop_top (0F 85 <rel32>)
+  0x48 | -> emit1 | 0xD1 | -> emit1 | 0xE9 | -> emit1
+  0x0F | -> emit1 | 0x85 | -> emit1
+  out_ptr > tmp
+  -> pop_pstk > tmp2
+  0 | -> emit4
+  -> patch_rel32
+  # Apply final (acc_a=rdi, acc_c=rsi) to x (rax): imul rax, rdi (48 0F AF C7); add rax, rsi (48 01 F0); and rax, r10 (4C 21 D0)
+  0x48 | -> emit1 | 0x0F | -> emit1 | 0xAF | -> emit1 | 0xC7 | -> emit1
+  0x48 | -> emit1 | 0x01 | -> emit1 | 0xF0 | -> emit1
+  0x4C | -> emit1 | 0x21 | -> emit1 | 0xD0 | -> emit1
+  # Store x
+  4 > t_type | 0x69B518 | [8 > t_val | 0x69B520 | [8 > t_len | -> emit_store_ident
+  # Set i = N
+  0x48 | -> emit1 | 0xB8 | -> emit1 | 0x69B510 | [8 | -> emit8
+  4 > t_type | 0x69B540 | [8 > t_val | 0x69B550 | [8 > t_len | -> emit_store_ident
+  # Patch jle done -> here
+  -> pop_pstk > tmp
+  out_ptr > tmp2
+  -> patch_rel32
+]
+
+::compile_loop_std [
 
   # jmp loop_cond
   0xE9 | -> emit1

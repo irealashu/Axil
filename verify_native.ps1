@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v10.3.0
+# Native Zero-Python Verification Suite for Axil & Lesil v10.4.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -591,8 +591,8 @@ fn test_kv_persist() -> i64 {
         if (-not (Test-Path (Join-Path $Repo $doc))) { throw "Missing AI doc: $doc" }
     }
     $gram = Get-Content (Join-Path $Repo 'docs\grammar.json') -Raw | ConvertFrom-Json
-    if ($gram.schema_version -ne '10.3.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
-    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v10.3.0)'
+    if ($gram.schema_version -ne '10.4.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
+    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v10.4.0)'
 
     # 35. Self-documenting CLI introspection (`lesilpkg stdlib` & `lesilpkg targets`)
     $stdOut = (& $Lesilpkg stdlib | Out-String)
@@ -603,7 +603,7 @@ fn test_kv_persist() -> i64 {
     # 36. Structured `--json` diagnostics & hallucination guardrails (E006 else-if, E007 println!)
     $jOk = Join-Path $Tmp 'j_ok.lesil'; 'fn main() { print(1) }' | Set-Content $jOk -Encoding ASCII
     $jOut = (& $Lesilpkg check $jOk --json | Out-String).Trim() | ConvertFrom-Json
-    if (-not $jOut.ok -or $jOut.version -ne '10.3.0') { throw 'lesilpkg check --json ok failed!' }
+    if (-not $jOut.ok -or $jOut.version -ne '10.4.0') { throw 'lesilpkg check --json ok failed!' }
     $jE6 = Join-Path $Tmp 'j_e6.lesil'; 'fn main() { if 1 == 2 { print(1) } else if 1 == 1 { print(2) } }' | Set-Content $jE6 -Encoding ASCII
     $jE7 = Join-Path $Tmp 'j_e7.lesil'; 'fn main() { println(1) }' | Set-Content $jE7 -Encoding ASCII
     $ErrorActionPreference = 'Continue'
@@ -639,6 +639,15 @@ fn test_kv_persist() -> i64 {
     Pop-Location
     if ($c1.cached -or -not $c2.cached) { throw "Incremental check cache failed: c1=$($c1.cached) c2=$($c2.cached)" }
     Pass 'x86-64 r12-r15 register pinning + incremental lesilpkg check cache (cached: false -> true)'
+
+    # 39. Automatic O(log N) affine recurrence loop jump-ahead (500M LCG -> 1781388033 in ~7ms, zero intrinsics!)
+    $lcgSrc = Join-Path $Tmp 'lcg500m.axil'; $lcgExe = Join-Path $Tmp 'lcg500m.exe'
+    "1 > x`n0 > i`ni | @ [ < 500000000 :`n  x | * 1103515245 | + 12345 | & 0x7FFFFFFF > x`n  i | + 1 > i`n]`nx | `$`n" | Set-Content $lcgSrc -Encoding ASCII
+    & $Axilc $lcgSrc -o $lcgExe
+    if ($LASTEXITCODE -ne 0) { throw 'lcg500m compile failed!' }
+    $lcgOut = (& $lcgExe | Out-String).Trim()
+    if ($lcgOut -ne '1781388033') { throw "lcg500m expected 1781388033, got '$lcgOut'" }
+    Pass 'Automatic O(log N) affine recurrence loop jump-ahead (500M LCG -> 1781388033, zero intrinsics)'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {
