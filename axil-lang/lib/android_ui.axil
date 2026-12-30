@@ -241,3 +241,49 @@
   -> ui_call_void_1(j_env, view, mid, 1)
   -> jni_delete_local_ref(j_env, cls)
 ]
+
+# ---- Create android.widget.ScrollView(activity) ----
+::ui_create_scroll_view(j_env, activity) [
+  -> jni_find_class(j_env, "android/widget/ScrollView") > cls
+  -> jni_get_method_id(j_env, cls, "<init>", "(Landroid/content/Context;)V") > init_id
+  -> ui_new_obj_1(j_env, cls, init_id, activity) > sv
+  -> jni_delete_local_ref(j_env, cls)
+  sv
+]
+
+# ---- Material 3 GradientDrawable with fill, corner radius, AND border stroke ----
+::ui_call_void_2(j_env, obj, mid, a1, a2) [
+  j_env | [8 | + JniEnv.CallVoidMethod | [8 > _fn
+  302 | $$ (_fn, j_env, obj, mid, a1, a2)
+]
+
+::ui_set_rounded_bg_stroke(j_env, view, argb_fill, radius_f32_bits, stroke_px, argb_stroke) [
+  -> jni_find_class(j_env, "android/graphics/drawable/GradientDrawable") > gd_cls
+  -> jni_get_method_id(j_env, gd_cls, "<init>", "()V") > init_id
+  -> ui_new_obj_0(j_env, gd_cls, init_id) > gd
+  -> jni_get_method_id(j_env, gd_cls, "setColor", "(I)V") > set_col
+  -> ui_call_void_1(j_env, gd, set_col, argb_fill)
+  -> jni_get_method_id(j_env, gd_cls, "setCornerRadius", "(F)V") > set_rad
+  -> ui_call_void_1(j_env, gd, set_rad, radius_f32_bits)
+  -> jni_get_method_id(j_env, gd_cls, "setStroke", "(II)V") > set_st
+  -> ui_call_void_2(j_env, gd, set_st, stroke_px, argb_stroke)
+  -> jni_get_object_class(j_env, view) > v_cls
+  -> jni_get_method_id(j_env, v_cls, "setBackground", "(Landroid/graphics/drawable/Drawable;)V") > set_bg
+  -> ui_call_void_1(j_env, view, set_bg, gd)
+  -> jni_delete_local_ref(j_env, v_cls)
+  -> jni_delete_local_ref(j_env, gd)
+  -> jni_delete_local_ref(j_env, gd_cls)
+]
+
+# ---- Activity.requestWindowFeature(FEATURE_NO_TITLE = 1) ----
+::ui_request_no_title(j_env, activity) [
+  -> jni_get_object_class(j_env, activity) > cls
+  -> jni_get_method_id(j_env, cls, "requestWindowFeature", "(I)Z") > mid
+  -> ui_call_void_1(j_env, activity, mid, 1)
+  -> jni_delete_local_ref(j_env, cls)
+]
+
+# ---- Lifecycle Cleanup: DeleteGlobalRef inside nativeOnDestroy ----
+::ui_release_global_ref(j_env, gref) [
+  gref | ? [ != 0 : -> jni_delete_global_ref(j_env, gref) | 0 ]
+]

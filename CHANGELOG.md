@@ -2,6 +2,21 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [7.0.0] — Production Native Android Platform: ARM64 PIC `.rodata`/`.bss`, 16 KB ZIP Alignment, `onDestroy` Lifecycle & Nested-`if` Return Guard
+- **Phase 1 — Android ARM64 PIE Memory & PIC ABI (`axil-lang/src/axilc.axil`, `lesil-lang/std/ui/compose.lesil`)**:
+  - Added PC-relative `ADR` string literal loading (`t_type == 3`, appending `.rodata` directly after ARM64 `.text` so `FindClass`/`NewStringUTF` receive valid PIE C-string pointers).
+  - Added `303 | $$ ()` PIC arena base intrinsic (`0x570000` on Win64/Linux; PC-relative `ADR X0` into `PT_LOAD[1]` RW- `.bss` on Android ARM64) + automatic PIC relocation of `0x570000..0x58FFFF` literals on ARM64, eliminating `SIGSEGV` (`SEGV_MAPERR`) inside Android PIE `.so` libraries.
+- **Phase 2 — Compiler Completeness (`lesil-lang/compiler/lesilc.axil`)**:
+  - Fixed nested-`if` early return + division-by-zero short-circuiting via guarded `_ret_done | @ [ == 0 : ... ]` blocks (`safe_calc(42, 4, 0) -> 0` with zero `SIGFPE`, `safe_calc(42, 4, 6) -> 7`).
+- **Phase 3 — Full Native Zero-HTML UI & App Lifecycle (`axilc.axil`, `android_ui.axil`, `compose.lesil`)**:
+  - Added `MainActivity.onDestroy()V` + `native nativeOnDestroy()V` to the 2-class Dalvik DEX (`classes.dex`, verified with Android SDK 36 `dexdump -d`).
+  - Added `ui_create_scroll_view`, `ui_set_rounded_bg_stroke`, `ui_request_no_title`, and `ui_release_global_ref` (`DeleteGlobalRef`) to `axil-lang/lib/android_ui.axil`, and migrated `lesil-lang/std/ui/compose.lesil` to PIC `303 | $$ ()`.
+- **Phase 4 — Android 15/16 16 KB ZIP Page Alignment & `lesilpkg run` (`axilc.axil`, `lesilpkg.axil`)**:
+  - Added native 16 KB (`0x4000`) ZIP extra-field alignment for `lib/arm64-v8a/libaxil_app.so` inside `write_android_apk` (`dataOff = 16384`, `mod 16384 == 0`, zero `zipalign` needed) and `lesilpkg run <app.apk>` (`adb install -r` + `am start -W`).
+- **Phase 5 — Automated Verification Matrix (`verify_native.ps1`)**:
+  - Expanded to **25/25** native zero-Python checks (adding 16 KB ZIP alignment check, `dexdump -d` `onDestroy`/`AxilClick` check, nested-`if` div-by-zero guard check, ARM64 PIC `.rodata`/`.bss` compile check, and optional `-Device <serial>` real-device hardware gate).
+- Synchronized every active version mention across Axil, Lesil, native tools, VS Code extension, docs, and Studio to `v7.0.0`.
+
 ## [6.0.0] — Full Native Interactive Android App Platform (2-Class Dalvik DEX, Dynamic AXML, ARM64 JNI & Full View Helpers)
 - **Real Interactive 2-Class Dalvik Bridge (`classes.dex` in `axil-lang/src/axilc.axil`)**: Emits `Lcom/axil/MainActivity;` (`<init>()V`, `onCreate(Bundle)V` calling `super.onCreate` + `System.loadLibrary("axil_app")` + `nativeOnCreate(Bundle)`, `native nativeOnCreate`, `native nativeOnClick(I)V`) AND `Lcom/axil/AxilClick;` implementing `Landroid/view/View$OnClickListener;` (forwarding button taps to `MainActivity.nativeOnClick(actionId)`), verified with Android SDK 36 `dexdump.exe -d` (`exit 0`, zero warnings).
 - **Dynamic Binary AXML Manifest (`write_android_axml`)**: Supports `--android-pkg <pkg>` and `--label <name>` across up to 16 CLI args (`_win_init_args` + `parse_cli_args`), adds `android:theme="@android:style/Theme.Material.NoActionBar"`, and auto-exports `Java_com_axil_MainActivity_*` JNI symbols in `libaxil_app.so` — verified via `aapt2 dump badging`.

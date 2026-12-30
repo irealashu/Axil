@@ -1,4 +1,5 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v6.0.0
+# Native Zero-Python Verification Suite for Axil & Lesil v7.0.0
+param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
 $Axilc = Join-Path $Repo 'axil-lang\bin\axilc.exe'
@@ -101,7 +102,7 @@ fn main() {
 
     # 7. Native lesilpkg.exe & lesil_lsp.exe
     $pkgVer = (& $Lesilpkg version | Out-String).Trim()
-    if ($pkgVer -notmatch 'lesilpkg [56]\.') { throw "Unexpected lesilpkg output: $pkgVer" }
+    if ($pkgVer -notmatch 'lesilpkg [567]\.') { throw "Unexpected lesilpkg output: $pkgVer" }
     Pass "lesilpkg.exe version -> '$pkgVer'"
     $lspOut = (& $LesilLsp | Out-String).Trim()
     if ($lspOut -notmatch 'lesil-lsp') { throw "Unexpected lesil_lsp output: $lspOut" }
@@ -233,31 +234,45 @@ fn main() {
     if ($stOut -ne '6000') { throw "42k-token stress expected 6000, got '$stOut'" }
     Pass 'axilc.exe 4 MB .bss / 87k TOK_BUF stress test (~42k tokens) -> 6000'
 
-    # 15. Lesil early return inside multiple if blocks + _ret_v reset on function entry
+    # 15. Lesil nested-if early return + div-by-zero guard + _ret_v reset on function entry
     $reSrc = Join-Path $Tmp 'ret_edge.lesil'; $reExe = Join-Path $Tmp 'ret_edge.exe'
     @'
-fn classify(x: i64) -> i64 {
-    if x < 10 { return 111 }
-    if x < 20 { return 222 }
+fn safe_calc(a: i64, op: i64, b: i64) -> i64 {
+    if op == 1 { return a + b }
+    if op == 4 {
+        if b == 0 { return 0 }
+        return a / b
+    }
     return 999
 }
 fn main() {
-    let a = classify(5)
-    let b = classify(15)
-    let c = classify(50)
-    print(a); print(b); print(c)
+    let r1 = safe_calc(42, 4, 0)
+    let r2 = safe_calc(42, 4, 6)
+    let r3 = safe_calc(10, 1, 5)
+    let r4 = safe_calc(1, 9, 1)
+    print(r1); print(r2); print(r3); print(r4)
 }
 '@ | Set-Content $reSrc -Encoding ASCII
     Push-Location $Repo; & $Lesilc build $reSrc -o $reExe; Pop-Location
     if ($LASTEXITCODE -ne 0) { throw 'ret_edge build failed' }
     $reOut = ((& $reExe | Out-String) -replace '\r\n', ",").Trim(',')
-    if ($reOut -ne '111,222,999') { throw "ret_edge expected 111,222,999, got '$reOut'" }
-    Pass 'Lesil early-return in if + _ret_v reset -> 111,222,999'
+    if ($reOut -ne '0,7,15,999') { throw "ret_edge expected 0,7,15,999, got '$reOut'" }
+    Pass 'Lesil nested-if early return + div0 guard + _ret_v reset -> 0,7,15,999'
 
-    # 16. Dynamic --android-pkg + --label + 2-class Dalvik DEX (MainActivity.onCreate + AxilClick)
-    $custApk = Join-Path $Tmp 'custom_v6.apk'
+    # 16. Dynamic --android-pkg/--label AXML + 16KB ZIP-aligned .so + 2-class DEX (onCreate/onDestroy/AxilClick)
+    $custApk = Join-Path $Tmp 'custom_v7.apk'
     & $Axilc $lintSrc --target android-apk --android-pkg com.demo.calc --label "Lesil Calc" -o $custApk
     if ($LASTEXITCODE -ne 0) { throw 'dynamic android-apk build failed' }
+    $apkBytes = [IO.File]::ReadAllBytes($custApk)
+    $soAligned = $false
+    for ($bi = 0; $bi -lt $apkBytes.Length - 60; $bi++) {
+        if ($apkBytes[$bi] -eq 0x50 -and $apkBytes[$bi+1] -eq 0x4B -and $apkBytes[$bi+2] -eq 3 -and $apkBytes[$bi+3] -eq 4) {
+            $nl = [BitConverter]::ToUInt16($apkBytes, $bi+26); $xl = [BitConverter]::ToUInt16($apkBytes, $bi+28)
+            $nm = [Text.Encoding]::ASCII.GetString($apkBytes, $bi+30, $nl)
+            if ($nm -eq 'lib/arm64-v8a/libaxil_app.so' -and (($bi + 30 + $nl + $xl) % 16384) -eq 0) { $soAligned = $true }
+        }
+    }
+    if (-not $soAligned) { throw 'libaxil_app.so is NOT 16 KB aligned inside APK!' }
     $bt36 = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0"
     if (Test-Path "$bt36\aapt2.exe") {
         $cb = (& "$bt36\aapt2.exe" dump badging $custApk | Out-String)
@@ -265,9 +280,30 @@ fn main() {
     }
     if (Test-Path "$bt36\dexdump.exe") {
         $dd = (& "$bt36\dexdump.exe" -d $dexPath | Out-String)
-        if ($LASTEXITCODE -ne 0 -or $dd -notmatch 'AxilClick' -or $dd -notmatch 'nativeOnCreate' -or $dd -notmatch 'nativeOnClick') { throw "dexdump 2-class verification failed" }
+        if ($LASTEXITCODE -ne 0 -or $dd -notmatch 'AxilClick' -or $dd -notmatch 'nativeOnCreate' -or $dd -notmatch 'nativeOnClick' -or $dd -notmatch 'onDestroy' -or $dd -notmatch 'nativeOnDestroy') { throw "dexdump 2-class lifecycle verification failed" }
     }
-    Pass 'Dynamic --android-pkg/--label AXML + 2-class Dalvik DEX (onCreate + AxilClick OnClickListener)'
+    Pass 'Dynamic AXML + 16KB ZIP-aligned .so (mod 16384 == 0) + 2-class DEX (onCreate/onDestroy/AxilClick)'
+
+    # 17. ARM64 PIC .rodata C-strings + 303 | $$ () PIC RW- .bss arena compile check
+    $picSrc = Join-Path $Tmp 'arm64_pic.axil'; $picSo = Join-Path $Tmp 'libarm64_pic.so'
+    "::nativeOnCreate(env, thiz, bundle) [`n  303 | `$`$ () > arena`n  42 | ]8 arena`n  `"android/widget/TextView`" > cls_str`n  arena | [8`n]`n" | Set-Content $picSrc -Encoding ASCII
+    & $Axilc $picSrc --target android-arm64-so --android-pkg com.axil.MainActivity -o $picSo
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $picSo)) { throw 'ARM64 PIC .rodata/.bss .so compile failed' }
+    Pass "ARM64 PIC .rodata strings + 303 PIC RW- .bss arena -> $((Get-Item $picSo).Length) B"
+
+    # Optional real-device hardware verification gate (-Device <serial>)
+    if ($Device) {
+        adb -s $Device install -r $ccApk | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "adb install failed on $Device" }
+        adb -s $Device logcat -c
+        adb -s $Device shell am start -W -n com.axil.app/com.axil.MainActivity | Out-Null
+        Start-Sleep -Seconds 2
+        $pidOut = (adb -s $Device shell pidof com.axil.app | Out-String).Trim()
+        if (-not $pidOut) { throw "App not running on $Device!" }
+        $lc = (adb -s $Device logcat -d -s AndroidRuntime:E DEBUG:F | Out-String)
+        if ($lc -match 'FATAL EXCEPTION|SIGSEGV') { throw "Crash detected in logcat on ${Device}: $lc" }
+        Pass "Real-device hardware gate ($Device): PID=$pidOut, zero AndroidRuntime/SIGSEGV crashes"
+    }
 
     Write-Host "`nALL $Passed NATIVE ZERO-PYTHON CHECKS PASSED!" -ForegroundColor Cyan
 } finally {

@@ -124,10 +124,18 @@ fn ui_spring_step(current: i64, target: i64, stiffness_x100: i64) -> i64 {
     }
 }
 
-// ---- Zero-Allocation Reactive State Store (64 slots at 0x57F000) ----
+// ---- PIC Target-Aware Arena Base (0x570000 on x86-64; PC-relative PT_LOAD[1] RW- .bss on Android ARM64) ----
+fn ui_arena_base() -> i64 {
+    axil {
+        303 | $$ ()
+    }
+}
+
+// ---- Zero-Allocation Reactive State Store (64 slots at arena_base + 0xF000) ----
 fn ui_state_set(slot: i64, val: i64) -> i64 {
     axil {
-        slot | * 8 | + 0x57F000 > _sp
+        303 | $$ () > _ab
+        slot | * 8 | + 0xF000 | + _ab > _sp
         val | ]8 _sp
         val
     }
@@ -135,22 +143,26 @@ fn ui_state_set(slot: i64, val: i64) -> i64 {
 
 fn ui_state_get(slot: i64) -> i64 {
     axil {
-        slot | * 8 | + 0x57F000 | [8
+        303 | $$ () > _ab
+        slot | * 8 | + 0xF000 | + _ab | [8
     }
 }
 
-// ---- Zero-Allocation Widget Arena (0x570000, 32B/node, count at 0x57FFE0) ----
+// ---- Zero-Allocation PIC Widget Arena (arena_base + 0..32B/node, count at arena_base + 0xFFE0) ----
 fn ui_node_count_init() -> i64 {
     axil {
-        0 | ]8 0x57FFE0
+        303 | $$ () | + 0xFFE0 > _cp
+        0 | ]8 _cp
         0
     }
 }
 
 fn ui_push_widget(kind: i64, bg: i64, fg: i64, action_id: i64) -> i64 {
     axil {
-        0x57FFE0 | [8 > _ucnt
-        _ucnt | * 32 | + 0x570000 > _uptr
+        303 | $$ () > _ab
+        _ab | + 0xFFE0 > _cp
+        _cp | [8 > _ucnt
+        _ucnt | * 32 | + _ab > _uptr
         kind | ]8 _uptr
         _uptr | + 8 > _u1
         bg | ]8 _u1
@@ -158,14 +170,14 @@ fn ui_push_widget(kind: i64, bg: i64, fg: i64, action_id: i64) -> i64 {
         fg | ]8 _u2
         _uptr | + 24 > _u3
         action_id | ]8 _u3
-        _ucnt | + 1 | ]8 0x57FFE0
+        _ucnt | + 1 | ]8 _cp
         _ucnt
     }
 }
 
 fn ui_widget_count() -> i64 {
     axil {
-        0x57FFE0 | [8
+        303 | $$ () | + 0xFFE0 | [8
     }
 }
 
@@ -260,10 +272,11 @@ fn ui_shadow(elevation_dp: i64, radius_dp: i64) -> i64 {
 // to either native Android Views (backend=1) or std.ui.gpu framebuffer (backend=2).
 fn ui_render_tree(backend: i64) -> i64 {
     axil {
-        0x57FFE0 | [8 > _rcnt
+        303 | $$ () > _ab
+        _ab | + 0xFFE0 | [8 > _rcnt
         0 > _ri
         _ri | @ [ < _rcnt :
-            _ri | * 32 | + 0x570000 > _rptr
+            _ri | * 32 | + _ab > _rptr
             _rptr | [8 > _rkind
             _ri | + 1 > _ri
         ]
@@ -271,10 +284,11 @@ fn ui_render_tree(backend: i64) -> i64 {
     }
 }
 
-// Native Android Activity entrypoints (exported as Java_com_axil_MainActivity_nativeOnCreate/nativeOnClick)
+// Native Android Activity entrypoints (exported as Java_com_axil_MainActivity_nativeOnCreate/nativeOnClick/nativeOnDestroy)
 fn ui_dispatch_click(action_id: i64) -> i64 {
     axil {
-        action_id | ]8 0x57FFD8
+        303 | $$ () | + 0xFFD8 > _dp
+        action_id | ]8 _dp
         action_id
     }
 }

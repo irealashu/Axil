@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '7.0.0',
+      title: 'Production Native Android Platform: ARM64 PIC .rodata/.bss, 16 KB ZIP Alignment, onDestroy Lifecycle & Nested-if Return Guard',
+      items: [
+        'Added PC-relative ARM64 ADR string literals (.rodata appended to .so) and 303 | $$ () PIC RW- .bss arena relocation (plus automatic relocation of 0x570000..0x58FFFF), eliminating SEGV_MAPERR crashes inside Android PIE .so libraries.',
+        'Fixed nested-if early return + division-by-zero short-circuiting in lesilc.axil via guarded _ret_done blocks (safe_calc(42, 4, 0) -> 0 with zero SIGFPE), added MainActivity.onDestroy()V + nativeOnDestroy()V to the 2-class Dalvik DEX, and expanded android_ui.axil with ScrollView, stroke drawables, requestWindowFeature(NO_TITLE), and DeleteGlobalRef.',
+        'Added native 16 KB (0x4000) ZIP page alignment for lib/arm64-v8a/libaxil_app.so inside APKs (Android 15/16 compliant with zero zipalign), added lesilpkg run <app.apk>, and expanded verify_native.ps1 to 25/25 checks with optional -Device real-device hardware verification.'
+      ]
+    },
+    {
       version: '6.0.0',
       title: 'Full Native Interactive Android App Platform (2-Class Dalvik DEX, Dynamic AXML, ARM64 JNI & Full View Helpers)',
       items: [

@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v6.0.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v7.0.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -564,7 +564,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v6.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v7.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _fn_a1\n0 > _fn_a2\n0 > _fn_a3\n0 > _ret_v\n0 > _ret_done\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
@@ -1010,23 +1010,26 @@
   -> next_tok
   -> peek_tok
   reg_depth | ? [ > 0 : -> chk_ret_escape | 0 ]
-  -> compile_expr
-  0x628070 | [8 | ? [ > 0 : -> emit_early_ret_store | -> chk_top_ret_after_early ]
-  -> emit_nl
+  0x628070 | [8 | ? [ > 0 : -> compile_guarded_ret | -> chk_top_ret_guarded ]
   -> peek_tok
   t_kind | ? [ == 12 : -> next_tok | 0 ]
 ]
-::emit_early_ret_store [
-  " > _ret_v\n  1 > _ret_done" > p_a
+::chk_top_ret_guarded [
+  0x628078 | [8 | ? [ == 1 : -> compile_guarded_ret | -> compile_plain_ret ]
+]
+::compile_plain_ret [
+  -> compile_expr
+  -> emit_nl
+]
+::compile_guarded_ret [
+  # Guarded one-shot @ block: if a nested `if` already returned (_ret_done == 1),
+  # trailing expressions (e.g. `return a / b` after `if b == 0 { return 0 }`) NEVER execute!
+  "  _ret_done | @ [ == 0 :\n    " > p_a
+  -> emit_str
+  -> compile_expr
+  " > _ret_v\n    1 > _ret_done\n  ]\n" > p_a
   -> emit_str
   1 | ]8 0x628078
-]
-::chk_top_ret_after_early [
-  0x628078 | [8 | ? [ == 1 : -> emit_guarded_top_ret | 0 ]
-]
-::emit_guarded_top_ret [
-  " > _ret_tmp\n  _ret_done | ? [ == 0 : _ret_tmp > _ret_v | 0 ]" > p_a
-  -> emit_str
 ]
 ::chk_ret_escape [
   -> reg_is_rptr

@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v6.0.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v7.0.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -3788,6 +3788,11 @@
   0x84 | -> emit1
   out_ptr | ]8 0x69B020
   0 | -> emit4
+  # cmp rax, 303; jne +10; mov eax, 0x570000; jmp _ret
+  0x48 | -> emit1 ; 0x3D | -> emit1 ; 303 | -> emit4
+  0x75 | -> emit1 ; 10 | -> emit1
+  0xB8 | -> emit1 ; 0x570000 | -> emit4
+  0xE9 | -> emit1 ; out_ptr | ]8 0x69B030 ; 0 | -> emit4
   # default: xor eax, eax; jmp _ret
   0x31 | -> emit1
   0xC0 | -> emit1
@@ -4087,6 +4092,7 @@
   # _ret: patch all jumps to _ret
   out_ptr > tmp2
   0x69B028 | [8 > tmp | -> patch_rel32
+  0x69B030 | [8 > tmp | -> patch_rel32
   0x69B030 | [8 > tmp | -> patch_rel32
   0x69B038 | [8 > tmp | -> patch_rel32
   0x69B040 | [8 > tmp | -> patch_rel32
@@ -4512,6 +4518,13 @@
   ]
 
   # .text + .rodata
+  # Resolve ARM64 PIC .bss arena fixups (kind==7) now that so_txt_off & so_rw_off are known
+  0 > k
+  k | @ [ < fix_cnt :
+    k | * 24 | + 0x620000 > e_addr
+    e_addr | + 8 | [8 | ? [ == 7 : -> a64_res_bss_adr | 0 ]
+    k | + 1 > k
+  ]
   0x6A0000 | + so_txt_off | -> pkg_zero_to
   0 > k
   k | @ [ < s_len :
@@ -4697,18 +4710,42 @@
 ]
 
 ::a64_load_tok_to_rd [
-  # Loads current token (INT or IDENT) into register a64_rd
+  # Loads current token (INT, STRING, or IDENT) into register a64_rd
   t_type | ? [
     2 : -> a64_load_int_rd
+    3 : -> a64_load_str_rd
     4 : -> a64_load_ident_rd
-    _ : "Error: ARM64 expected int or ident\n" | !$
+    _ : "Error: ARM64 expected int, string, or ident\n" | !$
   ]
+]
+
+::a64_load_str_rd [
+  # PIC C-string address via ADR Xd, #(ro_base + ro_off + 8 - pc) (fixup kind=6)
+  out_ptr > tmp
+  6 > tmp2
+  t_val | << 5 | || a64_rd > tmp3
+  -> add_fixup
+  0 | -> emit4
+  a64_rd | ? [ == 0 : -1 > a64_last_int | 0 ]
 ]
 
 ::a64_load_int_rd [
   t_val > a64_val
   a64_rd | ? [ == 0 : t_val > a64_last_int | 0 ]
-  -> a64_mov_imm64
+  t_val | ? [ >= 0x570000 : -> a64_chk_bss_lit | -> a64_mov_imm64 ]
+]
+
+::a64_chk_bss_lit [
+  t_val | ? [ <= 0x58FFFF : -> a64_emit_bss_fix | -> a64_mov_imm64 ]
+]
+
+::a64_emit_bss_fix [
+  # Auto-relocate desktop .bss literal (0x570000..0x58FFFF) into Android PIE PT_LOAD[1] RW- .bss (fixup kind=7)
+  out_ptr > tmp
+  7 > tmp2
+  t_val | - 0x570000 | << 5 | || a64_rd > tmp3
+  -> add_fixup
+  0 | -> emit4
 ]
 
 ::a64_load_ident_rd [
@@ -4799,10 +4836,24 @@
 ]
 
 ::a64_syscall [
-  # Handles `302 | $$ (fn_ptr, a1..a8)` via x16 (IP0) + `blr x16` (0xD63F0200), or raw svc #0
+  # Handles `302 | $$ (fn_ptr, a1..a8)` via x16 + `blr x16`, `303 | $$ ()` PIC .bss arena base, or raw svc #0
   -> next_tok
   t_type | ? [ != 23 : "Error: expected '(' after $$\n" | !$ | 0 ]
-  a64_last_int | ? [ == 302 : -> a64_ffi_302 | -> a64_raw_svc ]
+  a64_last_int | ? [
+    302 : -> a64_ffi_302
+    303 : -> a64_arena_base_303
+    _ : -> a64_raw_svc
+  ]
+]
+
+::a64_arena_base_303 [
+  -> next_tok
+  out_ptr > tmp
+  7 > tmp2
+  0 > tmp3
+  -> add_fixup
+  0 | -> emit4
+  -1 > a64_last_int
 ]
 
 ::a64_ffi_302 [
@@ -5162,7 +5213,11 @@
     e_addr | [8 > tmp
     e_addr | + 8 | [8 > tmp2
     e_addr | + 16 | [8 > tmp3
-    tmp2 | ? [ == 5 : -> a64_res_bl | 0 ]
+    tmp2 | ? [
+      5 : -> a64_res_bl
+      6 : -> a64_res_str_adr
+      _ : 0
+    ]
     k | + 1 > k
   ]
 ]
@@ -5170,6 +5225,27 @@
 ::a64_res_bl [
   tmp3 | * 32 | + 0x610010 | [8 | + 0x5400C0 > p_a
   p_a | - tmp | >> 2 | & 0x3FFFFFF | || 0x94000000 | ]4 tmp
+]
+
+::a64_res_str_adr [
+  # ADR Xd, #(ro_base + ro_off + 8 - pc) -> points to null-terminated C-string inside .so
+  tmp3 | & 31 > a64_rd
+  0x69B1B0 | [8 > tmp2
+  tmp3 | >> 5 | + 8 | + tmp2 | - tmp > p_a
+  p_a | & 3 | << 29 | || 0x10000000 > tmp2
+  p_a | >> 2 | & 0x7FFFF | << 5 | || tmp2 | || a64_rd | ]4 tmp
+]
+
+::a64_res_bss_adr [
+  # Resolve fixup kind==7 into ADR Xd, #(so_rw_off + 256 + bss_off - (so_txt_off + (patch - 0x5400C0)))
+  e_addr | [8 > tmp
+  e_addr | + 16 | [8 > tmp3
+  tmp3 | & 31 > a64_rd
+  tmp3 | >> 5 | + so_rw_off | + 256 > p_a
+  tmp | - 0x5400C0 | + so_txt_off > tmp2
+  p_a | - tmp2 > p_a
+  p_a | & 3 | << 29 | || 0x10000000 > tmp2
+  p_a | >> 2 | & 0x7FFFF | << 5 | || tmp2 | || a64_rd | ]4 tmp
 ]
 
 ::compile_arm64_so [
@@ -5183,6 +5259,15 @@
       _ : -> a64_top_skip
     ]
     tmp
+  ]
+  # Append RODATA_BUF (0x660000..ro_ptr) right after ARM64 .text (4B-aligned) for PIC ADR string loads
+  out_ptr | + 3 | & -4 > out_ptr
+  out_ptr | ]8 0x69B1B0
+  ro_ptr | - 0x660000 > s_len
+  0 > k
+  k | @ [ < s_len :
+    0x660000 | + k | [1 | -> emit1
+    k | + 1 > k
   ]
   -> a64_resolve_fixups
 ]
@@ -5738,74 +5823,71 @@
 ::write_android_dex [
   # Pure-Axil 2-Class Dalvik Executable (classes.dex, dex\n035\0) at 0x6B8000:
   #   Class 0: Lcom/axil/MainActivity; extends Activity
-  #     - <init>()V -> super.<init>()V
-  #     - onCreate(Bundle)V -> super.onCreate(b); System.loadLibrary("axil_app"); nativeOnCreate(b);
-  #     - native nativeOnCreate(Bundle)V
-  #     - native nativeOnClick(I)V
+  #     - <init>()V, onCreate(Bundle)V, onDestroy()V, native nativeOnCreate(Bundle)V, native nativeOnClick(I)V, native nativeOnDestroy()V
   #   Class 1: Lcom/axil/AxilClick; implements View$OnClickListener
-  #     - fields: a (MainActivity), id (I)
-  #     - <init>(MainActivity, I)V -> super.<init>(); this.a=act; this.id=id;
-  #     - onClick(View)V -> this.a.nativeOnClick(this.id);
+  #     - fields: a (MainActivity), id (I); <init>(MainActivity, I)V; onClick(View)V
   0x6B8000 > pkg_ptr
-  0x6B81E0 | -> pkg_zero_to
+  0x6B8200 | -> pkg_zero_to
   0x003533300A786564 | ]8 0x6B8000
   112 | ]4 0x6B8024
   0x12345678 | ]4 0x6B8028
-  # Header table counts & fixed offsets:
-  # string_ids=23@112, type_ids=11@204, proto_ids=6@248, field_ids=2@320, method_ids=10@336, class_defs=2@416, data@480
-  0x0000007000000017 | ]8 0x6B8038
-  0x000000CC0000000B | ]8 0x6B8040
-  0x000000F800000006 | ]8 0x6B8048
-  0x0000014000000002 | ]8 0x6B8050
-  0x000001500000000A | ]8 0x6B8058
-  0x000001A000000002 | ]8 0x6B8060
-  480 | ]4 0x6B806C
-  # +204 (0xCC): type_ids[11] -> string indices 1..11
-  0x0000000200000001 | ]8 0x6B80CC
-  0x0000000400000003 | ]8 0x6B80D4
-  0x0000000600000005 | ]8 0x6B80DC
-  0x0000000800000007 | ]8 0x6B80E4
-  0x0000000A00000009 | ]8 0x6B80EC
-  11 | ]4 0x6B80F4
-  # +248 (0xF8): proto_ids[6] (shorty, ret=10, params_off patched below)
-  0x0000000A0000000B | ]8 0x6B80F8
-  0x0000000A0000000C | ]8 0x6B8104
-  0x0000000A0000000D | ]8 0x6B8110
-  0x0000000A0000000D | ]8 0x6B811C
-  0x0000000A0000000E | ]8 0x6B8128
-  0x0000000A0000000D | ]8 0x6B8134
-  # +320 (0x140): field_ids[2] -> (cls=5, type=6, name=15 "a"), (cls=5, type=0, name=17 "id")
-  0x0000000F00060005 | ]8 0x6B8140
-  0x0000001100000005 | ]8 0x6B8148
-  # +336 (0x150): method_ids[10] -> (cls_u16, proto_u16, name_u32)
-  0x0000000000000001 | ]8 0x6B8150
-  0x0000001600020001 | ]8 0x6B8158
-  0x0000000000040005 | ]8 0x6B8160
-  0x0000001500030005 | ]8 0x6B8168
-  0x0000000000000006 | ]8 0x6B8170
-  0x0000001300010006 | ]8 0x6B8178
-  0x0000001400020006 | ]8 0x6B8180
-  0x0000001600020006 | ]8 0x6B8188
-  0x0000000000000007 | ]8 0x6B8190
-  0x0000001200050009 | ]8 0x6B8198
-  # +416 (0x1A0): class_defs[2] -> MainActivity(cls=6, super=1), AxilClick(cls=5, super=7)
-  0x0000000100000006 | ]8 0x6B81A0
-  1 | ]4 0x6B81A8
-  0xFFFFFFFF | ]4 0x6B81B0
-  0x0000000100000005 | ]8 0x6B81C0
-  7 | ]4 0x6B81C8
+  # string_ids=25@112, type_ids=11@212, proto_ids=6@256, field_ids=2@328, method_ids=13@344, class_defs=2@448, data@512
+  0x0000007000000019 | ]8 0x6B8038
+  0x000000D40000000B | ]8 0x6B8040
+  0x0000010000000006 | ]8 0x6B8048
+  0x0000014800000002 | ]8 0x6B8050
+  0x000001580000000D | ]8 0x6B8058
+  0x000001C000000002 | ]8 0x6B8060
+  512 | ]4 0x6B806C
+  # +212 (0xD4): type_ids[11]
+  0x0000000200000001 | ]8 0x6B80D4
+  0x0000000400000003 | ]8 0x6B80DC
+  0x0000000600000005 | ]8 0x6B80E4
+  0x0000000800000007 | ]8 0x6B80EC
+  0x0000000A00000009 | ]8 0x6B80F4
+  11 | ]4 0x6B80FC
+  # +256 (0x100): proto_ids[6]
+  0x0000000A0000000B | ]8 0x6B8100
+  0x0000000A0000000C | ]8 0x6B810C
+  0x0000000A0000000D | ]8 0x6B8118
+  0x0000000A0000000D | ]8 0x6B8124
+  0x0000000A0000000E | ]8 0x6B8130
+  0x0000000A0000000D | ]8 0x6B813C
+  # +328 (0x148): field_ids[2]
+  0x0000000F00060005 | ]8 0x6B8148
+  0x0000001100000005 | ]8 0x6B8150
+  # +344 (0x158): method_ids[13]
+  0x0000000000000001 | ]8 0x6B8158
+  0x0000001700020001 | ]8 0x6B8160
+  0x0000001800000001 | ]8 0x6B8168
+  0x0000000000040005 | ]8 0x6B8170
+  0x0000001600030005 | ]8 0x6B8178
+  0x0000000000000006 | ]8 0x6B8180
+  0x0000001300010006 | ]8 0x6B8188
+  0x0000001400020006 | ]8 0x6B8190
+  0x0000001500000006 | ]8 0x6B8198
+  0x0000001700020006 | ]8 0x6B81A0
+  0x0000001800000006 | ]8 0x6B81A8
+  0x0000000000000007 | ]8 0x6B81B0
+  0x0000001200050009 | ]8 0x6B81B8
+  # +448 (0x1C0): class_defs[2]
+  0x0000000100000006 | ]8 0x6B81C0
+  1 | ]4 0x6B81C8
   0xFFFFFFFF | ]4 0x6B81D0
-  # ---- DATA SECTION starting at +480 (0x1E0) ----
-  0x6B81E0 > pkg_ptr
-  # 1) type_list (6 items, 4B-aligned): 5 proto param lists + 1 AxilClick interfaces list
+  0x0000000100000005 | ]8 0x6B81E0
+  7 | ]4 0x6B81E8
+  0xFFFFFFFF | ]4 0x6B81F0
+  # ---- DATA SECTION starting at +512 (0x200) ----
+  0x6B8200 > pkg_ptr
+  # 1) type_list (6 items)
   pkg_ptr | - 0x6B8000 | ]8 0x69B160
-  pkg_ptr | - 0x6B8000 | ]4 0x6B810C | 1 | -> pkg4 | 0 | -> pkg2 | 0 | -> pkg2
-  pkg_ptr | - 0x6B8000 | ]4 0x6B8118 | 1 | -> pkg4 | 2 | -> pkg2 | 0 | -> pkg2
-  pkg_ptr | - 0x6B8000 | ]4 0x6B8124 | 1 | -> pkg4 | 4 | -> pkg2 | 0 | -> pkg2
-  pkg_ptr | - 0x6B8000 | ]4 0x6B8130 | 2 | -> pkg4 | 6 | -> pkg2 | 0 | -> pkg2
-  pkg_ptr | - 0x6B8000 | ]4 0x6B813C | 1 | -> pkg4 | 8 | -> pkg2 | 0 | -> pkg2
-  pkg_ptr | - 0x6B8000 | ]4 0x6B81CC | 1 | -> pkg4 | 3 | -> pkg2 | 0 | -> pkg2
-  # 2) string_data (23 strictly sorted UTF-8 MUTF-8 strings)
+  pkg_ptr | - 0x6B8000 | ]4 0x6B8114 | 1 | -> pkg4 | 0 | -> pkg2 | 0 | -> pkg2
+  pkg_ptr | - 0x6B8000 | ]4 0x6B8120 | 1 | -> pkg4 | 2 | -> pkg2 | 0 | -> pkg2
+  pkg_ptr | - 0x6B8000 | ]4 0x6B812C | 1 | -> pkg4 | 4 | -> pkg2 | 0 | -> pkg2
+  pkg_ptr | - 0x6B8000 | ]4 0x6B8138 | 2 | -> pkg4 | 6 | -> pkg2 | 0 | -> pkg2
+  pkg_ptr | - 0x6B8000 | ]4 0x6B8144 | 1 | -> pkg4 | 8 | -> pkg2 | 0 | -> pkg2
+  pkg_ptr | - 0x6B8000 | ]4 0x6B81EC | 1 | -> pkg4 | 3 | -> pkg2 | 0 | -> pkg2
+  # 2) string_data (25 strictly sorted UTF-8 strings)
   pkg_ptr | - 0x6B8000 | ]8 0x69B168
   0 > tmp3
   "<init>" > p_a | -> dex_add_str
@@ -5829,66 +5911,70 @@
   "loadLibrary" > p_a | -> dex_add_str
   "nativeOnClick" > p_a | -> dex_add_str
   "nativeOnCreate" > p_a | -> dex_add_str
+  "nativeOnDestroy" > p_a | -> dex_add_str
   "onClick" > p_a | -> dex_add_str
   "onCreate" > p_a | -> dex_add_str
-  # 3) code_item (4 methods, 4B-aligned)
+  "onDestroy" > p_a | -> dex_add_str
+  # 3) code_item (5 methods, 4B-aligned)
   pkg_ptr | + 3 | & -4 | -> pkg_zero_to
   pkg_ptr | - 0x6B8000 | ]8 0x69B170
-  # code0: MainActivity.<init>()V (regs=1, ins=1, outs=1, insns=4)
+  # code0: MainActivity.<init>()V
   pkg_ptr | - 0x6B8000 | ]8 0x69B178
   0x00010001 | -> pkg4 | 0x00000001 | -> pkg4 | 0 | -> pkg4 | 4 | -> pkg4
   0x00001070 | -> pkg4 | 0x000E0000 | -> pkg4
-  # code1: MainActivity.onCreate(Bundle)V (regs=3, ins=2, outs=2, insns=12)
-  #   invoke-super {v1,v2}, m[1]; const-string v0, s[16]; invoke-static {v0}, m[9]; invoke-virtual {v1,v2}, m[6]; return-void
+  # code1: MainActivity.onCreate(Bundle)V -> super.onCreate(b); loadLibrary("axil_app"); nativeOnCreate(b)
   pkg_ptr | - 0x6B8000 | ]8 0x69B180
   0x00020003 | -> pkg4 | 0x00000002 | -> pkg4 | 0 | -> pkg4 | 12 | -> pkg4
-  0x0001206F | -> pkg4 | 0x001A0021 | -> pkg4 | 0x10710010 | -> pkg4 | 0x00000009 | -> pkg4 | 0x0006206E | -> pkg4 | 0x000E0021 | -> pkg4
-  # code2: AxilClick.<init>(MainActivity, I)V (regs=3, ins=3, outs=1, insns=8)
-  #   invoke-direct {v0}, m[8]; iput-object v1, v0, f[0]; iput v2, v0, f[1]; return-void
+  0x0001206F | -> pkg4 | 0x001A0021 | -> pkg4 | 0x10710010 | -> pkg4 | 0x0000000C | -> pkg4 | 0x0007206E | -> pkg4 | 0x000E0021 | -> pkg4
+  # code2: MainActivity.onDestroy()V -> super.onDestroy(); nativeOnDestroy()
+  pkg_ptr | - 0x6B8000 | ]8 0x69B1A8
+  0x00010001 | -> pkg4 | 0x00000001 | -> pkg4 | 0 | -> pkg4 | 7 | -> pkg4
+  0x0002106F | -> pkg4 | 0x106E0000 | -> pkg4 | 0x00000008 | -> pkg4 | 0x0000000E | -> pkg4
+  # code3: AxilClick.<init>(MainActivity, I)V
   pkg_ptr | - 0x6B8000 | ]8 0x69B188
   0x00030003 | -> pkg4 | 0x00000001 | -> pkg4 | 0 | -> pkg4 | 8 | -> pkg4
-  0x00081070 | -> pkg4 | 0x015B0000 | -> pkg4 | 0x02590000 | -> pkg4 | 0x000E0001 | -> pkg4
-  # code3: AxilClick.onClick(View)V (regs=4, ins=2, outs=2, insns=8)
-  #   iget-object v0, v2, f[0]; iget v1, v2, f[1]; invoke-virtual {v0,v1}, m[5]; return-void
+  0x000B1070 | -> pkg4 | 0x015B0000 | -> pkg4 | 0x02590000 | -> pkg4 | 0x000E0001 | -> pkg4
+  # code4: AxilClick.onClick(View)V
   pkg_ptr | - 0x6B8000 | ]8 0x69B190
   0x00020004 | -> pkg4 | 0x00000002 | -> pkg4 | 0 | -> pkg4 | 8 | -> pkg4
-  0x00002054 | -> pkg4 | 0x00012152 | -> pkg4 | 0x0005206E | -> pkg4 | 0x000E0010 | -> pkg4
+  0x00002054 | -> pkg4 | 0x00012152 | -> pkg4 | 0x0006206E | -> pkg4 | 0x000E0010 | -> pkg4
   # 4) class_data_item (2 classes)
   pkg_ptr | - 0x6B8000 | ]8 0x69B198
-  # class_data[0]: MainActivity (0 static, 0 inst, 1 direct [m4], 3 virtual [m5, m6, m7])
-  pkg_ptr | - 0x6B8000 | ]4 0x6B81B8
-  0 | -> pkg1 | 0 | -> pkg1 | 1 | -> pkg1 | 3 | -> pkg1
-  4 > tmp | -> dex_uleb | 0x10001 > tmp | -> dex_uleb | 0x69B178 | [8 > tmp | -> dex_uleb
-  5 > tmp | -> dex_uleb | 0x101 > tmp | -> dex_uleb | 0 | -> pkg1
+  # class_data[0]: MainActivity (0 static, 0 inst, 1 direct [m5], 5 virtual [m6, m7, m8, m9, m10])
+  pkg_ptr | - 0x6B8000 | ]4 0x6B81D8
+  0 | -> pkg1 | 0 | -> pkg1 | 1 | -> pkg1 | 5 | -> pkg1
+  5 > tmp | -> dex_uleb | 0x10001 > tmp | -> dex_uleb | 0x69B178 | [8 > tmp | -> dex_uleb
+  6 > tmp | -> dex_uleb | 0x101 > tmp | -> dex_uleb | 0 | -> pkg1
+  1 > tmp | -> dex_uleb | 0x101 > tmp | -> dex_uleb | 0 | -> pkg1
   1 > tmp | -> dex_uleb | 0x101 > tmp | -> dex_uleb | 0 | -> pkg1
   1 > tmp | -> dex_uleb | 1 > tmp | -> dex_uleb | 0x69B180 | [8 > tmp | -> dex_uleb
-  # class_data[1]: AxilClick (0 static, 2 inst [f0, f1], 1 direct [m2], 1 virtual [m3])
-  pkg_ptr | - 0x6B8000 | ]4 0x6B81D8
+  1 > tmp | -> dex_uleb | 1 > tmp | -> dex_uleb | 0x69B1A8 | [8 > tmp | -> dex_uleb
+  # class_data[1]: AxilClick (0 static, 2 inst [f0, f1], 1 direct [m3], 1 virtual [m4])
+  pkg_ptr | - 0x6B8000 | ]4 0x6B81F8
   0 | -> pkg1 | 2 | -> pkg1 | 1 | -> pkg1 | 1 | -> pkg1
   0 | -> pkg1 | 1 | -> pkg1 | 1 | -> pkg1 | 1 | -> pkg1
-  2 > tmp | -> dex_uleb | 0x10001 > tmp | -> dex_uleb | 0x69B188 | [8 > tmp | -> dex_uleb
-  3 > tmp | -> dex_uleb | 1 > tmp | -> dex_uleb | 0x69B190 | [8 > tmp | -> dex_uleb
-  # 5) map_list (4B-aligned, 12 items in ascending offset order)
+  3 > tmp | -> dex_uleb | 0x10001 > tmp | -> dex_uleb | 0x69B188 | [8 > tmp | -> dex_uleb
+  4 > tmp | -> dex_uleb | 1 > tmp | -> dex_uleb | 0x69B190 | [8 > tmp | -> dex_uleb
+  # 5) map_list (4B-aligned, 12 items)
   pkg_ptr | + 3 | & -4 | -> pkg_zero_to
   pkg_ptr | - 0x6B8000 | ]4 0x6B8034
   pkg_ptr | - 0x6B8000 | ]8 0x69B1A0
   12 | -> pkg4
   0x0000 > tmp | 1 > tmp2 | 0 > tmp3 | -> dex_map_item
-  0x0001 > tmp | 23 > tmp2 | 112 > tmp3 | -> dex_map_item
-  0x0002 > tmp | 11 > tmp2 | 204 > tmp3 | -> dex_map_item
-  0x0003 > tmp | 6 > tmp2 | 248 > tmp3 | -> dex_map_item
-  0x0004 > tmp | 2 > tmp2 | 320 > tmp3 | -> dex_map_item
-  0x0005 > tmp | 10 > tmp2 | 336 > tmp3 | -> dex_map_item
-  0x0006 > tmp | 2 > tmp2 | 416 > tmp3 | -> dex_map_item
+  0x0001 > tmp | 25 > tmp2 | 112 > tmp3 | -> dex_map_item
+  0x0002 > tmp | 11 > tmp2 | 212 > tmp3 | -> dex_map_item
+  0x0003 > tmp | 6 > tmp2 | 256 > tmp3 | -> dex_map_item
+  0x0004 > tmp | 2 > tmp2 | 328 > tmp3 | -> dex_map_item
+  0x0005 > tmp | 13 > tmp2 | 344 > tmp3 | -> dex_map_item
+  0x0006 > tmp | 2 > tmp2 | 448 > tmp3 | -> dex_map_item
   0x1001 > tmp | 6 > tmp2 | 0x69B160 | [8 > tmp3 | -> dex_map_item
-  0x2002 > tmp | 23 > tmp2 | 0x69B168 | [8 > tmp3 | -> dex_map_item
-  0x2001 > tmp | 4 > tmp2 | 0x69B170 | [8 > tmp3 | -> dex_map_item
+  0x2002 > tmp | 25 > tmp2 | 0x69B168 | [8 > tmp3 | -> dex_map_item
+  0x2001 > tmp | 5 > tmp2 | 0x69B170 | [8 > tmp3 | -> dex_map_item
   0x2000 > tmp | 2 > tmp2 | 0x69B198 | [8 > tmp3 | -> dex_map_item
   0x1000 > tmp | 1 > tmp2 | 0x69B1A0 | [8 > tmp3 | -> dex_map_item
-  # Patch file_size, data_size, Adler-32 checksum, and save length to 0x69B100
   pkg_ptr | - 0x6B8000 > tmp3
   tmp3 | ]4 0x6B8020
-  tmp3 | - 480 | ]4 0x6B8068
+  tmp3 | - 512 | ]4 0x6B8068
   tmp3 | ]8 0x69B100
   -> dex_adler32
   tmp | ]4 0x6B8008
@@ -5930,7 +6016,10 @@
   0x69B110 | [8 | ]8 e_addr
   e_addr | + 8 > e_addr
   0x69B118 | [8 | ]8 e_addr
-  # Local File Header (30B): PK\x03\x04, ver=20, flags=0, method=0(STORE), time/date=0, crc, sz, sz, nlen, xlen=0
+  # Compute optional 16 KB alignment extra-field padding when 0x69B14C == 1 (Android 15+ .so page alignment!)
+  0 | ]8 0x69B1BC
+  0x69B14C | [8 | ? [ == 1 : -> zip_calc_16k_pad | 0 ]
+  # Local File Header (30B): PK\x03\x04, ver=20, flags=0, method=0(STORE), time/date=0, crc, sz, sz, nlen, xlen
   0x04034B50 | -> pkg4
   20 | -> pkg2
   0 | -> pkg2
@@ -5940,13 +6029,20 @@
   0x69B128 | [8 | -> pkg4
   0x69B128 | [8 | -> pkg4
   0x69B118 | [8 | -> pkg2
-  0 | -> pkg2
+  0x69B1BC | [8 | -> pkg2
   # Name bytes
   0 > k
   0x69B110 | [8 > p_a
   0x69B118 | [8 > tmp2
   k | @ [ < tmp2 :
     p_a | + k | [1 | -> pkg1
+    k | + 1 > k
+  ]
+  # Extra field zero-padding for 16 KB alignment (when xlen > 0)
+  0 > k
+  0x69B1BC | [8 > tmp2
+  k | @ [ < tmp2 :
+    0 | -> pkg1
     k | + 1 > k
   ]
   # Payload bytes
@@ -5957,6 +6053,12 @@
     p_a | + k | [1 | -> pkg1
     k | + 1 > k
   ]
+]
+
+::zip_calc_16k_pad [
+  pkg_ptr | - 0x6C0000 | + 30 > tmp
+  0x69B118 | [8 | + tmp | & 16383 > tmp2
+  16384 | - tmp2 | & 16383 | ]8 0x69B1BC
 ]
 
 ::write_zip_cd [
@@ -6137,7 +6239,8 @@
   -> write_android_axml
   # 4) Pack ZIP/APK at 0x6C0000
   0x6C0000 > pkg_ptr
-  # Entry 0: AndroidManifest.xml
+  # Entry 0: AndroidManifest.xml (unpadded)
+  0 | ]8 0x69B14C
   "AndroidManifest.xml" > p_a
   p_a | + 8 | ]8 0x69B110
   p_a | [8 | ]8 0x69B118
@@ -6145,7 +6248,8 @@
   0x69B148 | [8 | ]8 0x69B128
   0x69B200 | ]8 0x69B130
   -> write_zip_entry
-  # Entry 1: classes.dex
+  # Entry 1: classes.dex (unpadded)
+  0 | ]8 0x69B14C
   "classes.dex" > p_a
   p_a | + 8 | ]8 0x69B110
   p_a | [8 | ]8 0x69B118
@@ -6153,7 +6257,8 @@
   0x69B100 | [8 | ]8 0x69B128
   0x69B240 | ]8 0x69B130
   -> write_zip_entry
-  # Entry 2: lib/arm64-v8a/libaxil_app.so
+  # Entry 2: lib/arm64-v8a/libaxil_app.so (16 KB ZIP page-aligned for Android 15+!)
+  1 | ]8 0x69B14C
   "lib/arm64-v8a/libaxil_app.so" > p_a
   p_a | + 8 | ]8 0x69B110
   p_a | [8 | ]8 0x69B118
@@ -6161,6 +6266,7 @@
   0x69B108 | [8 | ]8 0x69B128
   0x69B280 | ]8 0x69B130
   -> write_zip_entry
+  0 | ]8 0x69B14C
   # Central Directory
   pkg_ptr | - 0x6C0000 | ]8 0x69B140
   0x69B200 > e_addr | -> write_zip_cd
