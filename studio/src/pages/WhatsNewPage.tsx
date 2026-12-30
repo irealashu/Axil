@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '8.0.1',
+      title: 'Real-Hardware ARM64 .so Shared PIC Arg-Stack Counter & Win64 303 | $$ () Fix',
+      items: [
+        'Replaced per-function _asp stack local in lesilc.axil & lesilc.lesil with a zero-initialized shared PIC .bss counter at 0x57EFF8 indexing 0x58F000 + idx * 8 — eliminating SIGSEGV at 0x31 on real Android ARM64 .so hardware where module top-level init never runs.',
+        'Fixed scratch-slot collision (0x69B030 -> 0x69B068) in axilc.axil write_win_syscall so 303 | $$ () returns 0x570000 (5701632) on Windows x86-64 identically to PIC RW- .bss on Android ARM64.',
+        'Verified 28/28 native zero-Python checks and synced every active version string across Axil, Lesil, tools, docs, and Studio to v8.0.1.'
+      ]
+    },
+    {
       version: '8.0.0',
       title: 'AAPCS64 CallVoidMethodA/NewObjectA, Real ui_render_tree, 16-Param Call Stack, JNI Signatures & 5-Entry Resource APK',
       items: [

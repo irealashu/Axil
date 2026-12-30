@@ -2,6 +2,11 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [8.0.1] — Real-Hardware ARM64 `.so` Shared PIC Arg-Stack Counter & Win64 `303 | $$ ()` Fix
+- **Shared PIC `.bss` Argument Stack Counter (`lesil-lang/compiler/lesilc.axil` & `lesilc.lesil`)**: Replaced per-function `_asp` stack local with a zero-initialized shared PIC `.bss` counter at `0x57EFF8` indexing `0x58F000 + idx * 8` — eliminating `SIGSEGV` at `0x31` on real Android ARM64 `.so` hardware where module top-level init never runs.
+- **Win64 `303 | $$ ()` Fix (`axil-lang/src/axilc.axil`)**: Fixed scratch-slot collision (`0x69B030` → `0x69B068`) in `write_win_syscall` so `303 | $$ ()` returns `0x570000` (`5701632`) identically on Windows x86-64 (matching PIC RW- `.bss` on Android ARM64).
+- Rebuilt `axilc.exe` (`stage2 == stage3`), Linux ELF64 `axilc_stage1/2/3`, `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, verified **28/28** native checks, and synced every active version string to `v8.0.1`.
+
 ## [8.0.0] — AAPCS64 `CallVoidMethodA`/`NewObjectA`, Real `ui_render_tree`, 16-Param Call Stack, JNI Signatures & 5-Entry Resource APK
 - **AAPCS64 Float-Safe JNI (`axil-lang/lib/android.axil`, `android_ui.axil`)**: Added `NewObjectA` (`240`), `CallObjectMethodA` (`288`), and `CallVoidMethodA` (`504`) and migrated all View helpers to pass `jvalue*` arrays in memory (`303 | $$ () + 0xE800`), eliminating ARM64 C varargs float ABI bugs on `setTextSize`, `setCornerRadius`, and `LayoutParams` weight.
 - **Real Zero-HTML Android View Builder (`lesil-lang/std/ui/compose.lesil`)**: Wired `ui_render_tree(env, activity)` to instantiate real `LinearLayout`, `TextView` (saving `NewGlobalRef` handles at `arena+0xE000`), and `Button` (attaching DEX-emitted `AxilClick(activity, action_id)`) and call `Activity.setContentView(root)`, plus `ui_destroy_tree(env)` releasing all `GlobalRef` handles in `nativeOnDestroy`.

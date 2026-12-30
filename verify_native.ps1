@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v8.0.0
+# Native Zero-Python Verification Suite for Axil & Lesil v8.0.1
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -329,6 +329,13 @@ fn main() {
     $zv8.Dispose()
     if (-not $hasRes) { throw 'Missing resources.arsc or ic_launcher.png in APK!' }
     Pass '5-entry lesilc.exe apk (--android-pkg/--label + resources.arsc + PNG icon + 16KB .so)'
+
+    # 20. Win64 303 | $$ () returns 0x570000 (5701632)
+    $a303Src = Join-Path $Tmp 't303.axil'; $a303Exe = Join-Path $Tmp 't303.exe'
+    '303 | $$ () | $' | Set-Content $a303Src -Encoding ASCII
+    & $Axilc $a303Src -o $a303Exe
+    if ($LASTEXITCODE -ne 0 -or (& $a303Exe | Out-String).Trim() -ne '5701632') { throw 'Win64 303 | $$ () did not return 0x570000!' }
+    Pass 'Win64 303 | $$ () PIC arena base -> 5701632 (0x570000)'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {

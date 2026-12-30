@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v8.0.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v8.0.1
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -3815,10 +3815,16 @@
   out_ptr | ]8 0x69B020
   0 | -> emit4
   # cmp rax, 303; jne +10; mov eax, 0x570000; jmp _ret
-  0x48 | -> emit1 ; 0x3D | -> emit1 ; 303 | -> emit4
-  0x75 | -> emit1 ; 10 | -> emit1
-  0xB8 | -> emit1 ; 0x570000 | -> emit4
-  0xE9 | -> emit1 ; out_ptr | ]8 0x69B030 ; 0 | -> emit4
+  0x48 | -> emit1
+  0x3D | -> emit1
+  303 | -> emit4
+  0x75 | -> emit1
+  10 | -> emit1
+  0xB8 | -> emit1
+  0x570000 | -> emit4
+  0xE9 | -> emit1
+  out_ptr | ]8 0x69B068
+  0 | -> emit4
   # default: xor eax, eax; jmp _ret
   0x31 | -> emit1
   0xC0 | -> emit1
@@ -4118,7 +4124,7 @@
   # _ret: patch all jumps to _ret
   out_ptr > tmp2
   0x69B028 | [8 > tmp | -> patch_rel32
-  0x69B030 | [8 > tmp | -> patch_rel32
+  0x69B068 | [8 > tmp | -> patch_rel32
   0x69B030 | [8 > tmp | -> patch_rel32
   0x69B038 | [8 > tmp | -> patch_rel32
   0x69B040 | [8 > tmp | -> patch_rel32

@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v8.0.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v8.0.1 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -564,9 +564,9 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v8.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v8.0.1 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
-  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0x58F000 > _asp\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
+  "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
   "::_lesil_region_alloc [\n  + 7 | & -8 > _ra_sz\n  0x57FFF8 | [8 > _ra_p\n  _ra_p | + _ra_sz | ]8 0x57FFF8\n  _ra_p\n]\n" > p_a
   -> emit_str
@@ -864,7 +864,7 @@
   a_cnt | ? [ > 0 : -> emit_sub_p0 | 0 ]
   a_cnt | - 1 | ]8 0x628090
   0x628090 | [8 | @ [ >= 1 :
-    "  _asp | - 8 > _asp\n  _asp | [8 > " > p_a
+    "  0x57EFF8 | [8 | - 1 | ]8 0x57EFF8\n  0x57EFF8 | [8 | * 8 | + 0x58F000 | [8 > " > p_a
     -> emit_str
     0x628090 | [8 | * 16 | + 0x628100 > tmp3
     tmp3 | [8 > p_a
@@ -1570,8 +1570,10 @@
 ::call_push_arg [
   -> next_tok
   -> next_tok
+  "0x57EFF8 | [8 | * 8 | + 0x58F000 > _ap\n" > p_a
+  -> emit_str
   -> emit_tok_val
-  " | ]8 _asp\n_asp | + 8 > _asp\n" > p_a
+  " | ]8 _ap\n0x57EFF8 | [8 | + 1 | ]8 0x57EFF8\n" > p_a
   -> emit_str
   1 > tmp
 ]
