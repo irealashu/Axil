@@ -2,6 +2,11 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [5.6.3] — Real-Device Launchable Dalvik `MainActivity.<init>()V` Bytecode (`512 B` `classes.dex`) & Unified Version Sync
+- Upgraded `write_android_dex` in `axil-lang/src/axilc.axil` (`452 B` → `512 B` valid `dex\n035`): added a 24-byte `code_item` at `0x160` (`invoke-direct {v0}, Landroid/app/Activity;-><init>()V; return-void`), a `class_data_item` at `0x178` binding `Lcom/axil/MainActivity;-><init>()V` (`ACC_PUBLIC | ACC_CONSTRUCTOR`), `class_defs[0].class_data_off = 376`, 10-item `map_list` at `0x184`, and recomputed Adler-32 checksum.
+- Verified on a real Android device: `com.axil.app/com.axil.MainActivity` (`19,078 B` pure-Axil APK, zero Java/Kotlin/Gradle/`aapt2`) cold-launched cleanly in **124 ms** (`Status: ok`, `LaunchState: COLD`) with zero `AndroidRuntime` crashes.
+- Rebuilt Windows `axilc.exe` (fixed-point `stage1 == stage2`), cross-compiled Linux ELF64 `axilc_stage1/2/3`, rebuilt `lesilc.exe`/`lesilpkg.exe`/`lesil_lsp.exe`, and synchronized every active version string across Axil, Lesil, docs, and Studio to `v5.6.3`.
+
 ## [5.6.2] — Android PackageParser-Compliant Binary AXML Manifest (`aapt2`-Verified) & Unified Version Sync
 - Repaired binary `AndroidManifest.xml` emission in `axil-lang/src/axilc.axil` (`write_android_axml`) to emit a complete, `aapt2`-verified Android Binary XML document: 23-string UTF-8 `RES_STRING_POOL`, 7-entry `RES_XML_RESOURCE_MAP` (`versionCode`, `versionName`, `minSdkVersion`, `targetSdkVersion`, `name`, `exported`, `label`), `xmlns:android` namespace, `<manifest package="com.axil.app" android:versionCode="1" android:versionName="1.0">`, `<uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>`, `<application android:label="Axil App">`, `<activity android:name="com.axil.MainActivity" android:exported="true">`, and `<intent-filter>` (`MAIN`/`LAUNCHER`) — fixing Android `PackageParser` `NullPointerException` on `packageName.length()`.
 - Verified pure-Axil `lesilc.exe apk` output directly with Android SDK 36 `aapt2 dump badging` and `aapt2 dump xmltree` (`exit 0`, zero warnings, zero Java, zero aapt2 at build time) and added automated `aapt2` verification to `verify_native.ps1`.

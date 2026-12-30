@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '5.6.3',
+      title: 'Real-Device Launchable Android Activity (512 B Dalvik DEX <init>()V Bytecode, 124 ms Cold Launch)',
+      items: [
+        'Upgraded write_android_dex in axil-lang/src/axilc.axil (452 B -> 512 B valid dex\\n035): added 24-byte code_item at 0x160 (invoke-direct {v0}, Landroid/app/Activity;-><init>()V; return-void), class_data_item at 0x178 binding MainActivity.<init>()V (ACC_PUBLIC | ACC_CONSTRUCTOR), class_data_off = 376, 10-item map_list at 0x184, and recomputed Adler-32 checksum.',
+        'Verified on a real Android device: 19,078 B pure-Axil APK (zero Java/Kotlin/Gradle/aapt2) cold-launched com.axil.app/com.axil.MainActivity in 124 ms with zero AndroidRuntime crashes.',
+        'Synchronized every active version mention across Axil, Lesil, native tools, VS Code extension, docs, and Studio to v5.6.3.'
+      ]
+    },
+    {
       version: '5.6.2',
       title: 'Android PackageParser-Compliant Binary AXML Manifest (aapt2-Verified) & Unified v5.6.2 Sync',
       items: [

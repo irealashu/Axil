@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v5.6.2
+# Native Zero-Python Verification Suite for Axil & Lesil v5.6.3
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
 $Axilc = Join-Path $Repo 'axil-lang\bin\axilc.exe'
@@ -216,7 +216,7 @@ fn main() {
     $dexLen = $z.GetEntry('classes.dex').Length
     $soLen  = $z.GetEntry('lib/arm64-v8a/libaxil_app.so').Length
     $z.Dispose()
-    if ($manLen -lt 900 -or $dexLen -lt 452 -or $soLen -lt 16384) { throw "Invalid APK entries: manifest=$manLen dex=$dexLen so=$soLen" }
+    if ($manLen -lt 900 -or $dexLen -lt 512 -or $soLen -lt 16384) { throw "Invalid APK entries: manifest=$manLen dex=$dexLen so=$soLen" }
     $aapt2Path = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0\aapt2.exe"
     if (Test-Path $aapt2Path) {
         $badging = (& $aapt2Path dump badging $ccApk | Out-String)

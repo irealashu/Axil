@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v5.6.2
+# Axil Self-Hosting Native Compiler (axilc.axil) v5.6.3
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so.
 # ============================================================================
 #
@@ -5704,19 +5704,19 @@
 ::pkg_axml_u8 [ p_a | [8 | -> pkg1 | -> pkg_dex_str ]
 
 ::write_android_dex [
-  # Pure-Axil Dalvik Executable (classes.dex, dex\n035\0) at 0x6B8000 (452B: 8 strings, 5 types, 1 proto, 2 methods, 1 class_def, Adler-32)
+  # Pure-Axil Dalvik Executable (classes.dex, dex\n035\0) at 0x6B8000 (512B: 8 strings, 5 types, 1 proto, 2 methods, 1 class_def + <init>()V, Adler-32)
   0x6B8000 > pkg_ptr
-  0x6B81C4 | -> pkg_zero_to
+  0x6B8200 | -> pkg_zero_to
   0x003533300A786564 | ]8 0x6B8000
-  0x00000070000001C4 | ]8 0x6B8020
+  0x0000007000000200 | ]8 0x6B8020
   0x12345678 | ]4 0x6B8028
-  352 | ]4 0x6B8034
+  388 | ]4 0x6B8034
   0x0000007000000008 | ]8 0x6B8038
   0x0000009000000005 | ]8 0x6B8040
   0x000000A400000001 | ]8 0x6B8048
   0x000000B000000002 | ]8 0x6B8058
   0x000000C000000001 | ]8 0x6B8060
-  0x000000E0000000E4 | ]8 0x6B8068
+  0x000000E000000120 | ]8 0x6B8068
   # +112: string_ids[8], +144: type_ids[5], +164: proto_ids[1], +176: method_ids[2], +192: class_defs[1]
   0x000000E8000000E0 | ]8 0x6B8070
   0x0000011500000100 | ]8 0x6B8078
@@ -5729,6 +5729,8 @@
   2 | ]4 0x6B80B8
   0x0000000100000002 | ]8 0x6B80C0
   0xFFFFFFFF | ]4 0x6B80D0
+  # class_defs[0].class_data_off = 376 (0x178)
+  376 | ]4 0x6B80D8
   # +224 (0xE0): string_data[8]
   0x6B80E0 > pkg_ptr
   "<init>" > p_a | -> pkg_dex_str
@@ -5739,24 +5741,47 @@
   "V" > p_a | -> pkg_dex_str
   "loadLibrary" > p_a | -> pkg_dex_str
   "onCreate" > p_a | -> pkg_dex_str
-  # +352 (0x160): map_list (8 items = 100B -> 452B total)
-  8 | ]4 0x6B8160
-  1 | ]4 0x6B8168
-  0x0000000800000001 | ]8 0x6B8170
-  112 | ]4 0x6B8178
-  0x0000000500000002 | ]8 0x6B817C
-  144 | ]4 0x6B8184
-  0x0000000100000003 | ]8 0x6B8188
-  164 | ]4 0x6B8190
-  0x0000000200000005 | ]8 0x6B8194
-  176 | ]4 0x6B819C
-  0x0000000100000006 | ]8 0x6B81A0
-  192 | ]4 0x6B81A8
-  0x0000000800002002 | ]8 0x6B81AC
-  224 | ]4 0x6B81B4
-  0x0000000100001000 | ]8 0x6B81B8
-  352 | ]4 0x6B81C0
-  452 > tmp3 | -> dex_adler32 | tmp | ]4 0x6B8008 | 452 | ]8 0x69B100
+  # +352 (0x160): code_item for MainActivity.<init>()V (24B): invoke-direct {v0}, Activity.<init>()V; return-void
+  0x00010001 | ]4 0x6B8160
+  0x00000001 | ]4 0x6B8164
+  0 | ]4 0x6B8168
+  4 | ]4 0x6B816C
+  0x00001070 | ]4 0x6B8170
+  0x000E0000 | ]4 0x6B8174
+  # +376 (0x178): class_data_item (10B + 2B pad -> +388): 1 direct method = method_ids[1], access=0x10001, code_off=352
+  0x6B8178 > pkg_ptr
+  0 | -> pkg1
+  0 | -> pkg1
+  1 | -> pkg1
+  0 | -> pkg1
+  1 | -> pkg1
+  0x81 | -> pkg1
+  0x80 | -> pkg1
+  0x04 | -> pkg1
+  0xE0 | -> pkg1
+  0x02 | -> pkg1
+  # +388 (0x184): map_list (10 items = 124B -> 512B total)
+  10 | ]4 0x6B8184
+  1 | ]4 0x6B818C
+  0x0000000800000001 | ]8 0x6B8194
+  112 | ]4 0x6B819C
+  0x0000000500000002 | ]8 0x6B81A0
+  144 | ]4 0x6B81A8
+  0x0000000100000003 | ]8 0x6B81AC
+  164 | ]4 0x6B81B4
+  0x0000000200000005 | ]8 0x6B81B8
+  176 | ]4 0x6B81C0
+  0x0000000100000006 | ]8 0x6B81C4
+  192 | ]4 0x6B81CC
+  0x0000000800002002 | ]8 0x6B81D0
+  224 | ]4 0x6B81D8
+  0x0000000100002001 | ]8 0x6B81DC
+  352 | ]4 0x6B81E4
+  0x0000000100002000 | ]8 0x6B81E8
+  376 | ]4 0x6B81F0
+  0x0000000100001000 | ]8 0x6B81F4
+  388 | ]4 0x6B81FC
+  512 > tmp3 | -> dex_adler32 | tmp | ]4 0x6B8008 | 512 | ]8 0x69B100
 ]
 
 ::zip_crc32 [
