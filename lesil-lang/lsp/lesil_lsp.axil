@@ -1,5 +1,53 @@
-# lesil_lsp.axil — 100% Pure-Axil Native Lesil Language Server (v10.5.0, Zero Python!)
+# lesil_lsp.axil — 100% Pure-Axil Native Lesil Language Server (v11.0.0, Zero Python!)
 # Compiled directly by axilc.exe -> lesil-lang/bin/lesil_lsp.exe
-# Emits full LSP capabilities (hover, go-to-definition, diagnostics, completion).
+# Modes:
+#   lesil_lsp                       -> emits full JSON-RPC initialize capabilities (hover, definition, completion, rename, documentSymbol, diagnostics)
+#   lesil_lsp --diagnose <f.lesil>  -> runs live JSON diagnostics via lesilc.exe check --json
 
-"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\"|\"]},\"diagnosticProvider\":{\"interFileDependencies\":false,\"workspaceDiagnostics\":false}},\"serverInfo\":{\"name\":\"lesil-lsp\",\"version\":\"10.5.0\",\"runtime\":\"pure-axil\"}}}\n" | $
+0 > cmd_p
+0 > p_a
+0 > j
+0 > k
+0 > tmp
+0 > tmp2
+
+::c_put [ ]1 cmd_p | cmd_p | + 1 > cmd_p ]
+::c_str [
+  p_a | [8 > tmp2 | p_a | + 8 > p_a | 0 > j
+  j | @ [ < tmp2 : p_a | + j | [1 | -> c_put | j | + 1 > j ]
+]
+::c_cstr [
+  0 > j
+  p_a | + j | [1 | @ [ != 0 : p_a | + j | [1 | -> c_put | j | + 1 > j | p_a | + j | [1 ]
+]
+::emit_dir [
+  tmp | + 1 > tmp2 | 0 > j
+  j | @ [ < tmp2 : p_a | + j | [1 | -> c_put | j | + 1 > j ]
+]
+::do_diagnose [
+  0x610000 > cmd_p
+  34 | -> c_put
+  34 | -> c_put
+  0x69FE00 | [8 > p_a
+  -1 > tmp | 0 > j
+  p_a | + j | [1 | @ [ != 0 :
+    p_a | + j | [1 > tmp2
+    tmp2 | ? [ == 92 : j > tmp | 0 ]
+    tmp2 | ? [ == 47 : j > tmp | 0 ]
+    j | + 1 > j
+    p_a | + j | [1
+  ]
+  tmp | ? [ >= 0 : -> emit_dir | 0 ]
+  "lesilc.exe\" check \"" > p_a | -> c_str
+  arg2 > p_a | -> c_cstr
+  "\" --json\"" > p_a | -> c_str
+  0 | -> c_put
+  300 | $$ ("msvcrt.dll") > tmp
+  301 | $$ (tmp, "system") > tmp2
+  302 | $$ (tmp2, 0x610000) > k
+]
+::do_init_caps [
+  "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"renameProvider\":true,\"documentSymbolProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\"|\",\":\"]},\"diagnosticProvider\":{\"interFileDependencies\":false,\"workspaceDiagnostics\":false}},\"serverInfo\":{\"name\":\"lesil-lsp\",\"version\":\"11.0.0\",\"runtime\":\"pure-axil\"}}}\n" | $
+]
+
+argc | ? [ >= 3 : -> do_diagnose | -> do_init_caps ]

@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v10.5.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v11.0.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -5803,15 +5803,21 @@
 ]
 
 ::parse_flag_long [
-  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105), --perm-internet (p=112)
+  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105), --perm-internet (p=112), --debug-map (d=100)
   p_a | + 2 | [1 | ? [
     116 : -> parse_flag_target
     97 : -> parse_flag_apkg
     108 : -> parse_flag_label
     105 : -> parse_flag_icon
     112 : -> parse_flag_perm_net
+    100 : -> parse_flag_dbgmap
     _ : k | + 1 > k
   ]
+]
+
+::parse_flag_dbgmap [
+  k | + 1 | * 8 | + 0x69FE00 | [8 | ]8 0x69B1E0
+  k | + 2 > k
 ]
 
 ::parse_flag_perm_net [
@@ -5851,6 +5857,7 @@
 ::chk_target_arm_or_apk [
   p_b | + 9 | [1 | ? [
     112 : 3 > target_arm64
+    97  : 4 > target_arm64
     _   : 1 > target_arm64
   ]
 ]
@@ -6889,6 +6896,154 @@
   3 | $$ (k, 0, 0, 0)
 ]
 
+::write_android_aab [
+  # Play Store Android App Bundle (.aab) ZIP: BundleConfig.pb + base/{manifest,dex,lib/arm64-v8a,resources.pb,res}
+  android_pkg | ]8 0x69B158
+  android_pkg | ? [ == 0 : -> apk_default_jni_pkg | 0 ]
+  -> write_android_so
+  pkg_len | ]8 0x69B108
+  0x69B158 | [8 > android_pkg
+  -> write_android_dex
+  -> write_android_axml
+  -> write_android_arsc
+  0x7C0000 > pkg_ptr
+  # Entry 0: BundleConfig.pb (minimal valid protobuf: bundletool.version = "1.17.1")
+  0 | ]8 0x69B14C
+  0x0A | ]1 0x6B96FE
+  0x08 | ]1 0x6B96FF
+  0x312E37312E31060A | ]8 0x6B9700
+  "BundleConfig.pb" > p_a
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x6B96FE | ]8 0x69B120
+  10 | ]8 0x69B128
+  0x69B200 | ]8 0x69B130
+  -> write_zip_entry
+  # Entry 1: base/manifest/AndroidManifest.xml
+  "base/manifest/AndroidManifest.xml" > p_a
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x6B7800 | ]8 0x69B120
+  0x69B148 | [8 | ]8 0x69B128
+  0x69B240 | ]8 0x69B130
+  -> write_zip_entry
+  # Entry 2: base/dex/classes.dex
+  "base/dex/classes.dex" > p_a
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x6B8000 | ]8 0x69B120
+  0x69B100 | [8 | ]8 0x69B128
+  0x69B280 | ]8 0x69B130
+  -> write_zip_entry
+  # Entry 3: base/lib/arm64-v8a/libaxil_app.so
+  "base/lib/arm64-v8a/libaxil_app.so" > p_a
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x700000 | ]8 0x69B120
+  0x69B108 | [8 | ]8 0x69B128
+  0x69B2C0 | ]8 0x69B130
+  -> write_zip_entry
+  # Entry 4: base/resources.pb
+  "base/resources.pb" > p_a
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x6B9900 | ]8 0x69B120
+  584 | ]8 0x69B128
+  0x69B300 | ]8 0x69B130
+  -> write_zip_entry
+  # Entry 5: base/res/mipmap-xxhdpi/ic_launcher.png
+  0x6B9800 | ]8 0x69B120
+  67 | ]8 0x69B128
+  0x0A1A0A0D474E5089 | ]8 0x6B9800
+  0x524448490D000000 | ]8 0x6B9808
+  0x0100000001000000 | ]8 0x6B9810
+  0x900000000208 | ]8 0x6B9818
+  0x0A00000053DE77 | ]8 0x6B981E
+  0x78016354414449 | ]8 0x6B9825
+  0x0000050001020060 | ]8 0x6B982C
+  0x0000000029D50200 | ]8 0x6B9832
+  0x826042AE444E4549 | ]8 0x6B983B
+  0x69B1B8 | [8 | ? [ != 0 : -> apk_load_custom_icon | 0 ]
+  "base/res/mipmap-xxhdpi/ic_launcher.png" > p_a
+  p_a | + 8 | ]8 0x69B110
+  p_a | [8 | ]8 0x69B118
+  0x69B340 | ]8 0x69B130
+  -> write_zip_entry
+  # Central Directory (6 entries)
+  pkg_ptr | - 0x7C0000 | ]8 0x69B140
+  0x69B200 > e_addr | -> write_zip_cd
+  0x69B240 > e_addr | -> write_zip_cd
+  0x69B280 > e_addr | -> write_zip_cd
+  0x69B2C0 > e_addr | -> write_zip_cd
+  0x69B300 > e_addr | -> write_zip_cd
+  0x69B340 > e_addr | -> write_zip_cd
+  # End of Central Directory (22B)
+  0x06054B50 | -> pkg4
+  0 | -> pkg4
+  6 | -> pkg2
+  6 | -> pkg2
+  pkg_ptr | - 0x7C0000 > tmp3
+  tmp3 | - 12 | -> pkg4
+  0x69B140 | [8 | -> pkg4
+  0 | -> pkg2
+  0x69B140 | [8 > tmp2
+  pkg_ptr | - 0x7C0000 | - 22 | - tmp2 > tmp3
+  pkg_ptr | - 10 > e_addr
+  tmp3 | ]4 e_addr
+  pkg_ptr | - 0x7C0000 > pkg_len
+]
+
+::finish_aab [
+  -> write_android_aab
+  -> open_custom_out
+  k | ? [ < 0 : "Error: cannot open output file\n" | !$ | 0 ]
+  1 | $$ (k, 0x7C0000, pkg_len, 0)
+  3 | $$ (k, 0, 0, 0)
+]
+
+::dbg_put1 [ ]1 pkg_ptr | pkg_ptr | + 1 > pkg_ptr ]
+::dbg_hex_d [ tmp2 | + 48 | -> dbg_put1 ]
+::dbg_hex_a [ tmp2 | + 55 | -> dbg_put1 ]
+::dbg_put_hex8 [
+  # Emit 8-char hex u32 from tmp
+  28 > j
+  j | @ [ >= 0 :
+    tmp | >> j | & 15 > tmp2
+    tmp2 | ? [ < 10 : -> dbg_hex_d | -> dbg_hex_a ]
+    j | - 4 > j
+  ]
+]
+::write_debug_map [
+  # Emit crash-symbolication .sym map at 0x69B1E0: "0x<hex_off> <sub_name>\n"
+  0x6B9000 > pkg_ptr
+  0 > k
+  k | @ [ < sub_cnt :
+    k | * 32 | + 0x610000 > e_addr
+    48 | -> dbg_put1
+    120 | -> dbg_put1
+    e_addr | + 16 | [8 > tmp
+    -> dbg_put_hex8
+    32 | -> dbg_put1
+    e_addr | [8 > p_a
+    e_addr | + 8 | [8 > tmp2
+    0 > j
+    j | @ [ < tmp2 :
+      p_a | + j | [1 | -> dbg_put1
+      j | + 1 > j
+    ]
+    10 | -> dbg_put1
+    k | + 1 > k
+  ]
+  pkg_ptr | - 0x6B9000 > tmp3
+  0x69B1E0 | [8 > p_a
+  257 | $$ (-100, p_a, 577, 420) > k
+  k | ? [ >= 0 : -> dbg_write_close | 0 ]
+]
+::dbg_write_close [
+  1 | $$ (k, 0x6B9000, tmp3, 0)
+  3 | $$ (k, 0, 0, 0)
+]
+
 ::finish_apk [
   -> write_android_apk
   -> open_custom_out
@@ -6933,6 +7088,7 @@ target_arm64 | ? [
   1 : 4 > out_mode
   2 : 5 > out_mode
   3 : 6 > out_mode
+  4 : 7 > out_mode
   _ : 0
 ]
 
@@ -6946,10 +7102,11 @@ k | ? [ < 0 : "Error: cannot open input file\n" | !$ | 0 ]
 -> init_builtin_syms
 -> lex_all
 
-# 4. Compile for target architecture (ARM64 .so/.apk vs x86-64)
+# 4. Compile for target architecture (ARM64 .so/.apk/.aab vs x86-64)
 out_mode | ? [
   4 : -> compile_arm64_so
   6 : -> compile_arm64_so
+  7 : -> compile_arm64_so
   5 : 0
   _ : -> compile_x86_64_pipeline
 ]
@@ -6962,5 +7119,7 @@ out_mode | ? [
   4 : -> finish_so
   5 : -> finish_dex
   6 : -> finish_apk
+  7 : -> finish_aab
   _ : -> finish_elf
 ]
+0x69B1E0 | [8 | ? [ != 0 : -> write_debug_map | 0 ]

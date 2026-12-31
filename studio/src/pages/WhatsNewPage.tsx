@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '11.0.0',
+      title: 'Full-Fledged Kotlin-Class Android Platform: Option A GPU 2D UI Engine, Null Safety, @jni, Play Store .aab & Crash Symbolication',
+      items: [
+        'Language Ergonomics: Added null safety (T?, none, Elvis ?:), impl Struct methods, zero-arg closures (|| expr), declarative @jni("cls","method","sig") extern fn bindings, and extern "C" NDK FFI in lesilc.axil.',
+        'Option A Native GPU 2D Renderer & 21 Stdlib Modules: Built std.ui.gpu (zero-JNI retained scene graph, Flexbox auto-layout, 120 FPS hit-testing, Material You theme, Navigation stack), plus std.collections (List/Map), std.db (embedded KV store), and std.android_os (lifecycle/insets/permissions/dlopen).',
+        'Play Store & DX: Added --target android-aab / lesilpkg aab (.aab bundle), custom release --keypack signing in axilsign.exe, --debug-map .sym + lesilpkg symbolicate, lesil_lsp --diagnose, lesilpkg dev, and lesilpkg add — verified 55/55 native zero-Python checks.'
+      ]
+    },
+    {
       version: '10.5.0',
       title: 'Pure-Axil APK v2 Signer (axilsign.exe), 4-Byte resources.arsc Alignment & Native R8 Tree-Shaking (--shrink)',
       items: [

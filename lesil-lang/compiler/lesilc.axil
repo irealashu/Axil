@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v10.5.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v11.0.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -373,6 +373,7 @@
     60  : -> lex_lt
     62  : -> lex_gt
     33  : -> lex_bang
+    63  : -> lex_qmark
     _   : -> lex_word_or_num
   ]
 ]
@@ -430,8 +431,22 @@
 ::lex_pipe [
   cur_pos | + 1 | ? [ < src_len : -> lex_pipe_chk | -> lex_adv1 ]
 ]
-::lex_pipe_chk [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 62 : -> lex_pipe_gt | -> lex_adv1 ] ]
+::lex_pipe_chk [
+  0x500000 | + cur_pos | + 1 | [1 | ? [
+    62  : -> lex_pipe_gt
+    124 : -> lex_pipe_lam
+    _   : -> lex_adv1
+  ]
+]
 ::lex_pipe_gt  [ 13 > t_kind | 0x500000 | + cur_pos > t_ptr | 2 > t_len | -> add_tok | cur_pos | + 2 > cur_pos ]
+::lex_pipe_lam [ 26 > t_kind | 0x500000 | + cur_pos > t_ptr | 2 > t_len | -> add_tok | cur_pos | + 2 > cur_pos ]
+
+::lex_qmark [
+  cur_pos | + 1 | ? [ < src_len : -> lex_qmark_chk | -> lex_qmark1 ]
+]
+::lex_qmark_chk [ 0x500000 | + cur_pos | + 1 | [1 | ? [ == 58 : -> lex_elvis | -> lex_qmark1 ] ]
+::lex_elvis     [ 24 > t_kind | 0x500000 | + cur_pos > t_ptr | 2 > t_len | -> add_tok | cur_pos | + 2 > cur_pos ]
+::lex_qmark1    [ 25 > t_kind | 0x500000 | + cur_pos > t_ptr | 1 > t_len | -> add_tok | cur_pos | + 1 > cur_pos ]
 
 ::lex_eq [
   cur_pos | + 1 | ? [ < src_len : -> lex_eq_chk | -> lex_eq1 ]
@@ -572,7 +587,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v10.5.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v11.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _rv_0\n0 > _rd_0\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
@@ -643,7 +658,69 @@
 ::chk_top_at_test [
   "test" > p_b
   -> str_eq
-  match_ok | ? [ == 1 : -> compile_test_attr | -> compile_target_block ]
+  match_ok | ? [ == 1 : -> compile_test_attr | -> chk_top_at_jni ]
+]
+::chk_top_at_jni [
+  "jni" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_jni_attr | -> compile_target_block ]
+]
+::compile_jni_attr [
+  # @jni("android/widget/TextView", "setText", "(Ljava/lang/CharSequence;)V") extern fn name(env, obj, arg) -> i64
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  t_ptr | ]8 0x629E00
+  t_len | ]8 0x629E08
+  -> next_tok
+  -> next_tok
+  t_ptr | ]8 0x629E10
+  t_len | ]8 0x629E18
+  -> next_tok
+  -> next_tok
+  t_ptr | ]8 0x629E20
+  t_len | ]8 0x629E28
+  -> next_tok
+  # Consume `extern fn name(env, obj [, arg]) [-> ret]`
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  t_ptr > fn_ptr
+  t_len > fn_len
+  -> next_tok
+  0 > a_cnt
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [
+      7  : -> fn_end_params
+      99 : 0 > tmp
+      _  : -> fn_scan_param
+    ]
+    tmp
+  ]
+  -> peek_tok
+  t_kind | ? [ == 14 : -> fn_skip_ret | 0 ]
+  # Emit zero-boilerplate JNI bridge subroutine!
+  "::" > p_a | -> emit_str
+  fn_ptr > p_a | fn_len > tmp2 | -> emit_slice
+  " [\n" > p_a | -> emit_str
+  -> emit_stack_params
+  "  env | [8 | + 48 | [8 > _jc_f\n  302 | $$ (_jc_f, env, " > p_a | -> emit_str
+  0x629E00 | [8 > p_a | 0x629E08 | [8 > tmp2 | -> emit_slice
+  ") > _jc_cls\n  env | [8 | + 264 | [8 > _jc_gm\n  302 | $$ (_jc_gm, env, _jc_cls, " > p_a | -> emit_str
+  0x629E10 | [8 > p_a | 0x629E18 | [8 > tmp2 | -> emit_slice
+  ", " > p_a | -> emit_str
+  0x629E20 | [8 > p_a | 0x629E28 | [8 > tmp2 | -> emit_slice
+  ") > _jc_mid\n  303 | $$ () | + 0xF800 > _jc_jv\n" > p_a | -> emit_str
+  a_cnt | ? [ >= 3 : -> emit_jni_arg2 | 0 ]
+  "  env | [8 | + 504 | [8 > _jc_cv\n  302 | $$ (_jc_cv, env, obj, _jc_mid, _jc_jv)\n  0\n]\n" > p_a | -> emit_str
+]
+::emit_jni_arg2 [
+  "  " > p_a | -> emit_str
+  0x628120 | [8 > p_a | 0x628128 | [8 > tmp2 | -> emit_slice
+  " | ]8 _jc_jv\n" > p_a | -> emit_str
 ]
 ::compile_test_attr [
   -> next_tok
@@ -710,8 +787,76 @@
 ::chk_top_struct [
   "struct" > p_b
   -> str_eq
-  match_ok | ? [ == 1 : -> compile_struct | -> chk_top_enum ]
+  match_ok | ? [ == 1 : -> compile_struct | -> chk_top_impl ]
 ]
+::chk_top_impl [
+  "impl" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_impl | -> chk_top_extern ]
+]
+::compile_impl [
+  # impl StructName { fn method(...) { ... } } -> emits ::StructName_method
+  -> next_tok
+  -> next_tok
+  t_ptr | ]8 0x629FD0
+  t_len | ]8 0x629FD8
+  1 | ]8 0x629FE0
+  -> next_tok
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [
+      5  : -> impl_done
+      99 : 0 > tmp
+      _  : -> impl_item
+    ]
+    tmp
+  ]
+  0 | ]8 0x629FE0
+]
+::impl_done [ -> next_tok | 0 > tmp ]
+::impl_item [ -> compile_fn | 1 > tmp ]
+
+::chk_top_extern [
+  "extern" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_extern_c | -> chk_top_enum ]
+]
+::compile_extern_c [
+  # extern "C" fn name(fn_ptr, a1, ...) -> i64
+  -> next_tok
+  -> peek_tok
+  t_kind | ? [ == 3 : -> next_tok | 0 ]
+  -> next_tok
+  -> next_tok
+  t_ptr > fn_ptr
+  t_len > fn_len
+  -> next_tok
+  0 > a_cnt
+  1 > tmp
+  tmp | @ [ == 1 :
+    -> peek_tok
+    t_kind | ? [
+      7  : -> fn_end_params
+      99 : 0 > tmp
+      _  : -> fn_scan_param
+    ]
+    tmp
+  ]
+  -> peek_tok
+  t_kind | ? [ == 14 : -> fn_skip_ret | 0 ]
+  "::" > p_a | -> emit_str
+  fn_ptr > p_a | fn_len > tmp2 | -> emit_slice
+  " [\n" > p_a | -> emit_str
+  -> emit_stack_params
+  "  302 | $$ (" > p_a | -> emit_str
+  0x628100 | [8 > p_a | 0x628108 | [8 > tmp2 | -> emit_slice
+  a_cnt | ? [ >= 2 : -> ext_c_a1 | 0 ]
+  a_cnt | ? [ >= 3 : -> ext_c_a2 | 0 ]
+  ")\n]\n" > p_a | -> emit_str
+]
+::ext_c_a1 [ ", " > p_a | -> emit_str | 0x628110 | [8 > p_a | 0x628118 | [8 > tmp2 | -> emit_slice ]
+::ext_c_a2 [ ", " > p_a | -> emit_str | 0x628120 | [8 > p_a | 0x628128 | [8 > tmp2 | -> emit_slice ]
 
 ::compile_struct [
   # struct Name { f1: t1, f2: t2 } -> layout metadata + @derive(State/Persist) zero-GC PIC getters/setters!
@@ -1029,8 +1174,8 @@
   tmp3 | + 8 > tmp3
   t_len | ]8 tmp3
 ]
-::fn_skip_ptype [ -> next_tok | -> next_tok ]
-::fn_skip_ret   [ -> next_tok | -> next_tok ]
+::fn_skip_ptype [ -> next_tok | -> next_tok | -> peek_tok | t_kind | ? [ == 25 : -> next_tok | 0 ] ]
+::fn_skip_ret   [ -> next_tok | -> next_tok | -> peek_tok | t_kind | ? [ == 25 : -> next_tok | 0 ] ]
 ::fn_skip_err   [ -> next_tok | -> next_tok ]
 
 ::compile_main_body [ -> next_tok | -> compile_block_stmts | -> next_tok ]
@@ -1222,6 +1367,9 @@
   build_mode | ? [ == 3 : 1 > match_ok | -> r8_chk_live_tbl ]
 ]
 ::r8_chk_live_tbl [
+  0x629FE0 | [8 | ? [ == 1 : 1 > match_ok | -> r8_chk_live_tbl2 ]
+]
+::r8_chk_live_tbl2 [
   -> chk_is_jni_native
   match_ok | ? [ == 0 : -> chk_is_jni_prefix | 0 ]
   match_ok | ? [ == 0 : -> r8_lookup_hash | 0 ]
@@ -1263,6 +1411,7 @@
   0 | ]8 0x628078
   "::" > p_a
   -> emit_str
+  0x629FE0 | [8 | ? [ == 1 : -> emit_impl_prefix | 0 ]
   fn_ptr > p_a
   fn_len > tmp2
   -> emit_slice
@@ -1276,6 +1425,12 @@
   0x628078 | [8 | ? [ == 1 : -> emit_sub_retv | 0 ]
   "]\n" > p_a
   -> emit_str
+]
+::emit_impl_prefix [
+  0x629FD0 | [8 > p_a
+  0x629FD8 | [8 > tmp2
+  -> emit_slice
+  "_" > p_a | -> emit_str
 ]
 ::emit_jni_hdr [
   a_cnt | ? [ > 0 : -> emit_jni_param_sig | 0 ]
@@ -1340,6 +1495,7 @@
 ::chk_tgt_and   [
   tgt_os | ? [ == 2 : 1 > match_ok | 0 ]
   tgt_os | ? [ == 3 : 1 > match_ok | 0 ]
+  tgt_os | ? [ == 4 : 1 > match_ok | 0 ]
 ]
 ::compile_tgt_taken [ -> next_tok | -> compile_block_stmts | -> next_tok ]
 ::skip_brace_grp [
@@ -1825,9 +1981,23 @@
 
 ::compile_expr [
   -> next_tok
-  # 0. Parenthesized grouping `( expr )`
-  t_kind | ? [ == 6 : -> compile_paren_inner | -> compile_expr_non_paren ]
+  # 0. Parenthesized grouping `( expr )` or zero-arg closure `|| expr`
+  t_kind | ? [
+    6  : -> compile_paren_inner
+    26 : -> compile_expr
+    _  : -> compile_expr_non_paren
+  ]
   -> compile_binop_chain
+  -> peek_tok
+  t_kind | ? [ == 24 : -> compile_elvis_tail | 0 ]
+]
+::compile_elvis_tail [
+  # Null-safe Elvis operator: `expr ?: fallback` -> `_ev | ? [ == 0 : fallback | _ev ]`
+  -> next_tok
+  " > _ev\n_ev | ? [ == 0 : " > p_a | -> emit_str
+  -> next_tok
+  -> emit_tok_val
+  " | _ev ]" > p_a | -> emit_str
 ]
 ::compile_paren_inner [
   -> compile_expr
@@ -1913,6 +2083,11 @@
 ::chk_expr_false [
   "false" > p_b
   -> str_eq
+  match_ok | ? [ == 1 : -> emit_zero | -> chk_expr_none ]
+]
+::chk_expr_none [
+  "none" > p_b
+  -> str_eq
   match_ok | ? [ == 1 : -> emit_zero | -> chk_expr_enum_or_call ]
 ]
 ::emit_zero [ "0" > p_a | -> emit_str ]
@@ -1938,6 +2113,11 @@
 ::emit_atom_fn [ fn_ptr > p_a | fn_len > tmp2 | -> emit_slice ]
 
 ::emit_tok_val [
+  "none" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> emit_zero | -> emit_tok_val2 ]
+]
+::emit_tok_val2 [
   -> find_enum_var
   tmp | ? [ > 0 : -> emit_u64 | -> emit_tok_raw ]
 ]
@@ -2329,13 +2509,21 @@
   p_a | + 1 | [1 | ? [ == 117 : -> mark_build_mode | -> set_in_path ]
 ]
 ::chk_apk_cmd [
-  p_a | + 1 | [1 | ? [ == 112 : -> chk_apk_cmd2 | -> set_in_path ]
+  p_a | + 1 | [1 | ? [
+    112 : -> chk_apk_cmd2
+    97  : -> chk_aab_cmd2
+    _   : -> set_in_path
+  ]
 ]
 ::chk_apk_cmd2 [
   p_a | + 2 | [1 | ? [ == 107 : -> mark_apk_mode | -> set_in_path ]
 ]
+::chk_aab_cmd2 [
+  p_a | + 2 | [1 | ? [ == 98 : -> mark_aab_mode | -> set_in_path ]
+]
 ::mark_build_mode [ 1 > build_mode | k | + 1 > k ]
 ::mark_apk_mode   [ 1 > build_mode | 3 > tgt_os | 1 | ]8 0x6280B8 | k | + 1 > k ]
+::mark_aab_mode   [ 1 > build_mode | 4 > tgt_os | 1 | ]8 0x6280B8 | k | + 1 > k ]
 ::set_in_path [
   in_path | ? [ == 0 : p_a > in_path | 0 ]
   k | + 1 > k
@@ -2353,7 +2541,7 @@
   k | + 2 > k
 ]
 ::flag_long [
-  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105), --json (j=106), --shrink (s=115)
+  # --target (t=116), --android-pkg (a=97), --label (l=108), --icon (i=105), --json (j=106), --shrink (s=115), --debug-map (d=100)
   p_a | + 2 | [1 | ? [
     116 : -> flag_target
     97  : -> flag_apkg
@@ -2361,8 +2549,13 @@
     105 : -> flag_icon
     106 : -> flag_json
     115 : -> flag_shrink
+    100 : -> flag_dbgmap
     _   : k | + 1 > k
   ]
+]
+::flag_dbgmap [
+  k | + 1 | * 8 | + 0x69FE00 | [8 | ]8 0x6280F0
+  k | + 2 > k
 ]
 ::flag_shrink [
   1 | ]8 0x6280B8
@@ -2430,11 +2623,13 @@
     0 : -> cmd_tgt_linux
     2 : -> cmd_tgt_and
     3 : -> cmd_tgt_apk
+    4 : -> cmd_tgt_aab
     _ : 0
   ]
   0x628080 | [8 | ? [ != 0 : -> cmd_add_apkg | 0 ]
   0x628088 | [8 | ? [ != 0 : -> cmd_add_label | 0 ]
   0x6280A0 | [8 | ? [ != 0 : -> cmd_add_icon | 0 ]
+  0x6280F0 | [8 | ? [ != 0 : -> cmd_add_dbgmap | 0 ]
   0x6297E8 | [8 | & 1 | ? [ != 0 : -> cmd_add_perm_net | 0 ]
   " -o \"" > p_a
   -> cmd_str
@@ -2483,6 +2678,8 @@
 ::cmd_tgt_linux [ " --target linux-x86_64" > p_a | -> cmd_str ]
 ::cmd_tgt_and   [ " --target android-arm64-so" > p_a | -> cmd_str ]
 ::cmd_tgt_apk   [ " --target android-apk" > p_a | -> cmd_str ]
+::cmd_tgt_aab   [ " --target android-aab" > p_a | -> cmd_str ]
+::cmd_add_dbgmap [ " --debug-map \"" > p_a | -> cmd_str | 0x6280F0 | [8 > p_a | -> cmd_cstr | "\"" > p_a | -> cmd_str ]
 ::cmd_add_apkg  [ " --android-pkg " > p_a | -> cmd_str | 0x628080 | [8 > p_a | -> cmd_cstr ]
 ::cmd_add_label [ " --label \"" > p_a | -> cmd_str | 0x628088 | [8 > p_a | -> cmd_cstr | "\"" > p_a | -> cmd_str ]
 ::cmd_add_icon     [ " --icon \"" > p_a | -> cmd_str | 0x6280A0 | [8 > p_a | -> cmd_cstr | "\"" > p_a | -> cmd_str ]
@@ -2502,13 +2699,13 @@
   3 | $$ (k, 0, 0, 0)
 ]
 ::run_check_txt  [ "OK: lesilc check passed (0 errors)\n" | $ ]
-::run_check_json [ "{\"ok\":true,\"version\":\"10.5.0\",\"cached\":false,\"errors\":[]}\n" | $ ]
+::run_check_json [ "{\"ok\":true,\"version\":\"11.0.0\",\"cached\":false,\"errors\":[]}\n" | $ ]
 ::run_check_hit  [
   0x6280B0 | [8 | ? [ == 1 : -> run_check_hit_json | -> run_check_hit_txt ]
   60 | $$ (0, 0, 0, 0)
 ]
 ::run_check_hit_txt  [ "OK: lesilc check passed (cached, 0 errors)\n" | $ ]
-::run_check_hit_json [ "{\"ok\":true,\"version\":\"10.5.0\",\"cached\":true,\"errors\":[]}\n" | $ ]
+::run_check_hit_json [ "{\"ok\":true,\"version\":\"11.0.0\",\"cached\":true,\"errors\":[]}\n" | $ ]
 ::try_check_cache [
   # If build_mode == 2 (check), compare source hash against .lesil_check.cache for O(1) incremental skip!
   257 | $$ (-100, ".lesil_check.cache", 0, 0) > k

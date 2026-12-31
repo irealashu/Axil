@@ -1,6 +1,6 @@
 /**
- * Browser-side Lesil -> Axil lowering pass for Axil & Lesil Studio (v10.5.0).
- * Mirrors lesilc.exe v10.5.0 semantics (hex literals, 0-4 arg fns, early return in if,
+ * Browser-side Lesil -> Axil lowering pass for Axil & Lesil Studio (v11.0.0).
+ * Mirrors lesilc.exe v11.0.0 semantics (hex literals, 0-4 arg fns, early return in if,
  * SoA table<T> + fused |> pipelines, comptime, Material 3 std.ui.compose widgets) so .lesil
  * programs execute live in Studio through executeAxil() with full stdout, strace, x86-64 ASM,
  * ELF64 output, and interactive Material 3 UI preview.
@@ -117,7 +117,7 @@ function splitTopBlocks(src: string): string {
 
 export function transpileLesilToAxil(source: string, targetOs: 'windows' | 'linux' | 'android' | 'wasm' = 'windows'): string {
   const cleaned = splitTopBlocks(source);
-  const linesOut: string[] = ['# Lowered from Lesil (.lesil) by lesilc 10.5.0'];
+  const linesOut: string[] = ['# Lowered from Lesil (.lesil) by lesilc 11.0.0'];
 
   const enums = new Map<string, string[]>();
   const enumTags = new Map<string, number>();

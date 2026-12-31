@@ -1,0 +1,76 @@
+// std/android_os.lesil — Android OS Lifecycle, WindowInsets, Permissions & NDK dlopen/dlsym FFI (v11.0.0)
+// Arena layout: 303 | $$ () + 0x19000..0x19FFF
+//   +0x19000: lifecycle_state (1=CREATE, 2=RESUME, 3=PAUSE, 4=DESTROY)
+//   +0x19008: inset_top, +0x19010: inset_bottom, +0x19018: inset_ime
+//   +0x19020: granted_permissions bitmask (1=INTERNET, 2=CAMERA, 4=LOCATION, 8=NOTIFICATIONS)
+
+fn android_set_lifecycle(state: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x19000 > _ap
+        state | ]8 _ap
+        state
+    }
+}
+
+fn android_get_lifecycle() -> i64 {
+    axil {
+        303 | $$ () | + 0x19000 | [8
+    }
+}
+
+fn android_set_insets(top_px: i64, bottom_px: i64, ime_px: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x19008 > _ap
+        top_px | ]8 _ap
+        _ap | + 8 > _ap
+        bottom_px | ]8 _ap
+        _ap | + 8 > _ap
+        ime_px | ]8 _ap
+        top_px
+    }
+}
+
+fn android_inset_top() -> i64 {
+    axil {
+        303 | $$ () | + 0x19008 | [8
+    }
+}
+
+fn android_inset_bottom() -> i64 {
+    axil {
+        303 | $$ () | + 0x19010 | [8
+    }
+}
+
+fn android_inset_ime() -> i64 {
+    axil {
+        303 | $$ () | + 0x19018 | [8
+    }
+}
+
+fn android_grant_perm(mask: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x19020 > _ap
+        _ap | [8 | || mask > _nv
+        _nv | ]8 _ap
+        _nv
+    }
+}
+
+fn android_has_perm(mask: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x19020 | [8 | & mask
+    }
+}
+
+fn ndk_dlopen(lib_cstr: i64) -> i64 {
+    axil {
+        300 | $$ (lib_cstr)
+    }
+}
+
+fn ndk_dlsym(handle: i64, sym_cstr: i64) -> i64 {
+    axil {
+        301 | $$ (handle, sym_cstr)
+    }
+}

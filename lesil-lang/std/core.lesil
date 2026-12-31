@@ -125,3 +125,49 @@ fn str_concat_cstr(dst: i64, a: i64, b: i64) -> i64 {
         dst
     }
 }
+
+fn str_eq_cstr(a: i64, b: i64) -> i64 {
+    axil {
+        0 > _si
+        1 > _eq
+        1 > _go
+        _go | @ [ == 1 :
+            a | + _si | [1 > _ca
+            b | + _si | [1 > _cb
+            _ca | ? [ != _cb : 0 > _eq | 0 ]
+            _ca | ? [ == 0 : 0 > _go | 0 ]
+            _eq | ? [ == 0 : 0 > _go | 0 ]
+            _si | + 1 > _si
+            _go
+        ]
+        _eq
+    }
+}
+
+fn str_to_i64(ptr: i64) -> i64 {
+    axil {
+        0 > _si
+        0 > _neg
+        0 > _acc
+        ptr | [1 | ? [ == 45 : 1 > _neg | 0 ]
+        _neg | ? [ == 1 : 1 > _si | 0 ]
+        ptr | + _si | [1 > _ch
+        _ch | @ [ >= 48 :
+            0 > _okd
+            _ch | ? [ <= 57 : 1 > _okd | 0 ]
+            _okd | @ [ == 1 :
+                _ch | - 48 > _d
+                _acc | * 10 | + _d > _acc
+                _si | + 1 > _si
+                0 > _okd
+            ]
+            _ch | ? [ <= 57 : ptr | + _si | [1 > _ch | 0 > _ch ]
+            _ch
+        ]
+        _neg | @ [ == 1 :
+            0 | - _acc > _acc
+            0 > _neg
+        ]
+        _acc
+    }
+}

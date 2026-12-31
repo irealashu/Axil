@@ -1,9 +1,9 @@
 # ============================================================================
-# axilsign.axil — 100% Pure-Axil Native Android APK Signature Scheme v2 Signer (v10.5.0)
+# axilsign.axil — 100% Pure-Axil Native Android APK Signature Scheme v2 Signer (v11.0.0)
 # Zero Java, Zero JDK, Zero Python, Zero OpenSSL!
 #
 # Usage:
-#   axilsign <input.apk> [output.apk]
+#   axilsign <input.apk> [output.apk] [--keypack <release_keypack.bin>]
 #
 # Implements:
 #   - FIPS 180-4 SHA-256 (1 MB chunked Merkle tree over ZIP sections 1, 2, 3)
@@ -72,6 +72,9 @@
 0 > carry
 0 > ge_ok
 0 > out_path
+328 > cert_len
+91 > spki_len
+388 > sdata_len
 
 # ---- Byte-order helpers ----
 ::bswap32 [
@@ -439,14 +442,49 @@
   ]
 ]
 
+::load_custom_keypack [
+  # Load custom ECDSA P-256 release keypack: [0..64]=R, [64..128]=RD, [128..192]=KINV, [192]=cert_len(u32), [196]=spki_len(u32), [200..]=cert+spki
+  0x69FE20 | [8 > p_a
+  257 | $$ (-100, p_a, 0, 0) > k
+  k | ? [ < 0 : "Error: cannot open --keypack file\n" | !$ | 0 ]
+  0 | $$ (k, 0x505000, 4096, 0) > tmp2
+  3 | $$ (k, 0, 0, 0)
+  tmp2 | ? [ < 200 : "Error: invalid keypack\n" | !$ | 0 ]
+  0 > i
+  i | @ [ < 192 :
+    0x505000 | + i | [1 > tmp
+    0x501040 | + i > p_dst
+    tmp | ]1 p_dst
+    i | + 1 > i
+  ]
+  0x5050C0 | [4 > cert_len
+  0x5050C4 | [4 > spki_len
+  0 > i
+  i | @ [ < cert_len :
+    0x5050C8 | + i | [1 > tmp
+    0x502000 | + i > p_dst
+    tmp | ]1 p_dst
+    i | + 1 > i
+  ]
+  0 > i
+  i | @ [ < spki_len :
+    0x5050C8 | + cert_len | + i | [1 > tmp
+    0x502200 | + i > p_dst
+    tmp | ]1 p_dst
+    i | + 1 > i
+  ]
+  60 | + cert_len > sdata_len
+]
+
 # ---- Main Entry ----
-argc | ? [ < 2 : "Usage: axilsign <input.apk> [output.apk]\n" | !$ | 0 ]
+argc | ? [ < 2 : "Usage: axilsign <input.apk> [output.apk] [--keypack <release_keypack.bin>]\n" | !$ | 0 ]
 arg1 > out_path
 argc | ? [ >= 3 : arg2 > out_path | 0 ]
 
 -> sha_init_k
 -> u256_init_consts
 -> init_cert_and_spki
+argc | ? [ >= 5 : -> load_custom_keypack | 0 ]
 
 # 1. Read input APK into 0x520000
 257 | $$ (-100, arg1, 0, 0) > k
@@ -480,22 +518,22 @@ chunk_cnt | * 32 > sha_len
 0x500C00 > sha_out
 -> sha_final
 
-# 4. Build signed_data (388B) at 0x503000
+# 4. Build signed_data (60 + cert_len bytes) at 0x503000
 0x503000 > out_p
 44 | -> w4
 40 | -> w4
 0x0201 | -> w4
 32 | -> w4
 0x500C00 > p_a | 32 > tmp2 | -> wbuf
-332 | -> w4
-328 | -> w4
-0x502000 > p_a | 328 > tmp2 | -> wbuf
+4 | + cert_len | -> w4
+cert_len | -> w4
+0x502000 > p_a | cert_len > tmp2 | -> wbuf
 0 | -> w4
 
 # 5. Hash signed_data -> 0x500C40, sign with ECDSA P-256, encode DER sig at 0x502300
 -> sha_reset
 0x503000 > sha_ptr
-388 > sha_len
+sdata_len > sha_len
 -> sha_update_buf
 0x500C40 > sha_out
 -> sha_final
@@ -504,15 +542,15 @@ chunk_cnt | * 32 > sha_len
 
 # 6. Build signer at 0x503400
 0x503400 > out_p
-388 | -> w4
-0x503000 > p_a | 388 > tmp2 | -> wbuf
+sdata_len | -> w4
+0x503000 > p_a | sdata_len > tmp2 | -> wbuf
 12 | + der_sig_len | -> w4
 8 | + der_sig_len | -> w4
 0x0201 | -> w4
 der_sig_len | -> w4
 0x502300 > p_a | der_sig_len > tmp2 | -> wbuf
-91 | -> w4
-0x502200 > p_a | 91 > tmp2 | -> wbuf
+spki_len | -> w4
+0x502200 > p_a | spki_len > tmp2 | -> wbuf
 out_p | - 0x503400 > signer_len
 
 # 7. Build APK Signing Block at 0x504000

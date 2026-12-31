@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v10.5.0
+# Native Zero-Python Verification Suite for Axil & Lesil v11.0.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -591,19 +591,19 @@ fn test_kv_persist() -> i64 {
         if (-not (Test-Path (Join-Path $Repo $doc))) { throw "Missing AI doc: $doc" }
     }
     $gram = Get-Content (Join-Path $Repo 'docs\grammar.json') -Raw | ConvertFrom-Json
-    if ($gram.schema_version -ne '10.5.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
-    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v10.5.0)'
+    if ($gram.schema_version -ne '11.0.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
+    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v11.0.0)'
 
     # 35. Self-documenting CLI introspection (`lesilpkg stdlib` & `lesilpkg targets`)
     $stdOut = (& $Lesilpkg stdlib | Out-String)
     $tgtOut = (& $Lesilpkg targets | Out-String)
-    if ($stdOut -notmatch '18 modules' -or $tgtOut -notmatch 'android-apk') { throw 'lesilpkg stdlib/targets failed!' }
-    Pass 'lesilpkg stdlib (18 modules) & lesilpkg targets introspection'
+    if ($stdOut -notmatch '21 modules' -or $tgtOut -notmatch 'android-aab') { throw 'lesilpkg stdlib/targets failed!' }
+    Pass 'lesilpkg stdlib (21 modules) & lesilpkg targets (incl. android-aab) introspection'
 
     # 36. Structured `--json` diagnostics & hallucination guardrails (E006 else-if, E007 println!)
     $jOk = Join-Path $Tmp 'j_ok.lesil'; 'fn main() { print(1) }' | Set-Content $jOk -Encoding ASCII
     $jOut = (& $Lesilpkg check $jOk --json | Out-String).Trim() | ConvertFrom-Json
-    if (-not $jOut.ok -or $jOut.version -ne '10.5.0') { throw 'lesilpkg check --json ok failed!' }
+    if (-not $jOut.ok -or $jOut.version -ne '11.0.0') { throw 'lesilpkg check --json ok failed!' }
     $jE6 = Join-Path $Tmp 'j_e6.lesil'; 'fn main() { if 1 == 2 { print(1) } else if 1 == 1 { print(2) } }' | Set-Content $jE6 -Encoding ASCII
     $jE7 = Join-Path $Tmp 'j_e7.lesil'; 'fn main() { println(1) }' | Set-Content $jE7 -Encoding ASCII
     $ErrorActionPreference = 'Continue'
@@ -691,6 +691,49 @@ fn test_kv_persist() -> i64 {
     if ($LASTEXITCODE -ne 0 -or (& $r8Exe | Out-String).Trim() -ne '1500') { throw 'Shrunk R8 binary failed!' }
     $r8Pct = [math]::Round((1.0 - ($szMin / $szFull)) * 100.0, 1)
     Pass "Native R8 dead-subroutine tree-shaking (`--shrink`: $szFull B -> $szMin B, -${r8Pct}%, output=1500)"
+
+    # 42. Pillar 1: Null safety (T?, none, Elvis ?:), impl Struct methods, || closures, @jni & extern "C" FFI
+    $p1Src = Join-Path $Tmp 'v11_p1.lesil'; $p1Exe = Join-Path $Tmp 'v11_p1.exe'
+    "struct Counter { val: i64 }`nimpl Counter { fn add(base: i64, delta: i64) -> i64 { return base + delta } }`n@jni(`"android/widget/TextView`", `"setText`", `"(Ljava/lang/CharSequence;)V`")`nextern fn tv_set_text(env: i64, obj: i64, txt: i64) -> i64`nextern `"C`" fn c_call1(fp: i64, a1: i64) -> i64`nfn unwrap_or(x: i64?, fb: i64) -> i64 { let r = x ?: fb; return r }`nfn main() {`n  let a = unwrap_or(none, 42)`n  let b = unwrap_or(99, 42)`n  let c = Counter_add(10, 32)`n  let d = || Counter_add(3, 4)`n  print(a); print(b); print(c); print(d)`n}`n" | Set-Content $p1Src -Encoding ASCII
+    Push-Location $Repo; & $Lesilpkg build $p1Src -o $p1Exe; Pop-Location
+    $p1Out = (& $p1Exe | Out-String).Trim() -replace "`r",''
+    if ($LASTEXITCODE -ne 0 -or $p1Out -ne "42`n99`n42`n7") { throw "Pillar 1 test failed: $p1Out" }
+    Pass 'Pillar 1: Null safety (T?/none/?:), impl Struct methods, || closures, @jni & extern "C" -> 42,99,42,7'
+
+    # 43. Pillar 2 (Option A GPU Engine) + Pillar 3 (std.collections, std.db, std.android_os, std.core str_to_i64)
+    $p2Src = Join-Path $Tmp 'v11_p2.lesil'; $p2Exe = Join-Path $Tmp 'v11_p2.exe'
+    "import std.core`nimport std.collections`nimport std.db`nimport std.android_os`nimport std.ui.gpu`nfn main() {`n  let sn = str_to_cstr(`"-425`"); let n1 = str_to_i64(sn)`n  let l0 = list_new(); let l1 = list_push(10); let l2 = list_push(30); let lp = list_pop()`n  let m0 = map_new(); let m1 = map_put(777, 888); let mv = map_get(777)`n  let d0 = db_open(); let d1 = db_put_i64(101, 555); let dv = db_get_i64(101)`n  let lc = android_set_lifecycle(2); let ins = android_set_insets(48, 32, 280)`n  let g0 = gpu_init(1080, 2400, 1); let nv1 = gpu_nav_push(10); let nv2 = gpu_nav_push(20)`n  let nvc = gpu_nav_current(); let nvp = gpu_nav_pop(); let nvc2 = gpu_nav_current()`n  let bf = gpu_begin_frame(); let c1 = gpu_theme_primary(); let c2 = gpu_theme_surface()`n  let b0 = gpu_flex_col_item(0, 24, 100, 16, c1, 101); let b1 = gpu_flex_col_item(1, 24, 100, 16, c2, 202)`n  let hit = gpu_hit_test(200, 160); let cmds = gpu_end_frame()`n  print(n1); print(lp); print(mv); print(dv); print(lc); print(nvc); print(nvc2); print(hit); print(cmds)`n}`n" | Set-Content $p2Src -Encoding ASCII
+    Push-Location $Repo; & $Lesilpkg build $p2Src -o $p2Exe; Pop-Location
+    $p2Out = (& $p2Exe | Out-String).Trim() -replace "`r",''
+    if ($LASTEXITCODE -ne 0 -or $p2Out -ne "-425`n30`n888`n555`n2`n20`n10`n202`n2") { throw "Pillar 2+3 test failed: $p2Out" }
+    Pass 'Pillar 2 (Option A GPU 2D Engine: Flexbox/HitTest/Nav/Theme) + Pillar 3 (List/Map/DB/AndroidOS)'
+
+    # 44. Pillar 4: Play Store Android App Bundle (.aab) + Debug Symbol Map (.sym) + Crash Symbolication
+    $aabSrc = Join-Path $Tmp 'v11_aab.lesil'; $aabOut = Join-Path $Tmp 'v11_app.aab'; $symOut = Join-Path $Tmp 'v11_app.sym'
+    "import std.ui.gpu`nfn nativeOnCreate(env: i64, act: i64, bundle: i64) -> i64 uses [Ui] {`n  let g = gpu_init(1080, 2400, 1); let bf = gpu_begin_frame()`n  let c = gpu_theme_primary(); let b = gpu_flex_col_item(0, 24, 100, 16, c, 1)`n  return gpu_end_frame()`n}`nfn main() { print(1) }`n" | Set-Content $aabSrc -Encoding ASCII
+    Push-Location $Repo; & $Lesilpkg aab $aabSrc --android-pkg com.axil.v11 --label 'Axil v11' --debug-map $symOut -o $aabOut; Pop-Location
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $aabOut) -or -not (Test-Path $symOut)) { throw 'lesilpkg aab / debug-map failed!' }
+    $aabAscii = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($aabOut))
+    if ($aabAscii -notmatch 'BundleConfig\.pb' -or $aabAscii -notmatch 'base/lib/arm64-v8a/libaxil_app\.so') { throw 'Invalid .aab entries!' }
+    $symRes = (& $Lesilpkg symbolicate $symOut nativeOnCreate | Out-String).Trim()
+    if ($symRes -notmatch '0x[0-9A-F]{8} nativeOnCreate') { throw "Symbolicate failed: $symRes" }
+    Pass "Play Store .aab bundle ($((Get-Item $aabOut).Length) B) + crash symbolication ($symRes)"
+
+    # 45. Pillar 5: Upgraded lesil_lsp.exe (--diagnose live JSON + rename/documentSymbol capabilities)
+    $lspDiag = (& $LesilLsp --diagnose $aabSrc | Out-String).Trim() | ConvertFrom-Json
+    $lspCaps = (& $LesilLsp | Out-String).Trim() | ConvertFrom-Json
+    if (-not $lspDiag.ok -or -not $lspCaps.result.capabilities.renameProvider -or $lspCaps.result.serverInfo.version -ne '11.0.0') { throw 'lesil_lsp v11 check failed!' }
+    Pass 'Upgraded lesil_lsp.exe v11.0.0 (--diagnose live JSON + rename/documentSymbol capabilities)'
+
+    # 46. Pillar 6: Package ecosystem (`lesilpkg add <pkg> <ver>` updates lesil.toml + lesil.lock)
+    $pkgDir = Join-Path $Tmp 'pkg_test'; New-Item -ItemType Directory -Force $pkgDir | Out-Null
+    Push-Location $pkgDir
+    & $Lesilpkg add std_http 1.2.0 | Out-Null
+    $tomlTxt = Get-Content 'lesil.toml' -Raw
+    $lockTxt = Get-Content 'lesil.lock' -Raw
+    Pop-Location
+    if ($tomlTxt -notmatch 'std_http = "1\.2\.0"' -or $lockTxt -notmatch '11\.0\.0') { throw 'lesilpkg add failed!' }
+    Pass 'Package ecosystem (`lesilpkg add std_http 1.2.0` -> lesil.toml + lesil.lock v11.0.0)'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {

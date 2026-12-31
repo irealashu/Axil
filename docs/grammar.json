@@ -1,5 +1,5 @@
 {
-  "schema_version": "10.5.0",
+  "schema_version": "11.0.0",
   "languages": ["axil", "lesil"],
   "zero_python": true,
   "binaries": {
@@ -16,13 +16,15 @@
     "linux-x86_64",
     "android-arm64-so",
     "android-dex",
-    "android-apk"
+    "android-apk",
+    "android-aab"
   ],
   "apk_flags": [
     "--android-pkg <com.example.app>",
     "--label <App Name>",
     "--icon <path/to/icon.png>",
     "--shrink",
+    "--debug-map <app.sym>",
     "--perm-internet"
   ],
   "lesil_syntax": {

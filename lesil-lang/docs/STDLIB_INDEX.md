@@ -1,4 +1,4 @@
-# Axil & Lesil Standard Library Index (v10.5.0)
+# Axil & Lesil Standard Library Index (v11.0.0)
 
 Single-file signature reference for all **18 Lesil stdlib modules** (`import std.<mod>`) and **Axil core libraries** (`axil-lang/lib/`).
 

@@ -2,6 +2,23 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [11.0.0] — Full-Fledged Kotlin-Class Android Platform: Null Safety, `impl` Methods, `@jni`/`extern "C"`, Option A Native GPU 2D UI Engine, Play Store `.aab`, Crash Symbolication & Package Ecosystem
+- **Pillar 1 — App-Grade Language Ergonomics (`lesil-lang/compiler/lesilc.axil`)**:
+  - Added compile-time null safety (`T?` nullable types, `none` literal, and zero-overhead Elvis operator `expr ?: fallback`).
+  - Added `impl Struct { fn method(...) }` struct methods, zero-arg closures (`|| expr`), declarative `@jni("cls", "method", "sig") extern fn ...` (eliminating raw JNI vtable offsets), and `extern "C" fn ...` C/NDK FFI.
+- **Pillar 2 — Option A Native GPU 2D Renderer (`lesil-lang/std/ui/gpu.lesil`)**:
+  - Zero-JNI, zero-GC retained scene graph + GPU draw command list (`gpu_init`, `gpu_begin_frame`, `gpu_end_frame`, `gpu_add_rect`), Flexbox auto-layout (`gpu_flex_col_item`), 120 FPS touch hit-testing (`gpu_hit_test`), Material You Dark/Light dynamic theme tokens (`gpu_theme_*`), and multi-screen Navigation stack (`gpu_nav_push`/`gpu_nav_pop`/`gpu_nav_current` for Android 16 Predictive Back).
+- **Pillar 3 — Zero-GC Collections, Embedded DB & Android OS Services (21 Stdlib Modules)**:
+  - Added `std/collections.lesil` (PIC-arena `List` & open-addressing `Map`), `std/db.lesil` (embedded KV database with `db_flush`/`db_load`), `std/android_os.lesil` (Activity lifecycle, `WindowInsets`, permissions, `ndk_dlopen`/`ndk_dlsym`), and `str_to_i64`/`str_eq_cstr` in `std/core.lesil`.
+- **Pillar 4 — Play Store Distribution (`axil-lang/src/axilc.axil`, `axil-lang/tools/axilsign.axil`, `lesil-lang/tools/lesilpkg.axil`)**:
+  - Added `--target android-aab` / `lesilpkg aab` emitting a pure-Axil Play Store Android App Bundle (`BundleConfig.pb`, `base/manifest/AndroidManifest.xml`, `base/dex/classes.dex`, `base/lib/arm64-v8a/libaxil_app.so`, `base/resources.pb`, `base/res/...`).
+  - Added custom ECDSA P-256 release key support (`--keypack <release.bin>`) to `axilsign.exe`.
+- **Pillar 5 & 6 — Developer Experience & Package Ecosystem**:
+  - Added `--debug-map <app.sym>` emission in `axilc.exe`/`lesilc.exe` + `lesilpkg symbolicate <app.sym> <hex_pc>` for native crash symbolication.
+  - Upgraded `lesil_lsp.exe` with live `--diagnose <file.lesil>` JSON mode + `renameProvider` & `documentSymbolProvider` capabilities.
+  - Added `lesilpkg dev` (sub-second build + sign + install + launch + filtered logcat) and `lesilpkg add <pkg> [ver]` (updates `lesil.toml` + `lesil.lock`).
+- Rebuilt `axilc.exe` (`stage2 == stage3`, `17EF540163247DA3...`), Linux ELF64 `axilc_stage1/2/3`, `axilsign.exe`, `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, verified **55/55** native zero-Python checks, and synced every active version string to `v11.0.0`.
+
 ## [10.5.0] — Pure-Axil APK Signature Scheme v2 Signer (`axilsign.exe`), 4-Byte `resources.arsc` Alignment & Native R8 Dead-Subroutine Tree-Shaking (`--shrink`)
 - **Pure-Axil APK Signature Scheme v2 Signer (`axil-lang/tools/axilsign.axil` → `axil-lang/bin/axilsign.exe`, `11.7 KB`)**: Implemented FIPS 180-4 SHA-256, 256-bit constant-width ECDSA P-256 (`8× u32` limbs, RFC 6979/deterministic nonce), canonical ASN.1 DER encoding, and APK Signature Scheme v2 block injection (`0x0201`, embedded `CN=Axil Debug` X.509 certificate) in 100% pure Axil — verified by Google's `apksigner verify --verbose --print-certs` (`Verified using v2 scheme: true`, zero JDK/Java/Gradle/`apksigner`).
 - **4-Byte `resources.arsc` + 16 KB `.so` ZIP Alignment (`axil-lang/src/axilc.axil`)**: Added `::zip_calc_4b_pad` (`0x69B14C == 2`) in `::write_zip_entry` so uncompressed `resources.arsc` is 4-byte aligned for Android 11+ (`targetSdkVersion 35`) alongside 16 KB-aligned `lib/arm64-v8a/libaxil_app.so` — zero `zipalign`.

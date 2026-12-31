@@ -1,0 +1,158 @@
+// std/collections.lesil — Zero-GC Region/PIC-Arena Collections: List<i64> & Open-Addressing Map<i64, i64>
+// Backed by PIC arena 303 | $$ () + 0x11000..0x14FFF (zero heap, zero GC, works on Win64/Linux/Android ARM64).
+
+fn list_new() -> i64 {
+    axil {
+        303 | $$ () | + 0x11000 > _lp
+        0 | ]8 _lp
+        0
+    }
+}
+
+fn list_len() -> i64 {
+    axil {
+        303 | $$ () | + 0x11000 | [8
+    }
+}
+
+fn list_push(val: i64) -> i64 {
+    let n = list_len()
+    if n < 256 {
+        axil {
+            303 | $$ () | + 0x11000 > _lp
+            n | * 8 | + 8 | + _lp > _slot
+            val | ]8 _slot
+            n | + 1 | ]8 _lp
+        }
+        return n + 1
+    }
+    return n
+}
+
+fn list_get(idx: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x11000 > _lp
+        idx | * 8 | + 8 | + _lp | [8
+    }
+}
+
+fn list_set(idx: i64, val: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x11000 > _lp
+        idx | * 8 | + 8 | + _lp > _slot
+        val | ]8 _slot
+        val
+    }
+}
+
+fn list_pop() -> i64 {
+    let n = list_len()
+    if n <= 0 {
+        return 0
+    }
+    let idx = n - 1
+    let v = list_get(idx)
+    axil {
+        303 | $$ () | + 0x11000 > _lp
+        idx | ]8 _lp
+    }
+    return v
+}
+
+// ---- Zero-GC Linear-Probing Map<i64, i64> (128 slots at arena + 0x12000; 24B/slot: used, key, val) ----
+fn map_new() -> i64 {
+    axil {
+        303 | $$ () | + 0x12000 > _mp
+        0 | ]8 _mp
+        0 > _mi
+        _mi | @ [ < 128 :
+            _mi | * 24 | + 8 | + _mp > _ms
+            0 | ]8 _ms
+            _mi | + 1 > _mi
+        ]
+        0
+    }
+}
+
+fn map_len() -> i64 {
+    axil {
+        303 | $$ () | + 0x12000 | [8
+    }
+}
+
+fn _map_slot_used(slot: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x12000 > _mp
+        slot | * 24 | + 8 | + _mp | [8
+    }
+}
+
+fn _map_slot_key(slot: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x12000 > _mp
+        slot | * 24 | + 16 | + _mp | [8
+    }
+}
+
+fn _map_slot_val(slot: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x12000 > _mp
+        slot | * 24 | + 24 | + _mp | [8
+    }
+}
+
+fn _map_slot_write(slot: i64, key: i64, val: i64, is_new: i64) -> i64 {
+    axil {
+        303 | $$ () | + 0x12000 > _mp
+        slot | * 24 | + 8 | + _mp > _me
+        1 | ]8 _me
+        _me | + 8 > _mkp
+        key | ]8 _mkp
+        _me | + 16 > _mvp
+        val | ]8 _mvp
+        _mp | [8 | + is_new | ]8 _mp
+        val
+    }
+}
+
+fn map_put(key: i64, val: i64) -> i64 {
+    let mut slot = key % 128
+    if slot < 0 {
+        slot = 0 - slot
+    }
+    let mut step = 0
+    while step < 128 {
+        let used = _map_slot_used(slot)
+        if used == 0 {
+            return _map_slot_write(slot, key, val, 1)
+        }
+        let mk = _map_slot_key(slot)
+        if mk == key {
+            return _map_slot_write(slot, key, val, 0)
+        }
+        slot = (slot + 1) % 128
+        step = step + 1
+    }
+    return val
+}
+
+fn map_get(key: i64) -> i64 {
+    let mut slot = key % 128
+    if slot < 0 {
+        slot = 0 - slot
+    }
+    let mut step = 0
+    while step < 128 {
+        let used = _map_slot_used(slot)
+        if used == 0 {
+            return 0
+        }
+        let mk = _map_slot_key(slot)
+        if mk == key {
+            return _map_slot_val(slot)
+        }
+        slot = (slot + 1) % 128
+        step = step + 1
+    }
+    return 0
+}
