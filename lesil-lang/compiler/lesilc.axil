@@ -1,5 +1,5 @@
 # ============================================================================
-# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v11.0.0 (Zero Python!)
+# lesilc.axil — 100% Pure-Axil Native Lesil Compiler v11.1.0 (Zero Python!)
 #
 # Usage:
 #   lesilc <input.lesil> [-o <out.axil>] [--target <linux|windows|android|wasm>]
@@ -587,7 +587,7 @@
 # ============================================================================
 
 ::emit_header [
-  "# Compiled by lesilc.exe v11.0.0 (100% Pure Axil, Zero Python!)\n" > p_a
+  "# Compiled by lesilc.exe v11.1.0 (100% Pure Axil, Zero Python!)\n" > p_a
   -> emit_str
   "0x580000 | ]8 0x57FFF8\n0 | ]8 0x57FFF0\n0 | ]8 0x57FFE8\n0 > _tbl_len\n0 > _ret_v\n0 > _ret_done\n0 > _rv_0\n0 > _rd_0\n0 > _ret_tmp\n0 > _if_t\n0 > _if_e\n" > p_a
   -> emit_str
@@ -663,7 +663,57 @@
 ::chk_top_at_jni [
   "jni" > p_b
   -> str_eq
-  match_ok | ? [ == 1 : -> compile_jni_attr | -> compile_target_block ]
+  match_ok | ? [ == 1 : -> compile_jni_attr | -> chk_top_at_android_app ]
+]
+::chk_top_at_android_app [
+  "android_app" > p_b
+  -> str_eq
+  match_ok | ? [ == 1 : -> compile_android_app_attr | -> compile_target_block ]
+]
+::copy_unquoted_to [
+  # Copy string token (t_ptr+1 .. t_len-2) as NUL-terminated C-string to dst in e_addr
+  t_len | - 2 > tmp2
+  0 > j
+  j | @ [ < tmp2 :
+    t_ptr | + 1 | + j | [1 > b_a
+    e_addr | + j > p_b
+    b_a | ]1 p_b
+    j | + 1 > j
+  ]
+  e_addr | + tmp2 > p_b
+  0 | ]1 p_b
+]
+::compile_android_app_attr [
+  # @android_app("com.example.app", "My App" [, "icon.png"])
+  -> next_tok
+  -> next_tok
+  -> next_tok
+  # Arg 1: package_id
+  -> next_tok
+  0x628400 > e_addr | -> copy_unquoted_to
+  0x628080 | [8 | ? [ == 0 : -> set_attr_pkg | 0 ]
+  # Optional Arg 2: label
+  -> peek_tok
+  t_kind | ? [ == 9 : -> attr_app_lbl | 0 ]
+  # Optional Arg 3: icon
+  -> peek_tok
+  t_kind | ? [ == 9 : -> attr_app_ico | 0 ]
+  # Consume closing `)`
+  -> peek_tok
+  t_kind | ? [ == 7 : -> next_tok | 0 ]
+]
+::set_attr_pkg [ 0x628400 | ]8 0x628080 ]
+::set_attr_lbl [ 0x628500 | ]8 0x628088 ]
+::set_attr_ico [ 0x628600 | ]8 0x6280A0 ]
+::attr_app_lbl [
+  -> next_tok | -> next_tok
+  0x628500 > e_addr | -> copy_unquoted_to
+  0x628088 | [8 | ? [ == 0 : -> set_attr_lbl | 0 ]
+]
+::attr_app_ico [
+  -> next_tok | -> next_tok
+  0x628600 > e_addr | -> copy_unquoted_to
+  0x6280A0 | [8 | ? [ == 0 : -> set_attr_ico | 0 ]
 ]
 ::compile_jni_attr [
   # @jni("android/widget/TextView", "setText", "(Ljava/lang/CharSequence;)V") extern fn name(env, obj, arg) -> i64
@@ -2604,7 +2654,111 @@
   ]
 ]
 
+::load_lesil_toml_manifest [
+  # Read optional lesil.toml in CWD for package_id = "...", label = "...", icon = "..." (CLI & @android_app take precedence)
+  257 | $$ (-100, "lesil.toml", 0, 0) > k
+  k | ? [ >= 0 : -> parse_toml_manifest | 0 ]
+]
+::parse_toml_manifest [
+  0 | $$ (k, 0x628700, 4095, 0) > tmp3
+  3 | $$ (k, 0, 0, 0)
+  0x628700 | + tmp3 > e_addr
+  0 | ]1 e_addr
+  # Scan lines for package_id, label, icon
+  0 > k
+  k | @ [ < tmp3 :
+    0x628700 | + k > p_a
+    # Check `package_id` (p=112, a=97, c=99, k=107)
+    p_a | [1 | ? [ == 112 : -> toml_chk_pkg | 0 ]
+    # Check `label` (l=108, a=97, b=98)
+    p_a | [1 | ? [ == 108 : -> toml_chk_lbl | 0 ]
+    # Check `icon` (i=105, c=99, o=111)
+    p_a | [1 | ? [ == 105 : -> toml_chk_ico | 0 ]
+    # Advance to next line
+    k | @ [ < tmp3 :
+      0x628700 | + k | [1 > b_a
+      k | + 1 > k
+      b_a | ? [ == 10 : tmp3 > b_b | k > b_b ]
+      b_b
+    ]
+    k
+  ]
+]
+::toml_grab_qstr [
+  # Scan from p_a for first `"`, copy up to next `"` into e_addr as NUL-terminated C-string -> match_ok = 1 if found
+  0 > match_ok
+  0 > j
+  p_a | + j | [1 > b_a
+  b_a | @ [ != 0 :
+    b_a | ? [ == 10 : 0 > b_a | 0 ]
+    b_a | ? [ == 34 : -> toml_copy_q | -> toml_inc_j ]
+    b_a
+  ]
+]
+::toml_inc_j [ j | + 1 > j | p_a | + j | [1 > b_a ]
+::toml_copy_q [
+  j | + 1 > j
+  0 > tmp2
+  p_a | + j | [1 > b_a
+  b_a | @ [ != 0 :
+    b_a | ? [ == 34 : 0 > b_a | -> toml_put_q ]
+    b_a
+  ]
+  e_addr | + tmp2 > p_b
+  0 | ]1 p_b
+  1 > match_ok
+  0 > b_a
+]
+::toml_put_q [
+  e_addr | + tmp2 > p_b
+  b_a | ]1 p_b
+  tmp2 | + 1 > tmp2
+  j | + 1 > j
+  p_a | + j | [1 > b_a
+]
+::toml_chk_pkg [
+  0x628080 | [8 | ? [ == 0 : -> toml_chk_pkg2 | 0 ]
+]
+::toml_chk_pkg2 [
+  p_a | + 1 | [1 | ? [ == 97 : -> toml_chk_pkg3 | 0 ]
+]
+::toml_chk_pkg3 [
+  p_a | + 7 | [1 | ? [ == 95 : -> toml_do_pkg | 0 ]
+]
+::toml_do_pkg [
+  0x628400 > e_addr | -> toml_grab_qstr
+  match_ok | ? [ == 1 : -> set_attr_pkg | 0 ]
+]
+::toml_chk_lbl [
+  0x628088 | [8 | ? [ == 0 : -> toml_chk_lbl2 | 0 ]
+]
+::toml_chk_lbl2 [
+  p_a | + 1 | [1 | ? [ == 97 : -> toml_chk_lbl3 | 0 ]
+]
+::toml_chk_lbl3 [
+  p_a | + 2 | [1 | ? [ == 98 : -> toml_do_lbl | 0 ]
+]
+::toml_do_lbl [
+  0x628500 > e_addr | -> toml_grab_qstr
+  match_ok | ? [ == 1 : -> set_attr_lbl | 0 ]
+]
+::toml_chk_ico [
+  0x6280A0 | [8 | ? [ == 0 : -> toml_chk_ico2 | 0 ]
+]
+::toml_chk_ico2 [
+  p_a | + 1 | [1 | ? [ == 99 : -> toml_chk_ico3 | 0 ]
+]
+::toml_chk_ico3 [
+  p_a | + 2 | [1 | ? [ == 111 : -> toml_do_ico | 0 ]
+]
+::toml_do_ico [
+  0x628600 > e_addr | -> toml_grab_qstr
+  match_ok | ? [ == 1 : -> set_attr_ico | 0 ]
+]
+
 ::run_build_mode [
+  # Load optional lesil.toml manifest metadata for APK/AAB builds (CLI & @android_app override)
+  tgt_os | ? [ >= 3 : -> load_lesil_toml_manifest | 0 ]
   # Write lowered .axil to `_lesil_tmp.axil`, then invoke `axil-lang\bin\axilc.exe` via msvcrt.dll!system!
   257 | $$ (-100, "_lesil_tmp.axil", 577, 420) > k
   k | ? [ < 0 : "Error: cannot write _lesil_tmp.axil\n" | !$ | 0 ]
@@ -2699,13 +2853,13 @@
   3 | $$ (k, 0, 0, 0)
 ]
 ::run_check_txt  [ "OK: lesilc check passed (0 errors)\n" | $ ]
-::run_check_json [ "{\"ok\":true,\"version\":\"11.0.0\",\"cached\":false,\"errors\":[]}\n" | $ ]
+::run_check_json [ "{\"ok\":true,\"version\":\"11.1.0\",\"cached\":false,\"errors\":[]}\n" | $ ]
 ::run_check_hit  [
   0x6280B0 | [8 | ? [ == 1 : -> run_check_hit_json | -> run_check_hit_txt ]
   60 | $$ (0, 0, 0, 0)
 ]
 ::run_check_hit_txt  [ "OK: lesilc check passed (cached, 0 errors)\n" | $ ]
-::run_check_hit_json [ "{\"ok\":true,\"version\":\"11.0.0\",\"cached\":true,\"errors\":[]}\n" | $ ]
+::run_check_hit_json [ "{\"ok\":true,\"version\":\"11.1.0\",\"cached\":true,\"errors\":[]}\n" | $ ]
 ::try_check_cache [
   # If build_mode == 2 (check), compare source hash against .lesil_check.cache for O(1) incremental skip!
   257 | $$ (-100, ".lesil_check.cache", 0, 0) > k

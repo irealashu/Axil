@@ -2,6 +2,11 @@
 
 All notable changes to **Axil** and **Lesil** are documented in this file.
 
+## [11.1.0] — FIPS 180-4 SHA-1 in `classes.dex` & Manifest-Driven Builds via `@android_app` / `lesil.toml`
+- **Real FIPS 180-4 SHA-1 Signature in `classes.dex` (`axil-lang/src/axilc.axil`)**: Added `::dex_sha1` computing the exact 20-byte SHA-1 signature over `classes.dex[32..file_size)` into header bytes `[12..32)` before `::dex_adler32` hashes `[12..file_size)` — bit-for-bit verified against standard SHA-1 (`57B8FFEDA389723D...`).
+- **Single-Source-of-Truth Android Manifest Config (`lesil-lang/compiler/lesilc.axil`)**: Added `@android_app("com.example.app", "My App" [, "icon.png"])` attribute parsing and automatic `lesil.toml` (`package_id`, `label`, `icon`) loading for `apk`/`aab` builds (precedence: CLI flags > `@android_app` > `lesil.toml` > defaults), `aapt2 dump badging`-verified with zero CLI flags.
+- Rebuilt `axilc.exe` (`stage2 == stage3`, `3F1519F490D5575F...`), Linux ELF64 `axilc_stage1/2/3`, `axilsign.exe`, `lesilc.exe`, `lesilpkg.exe`, `lesil_lsp.exe`, verified **57/57** native zero-Python checks, and synced every active version string to `v11.1.0`.
+
 ## [11.0.0] — Full-Fledged Kotlin-Class Android Platform: Null Safety, `impl` Methods, `@jni`/`extern "C"`, Option A Native GPU 2D UI Engine, Play Store `.aab`, Crash Symbolication & Package Ecosystem
 - **Pillar 1 — App-Grade Language Ergonomics (`lesil-lang/compiler/lesilc.axil`)**:
   - Added compile-time null safety (`T?` nullable types, `none` literal, and zero-overhead Elvis operator `expr ?: fallback`).

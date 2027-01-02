@@ -3,6 +3,15 @@ import React from 'react';
 export function WhatsNewPage() {
   const releases = [
     {
+      version: '11.1.0',
+      title: 'FIPS 180-4 SHA-1 in classes.dex & Manifest-Driven Builds via @android_app / lesil.toml',
+      items: [
+        'Added real FIPS 180-4 SHA-1 (::dex_sha1) in axilc.axil populating classes.dex[12..32) before Adler-32 — bit-for-bit verified against standard SHA-1 for strict ART/dexdump compliance.',
+        'Added @android_app("com.example.app", "My App" [, "icon.png"]) and automatic lesil.toml (package_id, label, icon) manifest loading in lesilc.axil — aapt2 dump badging verified with zero CLI flags.',
+        'Rebuilt axilc.exe (stage2 == stage3), Linux stages, axilsign.exe, lesilc.exe, lesilpkg.exe, lesil_lsp.exe, and verified 57/57 native zero-Python checks.'
+      ]
+    },
+    {
       version: '11.0.0',
       title: 'Full-Fledged Kotlin-Class Android Platform: Option A GPU 2D UI Engine, Null Safety, @jni, Play Store .aab & Crash Symbolication',
       items: [

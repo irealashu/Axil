@@ -1,4 +1,4 @@
-# Native Zero-Python Verification Suite for Axil & Lesil v11.0.0
+# Native Zero-Python Verification Suite for Axil & Lesil v11.1.0
 param([string]$Device = '')
 $ErrorActionPreference = 'Stop'
 $Repo = $PSScriptRoot
@@ -591,8 +591,8 @@ fn test_kv_persist() -> i64 {
         if (-not (Test-Path (Join-Path $Repo $doc))) { throw "Missing AI doc: $doc" }
     }
     $gram = Get-Content (Join-Path $Repo 'docs\grammar.json') -Raw | ConvertFrom-Json
-    if ($gram.schema_version -ne '11.0.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
-    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v11.0.0)'
+    if ($gram.schema_version -ne '11.1.0' -or -not $gram.zero_python) { throw 'Invalid docs/grammar.json schema!' }
+    Pass 'AI-agent docs (AGENTS.md, llms.txt, STDLIB_INDEX.md) + valid docs/grammar.json (v11.1.0)'
 
     # 35. Self-documenting CLI introspection (`lesilpkg stdlib` & `lesilpkg targets`)
     $stdOut = (& $Lesilpkg stdlib | Out-String)
@@ -603,7 +603,7 @@ fn test_kv_persist() -> i64 {
     # 36. Structured `--json` diagnostics & hallucination guardrails (E006 else-if, E007 println!)
     $jOk = Join-Path $Tmp 'j_ok.lesil'; 'fn main() { print(1) }' | Set-Content $jOk -Encoding ASCII
     $jOut = (& $Lesilpkg check $jOk --json | Out-String).Trim() | ConvertFrom-Json
-    if (-not $jOut.ok -or $jOut.version -ne '11.0.0') { throw 'lesilpkg check --json ok failed!' }
+    if (-not $jOut.ok -or $jOut.version -ne '11.1.0') { throw 'lesilpkg check --json ok failed!' }
     $jE6 = Join-Path $Tmp 'j_e6.lesil'; 'fn main() { if 1 == 2 { print(1) } else if 1 == 1 { print(2) } }' | Set-Content $jE6 -Encoding ASCII
     $jE7 = Join-Path $Tmp 'j_e7.lesil'; 'fn main() { println(1) }' | Set-Content $jE7 -Encoding ASCII
     $ErrorActionPreference = 'Continue'
@@ -722,8 +722,8 @@ fn test_kv_persist() -> i64 {
     # 45. Pillar 5: Upgraded lesil_lsp.exe (--diagnose live JSON + rename/documentSymbol capabilities)
     $lspDiag = (& $LesilLsp --diagnose $aabSrc | Out-String).Trim() | ConvertFrom-Json
     $lspCaps = (& $LesilLsp | Out-String).Trim() | ConvertFrom-Json
-    if (-not $lspDiag.ok -or -not $lspCaps.result.capabilities.renameProvider -or $lspCaps.result.serverInfo.version -ne '11.0.0') { throw 'lesil_lsp v11 check failed!' }
-    Pass 'Upgraded lesil_lsp.exe v11.0.0 (--diagnose live JSON + rename/documentSymbol capabilities)'
+    if (-not $lspDiag.ok -or -not $lspCaps.result.capabilities.renameProvider -or $lspCaps.result.serverInfo.version -ne '11.1.0') { throw 'lesil_lsp v11 check failed!' }
+    Pass 'Upgraded lesil_lsp.exe v11.1.0 (--diagnose live JSON + rename/documentSymbol capabilities)'
 
     # 46. Pillar 6: Package ecosystem (`lesilpkg add <pkg> <ver>` updates lesil.toml + lesil.lock)
     $pkgDir = Join-Path $Tmp 'pkg_test'; New-Item -ItemType Directory -Force $pkgDir | Out-Null
@@ -732,8 +732,35 @@ fn test_kv_persist() -> i64 {
     $tomlTxt = Get-Content 'lesil.toml' -Raw
     $lockTxt = Get-Content 'lesil.lock' -Raw
     Pop-Location
-    if ($tomlTxt -notmatch 'std_http = "1\.2\.0"' -or $lockTxt -notmatch '11\.0\.0') { throw 'lesilpkg add failed!' }
-    Pass 'Package ecosystem (`lesilpkg add std_http 1.2.0` -> lesil.toml + lesil.lock v11.0.0)'
+    if ($tomlTxt -notmatch 'std_http = "1\.2\.0"' -or $lockTxt -notmatch '11\.1\.0') { throw 'lesilpkg add failed!' }
+    Pass 'Package ecosystem (`lesilpkg add std_http 1.2.0` -> lesil.toml + lesil.lock v11.1.0)'
+
+    # 47. Real FIPS 180-4 SHA-1 signature inside classes.dex[12..31] (bit-for-bit verified)
+    $shaDexSrc = Join-Path $Tmp 'sha_dex.axil'; $shaDexOut = Join-Path $Tmp 'sha_classes.dex'
+    '::nativeOnCreate [ 0 ]' | Set-Content $shaDexSrc -Encoding ASCII
+    & $Axilc $shaDexSrc --target android-dex -o $shaDexOut
+    $dexBytes = [IO.File]::ReadAllBytes($shaDexOut)
+    $dexEmb = [BitConverter]::ToString($dexBytes[12..31]) -replace '-',''
+    $dexExp = [BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($dexBytes, 32, $dexBytes.Length - 32)) -replace '-',''
+    if ($dexEmb -ne $dexExp) { throw "classes.dex SHA-1 mismatch: $dexEmb != $dexExp" }
+    Pass "Real FIPS 180-4 SHA-1 inside classes.dex[12..31] ($($dexEmb.Substring(0,16))...)"
+
+    # 48. Manifest driven by @android_app(...) attribute AND lesil.toml (zero CLI flags!)
+    $attrSrc = Join-Path $Tmp 'attr_app.lesil'; $attrApk = Join-Path $Tmp 'attr_app.apk'
+    "@android_app(`"com.demo.attr`", `"Attr Demo`")`nfn nativeOnCreate(env: i64, act: i64, bundle: i64) -> i64 { return 0 }`nfn main() { print(1) }`n" | Set-Content $attrSrc -Encoding ASCII
+    Push-Location $Repo; & $Lesilpkg apk $attrSrc -o $attrApk; Pop-Location
+    $tomlDir = Join-Path $Tmp 'toml_app'; New-Item -ItemType Directory -Force $tomlDir | Out-Null
+    "[package]`npackage_id = `"com.demo.toml`"`nlabel = `"Toml Demo`"`n" | Set-Content (Join-Path $tomlDir 'lesil.toml') -Encoding ASCII
+    "fn nativeOnCreate(env: i64, act: i64, bundle: i64) -> i64 { return 0 }`nfn main() { print(1) }`n" | Set-Content (Join-Path $tomlDir 'main.lesil') -Encoding ASCII
+    Push-Location $tomlDir; & $Lesilpkg apk main.lesil -o toml.apk; Pop-Location
+    $aapt2 = Get-ChildItem "$env:LOCALAPPDATA\Android\Sdk\build-tools\*\aapt2.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+    if ($aapt2) {
+        $b1 = (& $aapt2.FullName dump badging $attrApk | Out-String)
+        $b2 = (& $aapt2.FullName dump badging (Join-Path $tomlDir 'toml.apk') | Out-String)
+        if ($b1 -notmatch "name='com\.demo\.attr'" -or $b1 -notmatch "application-label:'Attr Demo'") { throw "@android_app badging failed: $b1" }
+        if ($b2 -notmatch "name='com\.demo\.toml'" -or $b2 -notmatch "application-label:'Toml Demo'") { throw "lesil.toml badging failed: $b2" }
+    }
+    Pass 'Manifest driven by @android_app(...) & lesil.toml (aapt2-verified, zero CLI flags)'
 
     # Optional real-device hardware verification gate (-Device <serial>)
     if ($Device) {

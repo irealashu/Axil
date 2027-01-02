@@ -1,5 +1,5 @@
 # ============================================================================
-# Axil Self-Hosting Native Compiler (axilc.axil) v11.0.0
+# Axil Self-Hosting Native Compiler (axilc.axil) v11.1.0
 # Compiles Axil source directly into Linux W^X ELF64, Windows PE32+ (.exe/.dll), and Android 14-16 .so/DEX/APK.
 # ============================================================================
 #
@@ -6255,6 +6255,178 @@
   3 | $$ (k, 0, 0, 0)
 ]
 
+::sha1_rotl [
+  # Input: tmp = u32, tmp2 = n -> Output: tmp = rotl32(tmp, n)
+  tmp | << tmp2 | & 0xFFFFFFFF > e_addr
+  32 | - tmp2 > p_b
+  tmp | >> p_b | & 0xFFFFFFFF | || e_addr | & 0xFFFFFFFF > tmp
+]
+
+::dex_sha1 [
+  # Real FIPS 180-4 SHA-1 over classes.dex[32 .. tmp3) -> writes 20-byte signature to 0x6B800C..0x6B801F
+  # Scratch: W[0..79] @ 0x6B9000, H[0..4] @ 0x6B9280, a..e @ 0x6B92B0, msg @ 0x6B9300
+  tmp3 | - 32 | ]8 0x6B92E0
+  0x67452301 | ]8 0x6B9280
+  0xEFCDAB89 | ]8 0x6B9288
+  0x98BADCFE | ]8 0x6B9290
+  0x10325476 | ]8 0x6B9298
+  0xC3D2E1F0 | ]8 0x6B92A0
+  # Copy DEX payload [0x6B8020 .. +mlen) into 0x6B9300
+  0x6B92E0 | [8 > tmp2
+  0 > k
+  k | @ [ < tmp2 :
+    0x6B8020 | + k | [1 > tmp
+    0x6B9300 | + k > e_addr
+    tmp | ]1 e_addr
+    k | + 1 > k
+  ]
+  # Append 0x80 and zero-pad to 56 mod 64
+  0x6B9300 | + tmp2 > e_addr
+  0x80 | ]1 e_addr
+  tmp2 | + 1 > k
+  k | & 63 | @ [ != 56 :
+    0x6B9300 | + k > e_addr
+    0 | ]1 e_addr
+    k | + 1 > k
+    k | & 63
+  ]
+  # Append 64-bit big-endian bit length (mlen * 8)
+  0 > j
+  j | @ [ < 4 :
+    0x6B9300 | + k > e_addr
+    0 | ]1 e_addr
+    k | + 1 > k
+    j | + 1 > j
+  ]
+  0x6B92E0 | [8 | * 8 > tmp
+  0x6B9300 | + k > e_addr | tmp | >> 24 | & 0xFF | ]1 e_addr | k | + 1 > k
+  0x6B9300 | + k > e_addr | tmp | >> 16 | & 0xFF | ]1 e_addr | k | + 1 > k
+  0x6B9300 | + k > e_addr | tmp | >> 8  | & 0xFF | ]1 e_addr | k | + 1 > k
+  0x6B9300 | + k > e_addr | tmp | & 0xFF         | ]1 e_addr | k | + 1 > k
+  k | ]8 0x6B92E8
+  # Process each 64-byte block
+  0 | ]8 0x6B92F0
+  0x6B92F0 | [8 | @ [ < k :
+    -> dex_sha1_block
+    0x6B92F0 | [8 | + 64 | ]8 0x6B92F0
+    0x6B92E8 | [8 > k
+    0x6B92F0 | [8
+  ]
+  # Write H0..H4 big-endian to 0x6B800C..0x6B801F
+  0 > k
+  k | @ [ < 5 :
+    k | * 8 | + 0x6B9280 | [8 > tmp
+    k | * 4 | + 0x6B800C > e_addr
+    tmp | >> 24 | & 0xFF | ]1 e_addr
+    e_addr | + 1 > e_addr | tmp | >> 16 | & 0xFF | ]1 e_addr
+    e_addr | + 1 > e_addr | tmp | >> 8  | & 0xFF | ]1 e_addr
+    e_addr | + 1 > e_addr | tmp | & 0xFF         | ]1 e_addr
+    k | + 1 > k
+  ]
+  0x6B92E0 | [8 | + 32 > tmp3
+]
+
+::dex_sha1_block [
+  0x6B92F0 | [8 | + 0x6B9300 > p_a
+  # Load W[0..15] big-endian u32
+  0 > j
+  j | @ [ < 16 :
+    j | * 4 | + p_a > e_addr
+    e_addr | [1 | << 24 > tmp
+    e_addr | + 1 | [1 | << 16 | || tmp > tmp
+    e_addr | + 2 | [1 | << 8  | || tmp > tmp
+    e_addr | + 3 | [1 | || tmp | & 0xFFFFFFFF > tmp
+    j | * 8 | + 0x6B9000 > e_addr
+    tmp | ]8 e_addr
+    j | + 1 > j
+  ]
+  # Expand W[16..79]
+  16 > j
+  j | @ [ < 80 :
+    j | - 3  | * 8 | + 0x6B9000 | [8 > tmp
+    j | - 8  | * 8 | + 0x6B9000 | [8 | ^ tmp > tmp
+    j | - 14 | * 8 | + 0x6B9000 | [8 | ^ tmp > tmp
+    j | - 16 | * 8 | + 0x6B9000 | [8 | ^ tmp > tmp
+    1 > tmp2
+    -> sha1_rotl
+    j | * 8 | + 0x6B9000 > e_addr
+    tmp | ]8 e_addr
+    j | + 1 > j
+  ]
+  # Init a..e = H0..H4
+  0x6B9280 | [8 | ]8 0x6B92B0
+  0x6B9288 | [8 | ]8 0x6B92B8
+  0x6B9290 | [8 | ]8 0x6B92C0
+  0x6B9298 | [8 | ]8 0x6B92C8
+  0x6B92A0 | [8 | ]8 0x6B92D0
+  # 80 compression rounds
+  0 > j
+  j | @ [ < 80 :
+    -> dex_sha1_round
+    j | + 1 > j
+  ]
+  # H0..H4 += a..e mod 2^32
+  0 > j
+  j | @ [ < 5 :
+    j | * 8 | + 0x6B9280 > e_addr
+    j | * 8 | + 0x6B92B0 | [8 > tmp
+    e_addr | [8 | + tmp | & 0xFFFFFFFF | ]8 e_addr
+    j | + 1 > j
+  ]
+]
+
+::dex_sha1_round [
+  # Compute f -> 0x6B92D8 and K -> 0x6B92F8 based on j
+  j | ? [ < 20 : -> sha1_r0 | -> sha1_r_ge20 ]
+  # t = (rotl32(a, 5) + f + e + K + W[j]) & 0xFFFFFFFF
+  0x6B92B0 | [8 > tmp
+  5 > tmp2
+  -> sha1_rotl
+  0x6B92D8 | [8 | + tmp > tmp
+  0x6B92D0 | [8 | + tmp > tmp
+  0x6B92F8 | [8 | + tmp > tmp
+  j | * 8 | + 0x6B9000 | [8 | + tmp | & 0xFFFFFFFF | ]8 0x6B92D8
+  # e = d, d = c, c = rotl32(b, 30), b = a, a = t
+  0x6B92C8 | [8 | ]8 0x6B92D0
+  0x6B92C0 | [8 | ]8 0x6B92C8
+  0x6B92B8 | [8 > tmp
+  30 > tmp2
+  -> sha1_rotl
+  tmp | ]8 0x6B92C0
+  0x6B92B0 | [8 | ]8 0x6B92B8
+  0x6B92D8 | [8 | ]8 0x6B92B0
+]
+::sha1_r_ge20 [ j | ? [ < 40 : -> sha1_r1 | -> sha1_r_ge40 ] ]
+::sha1_r_ge40 [ j | ? [ < 60 : -> sha1_r2 | -> sha1_r3 ] ]
+::sha1_r0 [
+  0x6B92B8 | [8 > tmp
+  0x6B92C0 | [8 | & tmp > tmp2
+  tmp | ^ 0xFFFFFFFF | & 0xFFFFFFFF > tmp
+  0x6B92C8 | [8 | & tmp | || tmp2 | & 0xFFFFFFFF | ]8 0x6B92D8
+  0x5A827999 | ]8 0x6B92F8
+]
+::sha1_r1 [
+  0x6B92B8 | [8 > tmp
+  0x6B92C0 | [8 | ^ tmp > tmp
+  0x6B92C8 | [8 | ^ tmp | & 0xFFFFFFFF | ]8 0x6B92D8
+  0x6ED9EBA1 | ]8 0x6B92F8
+]
+::sha1_r2 [
+  0x6B92B8 | [8 > tmp
+  0x6B92C0 | [8 > tmp2
+  0x6B92C8 | [8 > e_addr
+  tmp | & tmp2 > p_b
+  tmp | & e_addr | || p_b > p_b
+  tmp2 | & e_addr | || p_b | & 0xFFFFFFFF | ]8 0x6B92D8
+  0x8F1BBCDC | ]8 0x6B92F8
+]
+::sha1_r3 [
+  0x6B92B8 | [8 > tmp
+  0x6B92C0 | [8 | ^ tmp > tmp
+  0x6B92C8 | [8 | ^ tmp | & 0xFFFFFFFF | ]8 0x6B92D8
+  0xCA62C1D6 | ]8 0x6B92F8
+]
+
 ::dex_adler32 [
   # Compute exact Adler-32 over [0x6B800C .. 0x6B8000 + tmp3) -> tmp
   1 > p_a
@@ -6467,6 +6639,7 @@
   tmp3 | ]4 0x6B8020
   tmp3 | - 512 | ]4 0x6B8068
   tmp3 | ]8 0x69B100
+  -> dex_sha1
   -> dex_adler32
   tmp | ]4 0x6B8008
 ]

@@ -1,4 +1,4 @@
-# lesil_lsp.axil — 100% Pure-Axil Native Lesil Language Server (v11.0.0, Zero Python!)
+# lesil_lsp.axil — 100% Pure-Axil Native Lesil Language Server (v11.1.0, Zero Python!)
 # Compiled directly by axilc.exe -> lesil-lang/bin/lesil_lsp.exe
 # Modes:
 #   lesil_lsp                       -> emits full JSON-RPC initialize capabilities (hover, definition, completion, rename, documentSymbol, diagnostics)
@@ -47,7 +47,7 @@
   302 | $$ (tmp2, 0x610000) > k
 ]
 ::do_init_caps [
-  "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"renameProvider\":true,\"documentSymbolProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\"|\",\":\"]},\"diagnosticProvider\":{\"interFileDependencies\":false,\"workspaceDiagnostics\":false}},\"serverInfo\":{\"name\":\"lesil-lsp\",\"version\":\"11.0.0\",\"runtime\":\"pure-axil\"}}}\n" | $
+  "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"renameProvider\":true,\"documentSymbolProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\"|\",\":\"]},\"diagnosticProvider\":{\"interFileDependencies\":false,\"workspaceDiagnostics\":false}},\"serverInfo\":{\"name\":\"lesil-lsp\",\"version\":\"11.1.0\",\"runtime\":\"pure-axil\"}}}\n" | $
 ]
 
 argc | ? [ >= 3 : -> do_diagnose | -> do_init_caps ]
